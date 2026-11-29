@@ -33,8 +33,8 @@ Never, unless the owner says so for this task:
   - Keys, seeds, macaroons and credentials never enter an agent's context.
   - Do not read secret files. For repository-wide searches use `git grep`.
 - **Git and GitHub.**
-  - No push to `main`, force-push, merge, or change to branch protection or repository settings.
-  - Commit, push and open a PR only when the Task Contract or the owner allows it.
+  - No push to `main`, force-push, or change to branch protection or repository settings.
+  - Within an approved task, commit, push and open a PR without asking; merge only as §6 "Owner approval and agent authority" allows. The owner merges every high-risk change.
   - `main` changes only by pull request with `Full gate (Ubuntu)` green.
 - **Other work and user data.**
   - Do not delete or reset a worktree, branch, stash, untracked file or user data that this task did not create; age or an unknown purpose is not deletion authority.
@@ -59,7 +59,7 @@ Write it at the top of the change's Build Record, made from [BUILD-CHECKLIST-TEM
 4. **Authority:** tools, files, network, Git operations; whether an independent check is required.
 5. **Limits:** one task; at most **two repair cycles** and **two review rounds**. Stay within any time, cost or resource budget; if none is configured, report what was used.
 
-A request for analysis, planning or review authorizes no edits, branches, PRs or coding agents. A roadmap, checklist, TODO or newly found issue is not authorization to start more work: note it for the backlog.
+A request for analysis, planning or review authorizes no edits, branches, PRs or coding agents. A newly found issue, TODO or idea is not authorization to start more work: note it for the backlog. The next unfinished item of the approved plan is authorized only as §6 "Continuing work" describes.
 
 Build the smallest coherent change: established components before new infrastructure, no unrequested frameworks or disconnected scaffolding, and only the records and documents the change directly affects. Implementation status goes in [README.md](README.md) and the Build Records, not into this file.
 
@@ -73,7 +73,7 @@ Every task ends in one of three outcomes, then **stops**:
 
 A critical security problem found in passing: stop the affected operation, keep the evidence and tell the owner. It does not authorize a broad rewrite.
 
-Never start the next backlog item. A task being done does not mean its stage is done, and unfinished stage work does not keep a task open. End with five lines: **Outcome**, **Evidence** (what ran, the result, the CI link), **Safety** (permission, privacy, funds or data effects), **Status**, and **Next** (one recommended task, not started).
+Start a next task only as §6 "Continuing work" allows; never from the backlog or a later stage. A task being done does not mean its stage is done, and unfinished stage work does not keep a task open. End with five lines: **Outcome**, **Evidence** (what ran, the result, the CI link), **Safety** (permission, privacy, funds or data effects), **Status**, and **Next** (one recommended task, not started).
 
 ## 5. Verification: enough, once
 
@@ -87,10 +87,32 @@ Never start the next backlog item. A task being done does not mean its stage is 
 ## 6. Agents, branches and the owner's time
 
 - One agent does the task; at most one verifier checks it. No parallel workers, nested agent teams or background sessions unless the Task Contract allows them.
-- One branch per task, plus at most one new worktree if isolation needs it (record its path). No surprise branches, PRs or issues. No auto-merge, no deploy.
+- One branch per task, plus at most one new worktree if isolation needs it (record its path). No surprise branches, PRs or issues; the task's own PR is expected. Merge only as "Owner approval and agent authority" below allows. No deploy.
 - Batch the questions the owner must answer, and put each one in plain words with its consequence. A behaviour-changing default is an explicit, costed, reversible owner choice. Ask the owner about conflicts, design decisions and security; otherwise proceed.
 - An agent's verdict is advice, not permission: authentication, money, privacy, destructive operations, outside data transfers and production changes stay with enforced controls and the owner.
 - An experiment answers one stated question within a time budget, in a disposable environment, and ends in keep, simplify or drop; its evidence is kept and the environment discarded. It never becomes production code by itself.
+
+### Owner approval and agent authority
+
+The owner decides choices, not mechanics (owner, 2026-11-29). Routine mechanics run without asking; a choice the documents do not settle comes to the owner.
+
+- **Without asking**, inside an approved task: targeted tests, the full gate, CI, the verifier pass, repairs within the §5 limits, and the task's own branch, commits, push and pull request.
+- **Merge authority.** The agent merges its own pull request only when all of these hold:
+  1. the change is **routine** under [BUILD-PROCEDURE.md, "Risk tiers"](.agents/workflows/BUILD-PROCEDURE.md#risk-tiers);
+  2. `Full gate (Ubuntu)` is green on the pull request's head commit, observed with `gh pr checks`, not reported by an agent;
+  3. the verifier pass, where §5 requires one, has no open Important finding;
+  4. the diff stays inside the Task Contract and the approved plan, and adds no new third-party dependency;
+  5. no `NEEDS_OWNER_DECISION` is open for the task.
+
+  It never bypasses a ruleset or uses admin rights. After merging it confirms `state` and `mergedAt` with `gh pr view`. Anything that fails a condition, and every high-risk change, waits for the owner to merge.
+- **Continuing work.** After a task is `DONE` (merged, or waiting on the owner's merge), the agent may start the next unfinished item of the current stage, within the stages and handoffs §8 names, with its own Task Contract and Build Record. The approved plan stands for the owner's approval of that item's intent. It stops, and asks, when the next item is unclear or not in the plan, when it depends on work still waiting for the owner, when a stage would close (that needs its drill and the owner), or when a configured time or cost budget runs out.
+- **The owner decides:**
+  - architecture, feature and function choices, and anything the PRD, the plan or the ADRs leave unclear or in conflict;
+  - merging high-risk changes, and any new third-party dependency;
+  - changes to controls: CI, the full gate, the guard and its policy, the quality scripts, `REVIEW.md`, the verifier and these rules;
+  - branch protection and repository settings, deploys, releases and stage completion;
+  - anything that touches the live node, funds or keys (§2), and releasing the fix-lock.
+- **Asking and reporting.** Questions are batched, in plain words, each with its options and their consequences, in the owner's Hermes chat or by Telegram when the owner is away. While an answer is pending, continue only with work that does not depend on it. After each merge, report in one short message: the pull request link, what changed, the gate and verifier results, and how to revert it.
 
 ### Claude guard and fix-lock
 
