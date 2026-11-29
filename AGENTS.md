@@ -27,7 +27,7 @@ Never, unless the owner says so for this task:
 - **The live node.**
   - Do not touch the previous checkout (see the banner above).
   - Do not start, stop or exec into containers, or run node tools against the node.
-  - Run every local test through `scripts/quality/safe-run.sh` (see "Testing on this machine" in §7).
+  - Run every local test through `scripts/quality/safe-run.sh` (see "Testing on this machine" in §7; a host with no live node follows "On a host with no live node" there).
 - **Funds and keys.**
   - Never restore an old LND channel database.
   - Keys, seeds, macaroons and credentials never enter an agent's context.
@@ -174,7 +174,13 @@ This machine runs the live node. No test may reach its Docker, systemd, network 
 - refusing stand-ins first on `PATH`, and `DOCKER_HOST` at a missing socket;
 - the node's container start times, compared before and after the run: a change fails it. Inside Claude Code's sandbox it sees no container and says it compared nothing.
 
-Without namespace support it refuses, unless `SAFE_RUN_ALLOW_NO_NAMESPACE=1`, which is for CI only. It keeps tests away from the node; it is not a general sandbox: Unix sockets bound outside `/run` (a desktop's, an editor's, under `/tmp` or the home folder) stay reachable, and files stay writable. The new stack never runs here: integration and Lightning tests run on regtest and signet in isolated environments, then on the N150 and the Pi.
+Without namespace support it refuses, unless `SAFE_RUN_ALLOW_NO_NAMESPACE=1`, which is for CI and for a host with no live node (below), never for a machine that runs a node. It keeps tests away from the node; it is not a general sandbox: Unix sockets bound outside `/run` (a desktop's, an editor's, under `/tmp` or the home folder) stay reachable, and files stay writable. The new stack never runs here: integration and Lightning tests run on regtest and signet in isolated environments, then on the N150 and the Pi.
+
+**On a host with no live node** (owner, 2026-11-29). The owner's agent server (`srv2208811`) runs no node, blocks unprivileged user namespaces and gives the agent no Docker. There:
+
+- run `safe-run.sh` with `SAFE_RUN_ALLOW_NO_NAMESPACE=1`: stand-ins only, as in CI;
+- the full gate stops at step 8 (`ui.sh` needs Docker). Build `ui/dist` with the same commands as `ui.sh build` under the image's Node version (22.23.4 from nodejs.org, checked against its `SHASUMS256.txt`), then run steps 9 and 10 as `full-gate.sh` writes them;
+- the render tests and the complete gate run in CI, which stays the reference run. A local result is reported as these steps, never as a full-gate pass.
 
 ### Knowledge layer
 
