@@ -38,5 +38,8 @@ SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest di
                                                   -> exit 0, "Ran 91 tests", OK
 named functions present at ef13e7f (git grep):    hostname::parse_message, restart::parse, hostname.rs NodeName::parse,
   names.rs from_list/host_allowed/origin_allowed, claim::normalize/attempt, session::cookie_value/verify_record, listen::parse
-CI and the verifier pass: see the PR (recorded on merge)
+Full gate (Ubuntu) on 1ba2e73: pass, 4m2s (run 46349589409)
+Verifier round 1 on 1ba2e73 (Hermes one-shot, anthropic/claude-opus-5-5; report posted on the PR): VERDICT: PASS, no Important finding.
+  Nit, fixed in place: the first-target list missed parsers that already exist in B0 (stepup::normalize,
+  password::check_policy, the API's JSON request bodies in http.rs) and filed "API requests" under stage 7 only.
 ```

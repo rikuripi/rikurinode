@@ -220,11 +220,15 @@ check (the owner chose both):
   (`hostname.rs`), the host and origin checks (`names.rs`: `from_list`,
   `host_allowed`, `origin_allowed`), the claim code (`claim::normalize`,
   `claim::attempt`), session cookies and records (`session::cookie_value`,
-  `verify_record`), and `listen::parse`. **Each later stage adds the parsers it creates:**
+  `verify_record`), the step-up action key (`stepup::normalize`), the
+  password policy (`password::check_policy`), the JSON bodies the API
+  already accepts (`http.rs`: `ClaimRequest`, `SignInRequest`,
+  `StepUpRequest`, `PasswordChange`, `RenameRequest`), and `listen::parse`.
+  **Each later stage adds the parsers it creates:**
   bitcoind's RPC and ZMQ replies (2), Tor's control replies (3), LND's
   replies, invoices and peer aliases (4), backup files (5), update manifests
-  and release sets (6, T7), API requests (7), and mandates and listings (9,
-  10). A stage's security slice is not done while a parser it added has
+  and release sets (6, T7), the rest of the API (7), and mandates and
+  listings (9, 10). A stage's security slice is not done while a parser it added has
   neither kind of check.
 - `proptest` (a dev-dependency) and `libfuzzer-sys` (the fuzz crate only)
   are new third-party dependencies. Each goes through AGENTS.md §2's adoption
