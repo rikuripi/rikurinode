@@ -139,9 +139,10 @@ the short form; this is the detail a stage's Build Record copies.
 | 9 Treasury and agent payments | Agents, mandates, payments | The agent payments plan's §4.3; detectors' signals hold payments; the "who holds what" table enforced by deployment; the ledger reconciled | Forged, replayed, revoked and expired mandates refused; a divergence suspends and alerts | That plan's drill |
 | 10 Marketplace | Peers and listings | No path to LND but the treasury; signed listings and reviews; untrusted text never ingested into the assistant's stores without a reviewed feature (AI-02) | Forged and replayed items refused; a wash-trading ring scored low | That plan's drill |
 
-Cross-cutting, from stage 1 on: the intake loop (§6), AISecurity as a pinned
-dependency (§7), and the project's own controls for its AI sessions, which
-already run (§9).
+Cross-cutting, from stage 1 on: the intake loop (§6), fuzzing of every
+parser of untrusted input and red-team passes at the end of each stage (§6,
+"Adversarial testing"), AISecurity as a pinned dependency (§7), and the
+project's own controls for its AI sessions, which already run (§9).
 
 ## 6. Keeping up: the intake loop (S2, S3)
 
@@ -191,6 +192,67 @@ waits for S3's inspection.
   every fetch tool refuses cloud metadata and LAN ranges in the control
   plane, never in a prompt (T12); tests run behind an egress allow-list with
   dry-run execution and never post, trade or pay outside a sandbox (T13).
+
+### Adversarial testing: fuzzing and red-team passes (owner, 2026-11-30)
+
+Review and the gate check what a change was meant to do. These two checks
+look for what an attacker would do instead. Both are decided; neither is in
+place yet, and each lands as its own task with its own Build Record.
+
+**Fuzzing.** Every parser of untrusted bytes or text gets two kinds of
+check (the owner chose both):
+
+- **Property tests in the gate.** `proptest` properties beside the parser's
+  unit tests, run by the full gate's `cargo test` with a fixed case count and
+  seed, so the gate stays deterministic. The properties: no panic on any
+  input; bounded time and memory; invalid input refused with a typed error;
+  a round trip where an encoder exists.
+- **Coverage-guided fuzzing on a schedule.** `cargo-fuzz` targets in their
+  own crate outside the workspace, built with a nightly toolchain pinned by
+  date and used only there. A weekly scheduled workflow runs each target for
+  a fixed time budget, like the advisory audit (actions pinned by commit; a
+  failed run emails the owner). The workflow is never a pull request gate.
+- **Every crash becomes a regression test.** Its input is committed as a
+  test case and fixed by the defect-fix rule (AGENTS.md §5: red first, the
+  fix in its own commit).
+- **First targets, as the code stands on 2026-11-30:** the D-Bus message
+  parser (`hostname::parse_message`), `restart::parse`, hostname parsing
+  (`hostname.rs`), the host and origin checks (`names.rs`: `from_list`,
+  `host_allowed`, `origin_allowed`), the claim code (`claim::normalize`,
+  `claim::attempt`), session cookies and records (`session::cookie_value`,
+  `verify_record`), the step-up action key (`stepup::normalize`), the
+  password policy (`password::check_policy`), the JSON bodies the API
+  already accepts (`http.rs`: `ClaimRequest`, `SignInRequest`,
+  `StepUpRequest`, `PasswordChange`, `RenameRequest`), and `listen::parse`.
+  **Each later stage adds the parsers it creates:**
+  bitcoind's RPC and ZMQ replies (2), Tor's control replies (3), LND's
+  replies, invoices and peer aliases (4), backup files (5), update manifests
+  and release sets (6, T7), the rest of the API (7), and mandates and
+  listings (9, 10). A stage's security slice is not done while a parser it added has
+  neither kind of check.
+- `proptest` (a dev-dependency) and `libfuzzer-sys` (the fuzz crate only)
+  are new third-party dependencies. Each goes through AGENTS.md §2's adoption
+  check and cargo-deny, and the owner merges it.
+
+**Red-team passes.** An attacker model proposes concrete attacks on the code
+at one commit, using this threat model. An independent reproducer then tries
+each one through the real entry point or a focused test.
+
+- **When:** at the end of each stage, before its drill closes it; before
+  every release set; and on every high-risk pull request that touches funds,
+  keys, authentication or the control plane's authority.
+- **The attacker** is a model from a different family than the one that built
+  the change. It may read the repository but holds no secret and changes
+  nothing. A model with its refusals removed may be used occasionally, only
+  with no tools at all, given public code checked for secrets before it is
+  sent.
+- **The reproducer** is independent of the attacker and of the builder. Only
+  an attack it has seen work is a finding, rated Important or nit by
+  REVIEW.md. Each finding becomes a red test and a defect-fix task. Refuted
+  and unproven hypotheses are listed in the Build Record with their
+  evidence.
+- A pass is evidence for the owner. It is not a gate and grants no
+  permission, and its findings start no work outside AGENTS.md §3.
 
 ## 7. AISecurity's place (S1)
 
