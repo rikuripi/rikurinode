@@ -532,8 +532,10 @@ fn ten_days_back() -> Option<u64> {
     rikuri_control::status::unix_now().map(|t| t - 10 * DAY)
 }
 
-fn a_minute_back() -> Option<u64> {
-    rikuri_control::status::unix_now().map(|t| t - 60)
+/// Inside the 5-minute slack, and beyond 65 s, so a slack of 0 or of 65 s
+/// fails the test that uses it.
+fn four_minutes_back() -> Option<u64> {
+    rikuri_control::status::unix_now().map(|t| t - 4 * 60)
 }
 
 fn unreadable() -> Option<u64> {
@@ -621,18 +623,27 @@ async fn a_clock_moved_back_expires_the_armed_claim_code() {
     node.stop().await;
 }
 
-// A small step back, as chrony may make at boot, signs nobody out.
+// A small step back, as chrony may make at boot, signs nobody out: on the
+// moved clock, a session issued moments before still works, and after.
 #[tokio::test]
-async fn a_clock_a_minute_back_keeps_the_session() {
+async fn a_clock_a_few_minutes_back_keeps_the_session() {
     let node = Node::start().await;
     let session = claim(&node, PASSWORD).await.session_cookie();
-    let node = Node::start_over_with_clock(reboot(node).await, a_minute_back).await;
+    let node = Node::start_over_with_clock(reboot(node).await, four_minutes_back).await;
+    assert_eq!(
+        ok(&node, Req::get("/api/session").cookie(&session))
+            .await
+            .status,
+        200,
+        "on the clock 4 minutes back"
+    );
     let node = Node::start_over(node.stop().await).await;
     assert_eq!(
         ok(&node, Req::get("/api/session").cookie(&session))
             .await
             .status,
-        200
+        200,
+        "and with the clock right again"
     );
     node.stop().await;
 }
