@@ -70,7 +70,7 @@ def attempt() -> bytes:
     return b"".join(chunks)
 
 
-def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout) -> int:
+def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout, ask_lost=None) -> int:  # RED STUB
     start = clock()
     while True:
         try:

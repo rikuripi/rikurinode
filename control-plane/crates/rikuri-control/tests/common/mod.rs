@@ -377,8 +377,13 @@ pub async fn https(node: &Node, req: Req) -> Result<Reply, String> {
 
 /// Sends `req` in the clear to the node's plain listener.
 pub async fn plain(node: &Node, req: Req) -> Reply {
-    let mut tcp = TcpStream::connect(node.plain).await.unwrap();
-    tcp.write_all(&req.raw(&format!("localhost:{}", node.plain.port())))
+    plain_to(node.plain, req).await
+}
+
+/// Sends `req` in the clear to `addr`.
+pub async fn plain_to(addr: SocketAddr, req: Req) -> Reply {
+    let mut tcp = TcpStream::connect(addr).await.unwrap();
+    tcp.write_all(&req.raw(&format!("localhost:{}", addr.port())))
         .await
         .unwrap();
     let mut raw = Vec::new();

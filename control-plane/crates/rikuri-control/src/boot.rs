@@ -217,4 +217,77 @@ mod tests {
         let booted = boot(&config(&scratch), Started::now(), None).unwrap();
         assert!(booted.armed.is_none());
     }
+
+    fn lost(result: Result<Booted, BootError>) -> String {
+        match result {
+            Err(BootError::Tls(TlsError::IdentityLost(missing))) => missing,
+            Err(e) => panic!("another error: {e}"),
+            Ok(_) => panic!("booted"),
+        }
+    }
+
+    // #186 H8: a node that has started before never makes a new CA by
+    // itself; the files that remain are left as they were.
+    #[test]
+    fn a_restart_with_half_or_none_of_the_ca_is_refused_and_touches_nothing() {
+        for gone in [
+            &[tls::CA_KEY][..],
+            &[tls::CA_CERT],
+            &[tls::CA_KEY, tls::CA_CERT],
+        ] {
+            let scratch = Scratch::new();
+            boot(&config(&scratch), Started::now(), None).unwrap();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            for file in gone {
+                assert!(dir.remove(file).unwrap());
+            }
+            let files = [
+                tls::CA_KEY,
+                tls::CA_CERT,
+                tls::SERVER_KEY,
+                tls::SERVER_CERT,
+                NODE_FILE,
+            ];
+            let before: Vec<_> = files.iter().map(|f| dir.read(f).unwrap()).collect();
+            let missing = lost(boot(&config(&scratch), Started::now(), None));
+            assert!(missing.contains(gone[0]), "{gone:?}: {missing}");
+            let after: Vec<_> = files.iter().map(|f| dir.read(f).unwrap()).collect();
+            assert_eq!(before, after, "{gone:?}");
+        }
+    }
+
+    // A power cut between the first CA and node.json leaves a first start.
+    #[test]
+    fn a_first_start_with_half_a_ca_and_no_node_file_makes_a_whole_identity() {
+        let scratch = Scratch::new();
+        let first = boot(&config(&scratch), Started::now(), None).unwrap();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        assert!(dir.remove(tls::CA_CERT).unwrap());
+        assert!(dir.remove(NODE_FILE).unwrap());
+        let again = boot(&config(&scratch), Started::now(), None).unwrap();
+        assert!(again.identity.ca_created);
+        assert_ne!(again.identity.ca_der, first.identity.ca_der);
+    }
+
+    // #186 H8: after the owner's new CA, the node boots under it, and the
+    // mark the claim screen reads is gone.
+    #[test]
+    fn after_the_owners_new_ca_the_node_boots_and_the_mark_goes() {
+        let scratch = Scratch::new();
+        let first = boot(&config(&scratch), Started::now(), None).unwrap();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        assert!(dir.remove(tls::CA_KEY).unwrap());
+        lost(boot(&config(&scratch), Started::now(), None));
+        crate::identity::mark_lost(&dir, "the CA key").unwrap();
+        let fingerprint = tls::recreate_ca(&dir, OffsetDateTime::now_utc()).unwrap();
+        let again = boot(&config(&scratch), Started::now(), None).unwrap();
+        assert_eq!(again.identity.ca_fingerprint, fingerprint);
+        assert_ne!(again.identity.ca_der, first.identity.ca_der);
+        assert!(
+            !again.identity.ca_created,
+            "the owner made it, not the boot"
+        );
+        assert_eq!(again.node.instance_id, first.node.instance_id);
+        assert!(!dir.exists(crate::identity::MARK));
+    }
 }

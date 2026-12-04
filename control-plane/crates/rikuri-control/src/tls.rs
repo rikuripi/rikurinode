@@ -129,6 +129,12 @@ pub enum TlsError {
     /// The CA in the state folder is missing or not the one being served:
     /// `refresh` re-issues nothing rather than make or use another CA.
     CaChanged,
+    /// The CA of a node that has started before is gone, half or whole
+    /// (#186 H8): it is never re-issued by itself; the owner makes a new one
+    /// at the node's screen (`recreate_ca`). Says which files are missing.
+    IdentityLost(String),
+    /// `recreate_ca` on a CA that is whole: it replaces nothing.
+    CaWhole,
 }
 
 impl fmt::Display for TlsError {
@@ -140,6 +146,11 @@ impl fmt::Display for TlsError {
             TlsError::CaChanged => f.write_str(
                 "TLS identity: the CA in the state folder is missing or is not the one being served",
             ),
+            TlsError::IdentityLost(missing) => write!(
+                f,
+                "TLS identity lost: {missing}; the node makes no new CA by itself, the owner does at its screen"
+            ),
+            TlsError::CaWhole => f.write_str("TLS identity: the CA is whole; nothing to replace"),
         }
     }
 }
@@ -296,6 +307,21 @@ pub fn load_or_create(
     })
 }
 
+/// RED STUB: loads as `load_or_create` does.
+pub fn load(
+    dir: &StateDir,
+    names: &Names,
+    lan: Option<IpAddr>,
+    now: OffsetDateTime,
+) -> Result<Identity, TlsError> {
+    load_or_create(dir, names, lan, now)
+}
+
+/// RED STUB.
+pub fn recreate_ca(_dir: &StateDir, _now: OffsetDateTime) -> Result<String, TlsError> {
+    Err(TlsError::CaWhole)
+}
+
 /// Re-checks the server certificate against the node's names, `lan` and the
 /// date. If the node's CA in the state folder is missing or not the one
 /// `current` was issued under, re-issues nothing (`CaChanged`). If the
@@ -386,6 +412,103 @@ mod tests {
             !debug.contains("key"),
             "the debug form names no key material: {debug}"
         );
+    }
+
+    // #186 H8: `load` never makes a CA: with its key, its certificate or both
+    // gone it refuses, says which, and writes nothing.
+    #[test]
+    fn load_refuses_a_half_or_absent_ca_and_writes_nothing() {
+        for gone in [&[CA_KEY][..], &[CA_CERT], &[CA_KEY, CA_CERT]] {
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            load_or_create(&dir, &names(), None, now()).unwrap();
+            for file in gone {
+                assert!(dir.remove(file).unwrap());
+            }
+            let before: Vec<_> = [CA_KEY, CA_CERT, SERVER_KEY, SERVER_CERT, SERVER_META]
+                .iter()
+                .map(|f| dir.read(f).unwrap())
+                .collect();
+            match load(&dir, &names(), None, now()) {
+                Err(TlsError::IdentityLost(missing)) => {
+                    for file in gone {
+                        assert!(missing.contains(file), "{gone:?}: {missing}");
+                    }
+                }
+                other => panic!("{gone:?}: {:?}", other.map(|id| id.ca_created)),
+            }
+            let after: Vec<_> = [CA_KEY, CA_CERT, SERVER_KEY, SERVER_CERT, SERVER_META]
+                .iter()
+                .map(|f| dir.read(f).unwrap())
+                .collect();
+            assert_eq!(before, after, "{gone:?}: nothing written");
+        }
+    }
+
+    #[test]
+    fn load_uses_a_whole_ca() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let first = load_or_create(&dir, &names(), None, now()).unwrap();
+        let second = load(&dir, &names(), None, now()).unwrap();
+        assert!(!second.ca_created);
+        assert_eq!(first.ca_der, second.ca_der);
+    }
+
+    // #186 H8: the owner's new CA replaces the leftover half and the server
+    // certificate the old CA signed; a whole CA is never replaced.
+    #[test]
+    fn recreate_makes_a_new_ca_and_drops_the_leftover_and_the_server_certificate() {
+        for gone in [&[CA_KEY][..], &[CA_CERT], &[CA_KEY, CA_CERT]] {
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            let old = load_or_create(&dir, &names(), None, now()).unwrap();
+            for file in gone {
+                assert!(dir.remove(file).unwrap());
+            }
+            let fingerprint = recreate_ca(&dir, now()).unwrap();
+            assert_ne!(fingerprint, old.ca_fingerprint, "{gone:?}");
+            for file in [SERVER_KEY, SERVER_CERT, SERVER_META] {
+                assert!(!dir.exists(file), "{gone:?}: {file} left");
+            }
+            let new = load(&dir, &names(), None, now()).unwrap();
+            assert_eq!(new.ca_fingerprint, fingerprint);
+            assert_ne!(new.ca_der, old.ca_der);
+            assert!(
+                new.server_issued,
+                "{gone:?}: a server certificate under the new CA"
+            );
+            assert!(
+                verifies(&new.ca_der, &new.server_der, "rikuri01.local"),
+                "{gone:?}"
+            );
+            assert!(
+                !verifies(&old.ca_der, &new.server_der, "rikuri01.local"),
+                "{gone:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn recreate_refuses_a_whole_ca() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let old = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(matches!(recreate_ca(&dir, now()), Err(TlsError::CaWhole)));
+        assert_eq!(dir.read(CA_CERT).unwrap().unwrap(), old.ca_der);
+        assert!(dir.exists(SERVER_CERT));
+    }
+
+    #[test]
+    fn a_first_start_with_half_a_ca_left_makes_a_whole_new_one() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let old = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(dir.remove(CA_KEY).unwrap());
+        let new = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(new.ca_created && new.server_issued);
+        assert_ne!(new.ca_der, old.ca_der);
+        assert!(verifies(&new.ca_der, &new.server_der, "rikuri01.local"));
     }
 
     #[test]

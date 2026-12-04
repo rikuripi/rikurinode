@@ -132,5 +132,78 @@ class Main(unittest.TestCase):
         self.assertIn("certificate verify failed", out)
 
 
+def lost(status=503, header=b"x-rikuri-identity: lost\r\n"):
+    body = b"This node's certificate was lost."
+    return (b"HTTP/1.1 %d Service Unavailable\r\n%scontent-length: %d\r\n\r\n"
+            % (status, header, len(body))) + body
+
+
+class LostIdentity(unittest.TestCase):
+    """#186 H8: a node whose CA is lost serves no HTTPS and says so on port 80.
+    Rollback cannot bring the CA back, and an older image would make a new one
+    silently, so the check passes and says why.
+    Record: docs/build-records/2026-12-04-ca-never-silently.md"""
+
+    def run_main(self, attempts, asked):
+        now = [0.0]
+        tries, asks = [], []
+
+        def attempt():
+            tries.append(now[0])
+            item = attempts[min(len(tries), len(attempts)) - 1]
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        def ask_lost():
+            asks.append(now[0])
+            item = asked[min(len(asks), len(asked)) - 1]
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        out = io.StringIO()
+        code = m.main(attempt=attempt, sleep=lambda s: now.__setitem__(0, now[0] + s),
+                      clock=lambda: now[0], out=out, ask_lost=ask_lost)
+        return code, out.getvalue(), tries, asks
+
+    def test_it_asks_the_plain_port_on_loopback(self):
+        self.assertEqual(m.PLAIN_ADDRESS, ("127.0.0.1", 80))
+        self.assertEqual(m.LOST_HEADER, "x-rikuri-identity")
+
+    def test_a_lost_identity_passes_and_says_where_the_owner_acts(self):
+        code, out, _, asks = self.run_main([FileNotFoundError(2, "no CA")], [lost()])
+        self.assertEqual((code, len(asks)), (0, 1))
+        self.assertIn("identity", out)
+        self.assertIn("Ctrl+Alt+F2", out)
+
+    def test_the_header_is_read_in_any_case(self):
+        code, _, _, _ = self.run_main([FileNotFoundError(2, "no CA")],
+                                      [lost(header=b"X-Rikuri-Identity: lost\r\n")])
+        self.assertEqual(code, 0)
+
+    def test_a_503_without_the_mark_is_not_a_lost_identity(self):
+        for answer in [lost(header=b""), lost(status=200), lost(header=b"x-rikuri-identity: fine\r\n"),
+                       response(308, b"", "Permanent Redirect")]:
+            code, out, _, _ = self.run_main([FileNotFoundError(2, "no CA")], [answer])
+            self.assertEqual(code, 1, answer)
+            self.assertIn("journalctl -b -u rikuri-control-plane", out)
+
+    def test_no_answer_on_the_plain_port_keeps_waiting_then_fails(self):
+        code, _, tries, _ = self.run_main([FileNotFoundError(2, "no CA")],
+                                          [ConnectionRefusedError(111, "refused")])
+        self.assertEqual(code, 1)
+        self.assertGreater(len(tries), 1)
+
+    def test_a_ca_made_meanwhile_is_checked_as_usual(self):
+        code, out, tries, _ = self.run_main([FileNotFoundError(2, "no CA yet"), response()],
+                                            [response(308, b"", "Permanent Redirect")])
+        self.assertEqual((code, out, len(tries)), (0, "", 2))
+
+    def test_the_plain_port_is_asked_only_when_there_is_no_ca_file(self):
+        _, _, _, asks = self.run_main([ConnectionRefusedError(111, "refused")], [lost()])
+        self.assertEqual(asks, [])
+
+
 if __name__ == "__main__":
     unittest.main()
