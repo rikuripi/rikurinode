@@ -525,3 +525,87 @@ async fn oversized_bodies_unknown_paths_and_wrong_methods_are_refused() {
     );
     node.stop().await;
 }
+
+/// The node's clock moved back by `days`, as the node sees it at its next
+/// start: its heartbeat, the latest time it saw, is that far ahead of now.
+fn clock_moved_back(scratch: &common::Scratch, days: u64) {
+    let dir = rikuri_control::state::StateDir::open(&scratch.0).unwrap();
+    let now = rikuri_control::status::unix_now().unwrap();
+    rikuri_control::heartbeat::beat(&dir, now + days * 24 * 60 * 60).unwrap();
+}
+
+// #186 H6: a session issued before the clock moved back is never admitted
+// after it, and the owner can still sign in again.
+#[tokio::test]
+async fn a_clock_moved_back_revokes_every_session_and_sign_in_still_works() {
+    let node = Node::start().await;
+    let session = claim(&node, PASSWORD).await.session_cookie();
+    assert_eq!(
+        ok(&node, Req::get("/api/session").cookie(&session))
+            .await
+            .status,
+        200
+    );
+    let scratch = node.stop().await;
+    clock_moved_back(&scratch, 10);
+    let node = Node::start_over(scratch).await;
+
+    let old = ok(&node, Req::get("/api/session").cookie(&session)).await;
+    assert_eq!(old.status, 401, "the old session is revoked: {}", old.body);
+    let again = ok(
+        &node,
+        Req::post("/api/session", json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(again.status, 201, "{}", again.body);
+    let fresh = again.session_cookie();
+    assert_eq!(
+        ok(&node, Req::get("/api/session").cookie(&fresh))
+            .await
+            .status,
+        200,
+        "a session opened on the new clock works"
+    );
+    node.stop().await;
+}
+
+// #186 H6: an armed claim code from before the clock moved back is retired.
+#[tokio::test]
+async fn a_clock_moved_back_retires_the_armed_claim_code() {
+    let node = Node::start().await;
+    let code = node.claim_code();
+    let scratch = node.stop().await;
+    clock_moved_back(&scratch, 10);
+    let node = Node::start_over(scratch).await;
+
+    assert_eq!(
+        ok(&node, Req::get("/api/setup")).await.json()["claim"],
+        "retired"
+    );
+    let refused = ok(
+        &node,
+        Req::post("/api/claim", json!({ "code": code, "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(refused.status, 401, "{}", refused.body);
+    node.stop().await;
+}
+
+// A small step back, as chrony may make at boot, signs nobody out.
+#[tokio::test]
+async fn a_clock_a_minute_behind_the_heartbeat_keeps_the_session() {
+    let node = Node::start().await;
+    let session = claim(&node, PASSWORD).await.session_cookie();
+    let scratch = node.stop().await;
+    let dir = rikuri_control::state::StateDir::open(&scratch.0).unwrap();
+    let now = rikuri_control::status::unix_now().unwrap();
+    rikuri_control::heartbeat::beat(&dir, now + 60).unwrap();
+    let node = Node::start_over(scratch).await;
+    assert_eq!(
+        ok(&node, Req::get("/api/session").cookie(&session))
+            .await
+            .status,
+        200
+    );
+    node.stop().await;
+}

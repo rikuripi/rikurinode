@@ -331,6 +331,27 @@ mod tests {
         assert!(!debug.contains(&normalize(&code.formatted())));
     }
 
+    // #186 H6: a claim read before it was created means the clock moved
+    // back; it is expired, never armed again.
+    #[test]
+    fn a_claim_read_before_its_creation_is_expired() {
+        let file = ClaimFile {
+            hash: "x".to_owned(),
+            created_unix: NOW,
+            expires_unix: NOW + LIFETIME_SECS,
+            wrong_tries: 0,
+            retired: false,
+        };
+        assert_eq!(file.state(NOW), ClaimState::Armed);
+        assert_eq!(file.state(NOW + LIFETIME_SECS), ClaimState::Expired);
+        assert_eq!(file.state(NOW - 1), ClaimState::Expired);
+        assert_eq!(
+            file.state(0),
+            ClaimState::Expired,
+            "the clock's unreadable fallback"
+        );
+    }
+
     #[test]
     fn typed_forms_normalize_to_the_same_code() {
         assert_eq!(normalize("k7qm-4xd9-tr"), "K7QM4XD9TR");

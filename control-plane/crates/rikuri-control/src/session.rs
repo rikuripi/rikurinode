@@ -272,6 +272,28 @@ mod tests {
         assert!(!verify_record(&record(ISSUER, NOW - 3600), ISSUER, NOW));
     }
 
+    // #186 H6: a clock that reads before the record was issued has moved
+    // back, and fails closed; the issue second itself admits.
+    #[test]
+    fn a_record_read_before_its_issue_time_is_refused() {
+        let r = record(ISSUER, NOW + LIFETIME_SECS);
+        assert!(verify_record(&r, ISSUER, NOW));
+        assert!(!verify_record(&r, ISSUER, NOW - 1));
+        assert!(
+            !verify_record(&r, ISSUER, 0),
+            "the clock's unreadable fallback"
+        );
+    }
+
+    #[test]
+    fn a_session_expired_then_read_with_the_clock_moved_back_stays_refused() {
+        let (_scratch, store) = store();
+        let (id, _) = store.create(NOW).unwrap();
+        let id = id.expose_secret().to_owned();
+        assert!(store.verify(&id, NOW + LIFETIME_SECS).unwrap().is_none());
+        assert!(store.verify(&id, NOW - 1).unwrap().is_none());
+    }
+
     #[test]
     fn a_record_without_issuer_or_expiry_does_not_parse() {
         let without_issuer = r#"{"id_sha256":"a","csrf":"b","issued_unix":1,"expires_unix":2}"#;
