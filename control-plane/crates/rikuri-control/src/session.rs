@@ -42,9 +42,11 @@ pub struct SessionsFile {
     pub sessions: Vec<Record>,
 }
 
-/// The rule (port 46): this node's issuer, and not yet expired.
+/// The rule (port 46): this node's issuer, and not yet expired. A clock that
+/// reads before the record was issued has moved back, and admits nobody
+/// (#186 H6).
 pub fn verify_record(record: &Record, issuer: &str, now_unix: u64) -> bool {
-    record.issuer == issuer && record.expires_unix > now_unix
+    record.issuer == issuer && record.issued_unix <= now_unix && now_unix < record.expires_unix
 }
 
 #[derive(Debug)]
@@ -187,6 +189,17 @@ impl Store {
         Ok(before - file.sessions.len())
     }
 
+    /// Revokes every session; returns how many went. After the clock moved
+    /// back (#186 H6).
+    pub fn revoke_all(&self) -> Result<usize, SessionError> {
+        let _turn = self.write_turn();
+        let mut file = self.load_for_write()?;
+        let before = file.sessions.len();
+        file.sessions.clear();
+        self.save(&file)?;
+        Ok(before)
+    }
+
     /// How many records the file holds, live or not.
     pub fn count(&self) -> Result<usize, SessionError> {
         Ok(self.load()?.sessions.len())
@@ -270,6 +283,28 @@ mod tests {
     fn an_expired_record_is_refused_at_the_second_it_expires() {
         assert!(!verify_record(&record(ISSUER, NOW), ISSUER, NOW));
         assert!(!verify_record(&record(ISSUER, NOW - 3600), ISSUER, NOW));
+    }
+
+    // #186 H6: a clock that reads before the record was issued has moved
+    // back, and fails closed; the issue second itself admits.
+    #[test]
+    fn a_record_read_before_its_issue_time_is_refused() {
+        let r = record(ISSUER, NOW + LIFETIME_SECS);
+        assert!(verify_record(&r, ISSUER, NOW));
+        assert!(!verify_record(&r, ISSUER, NOW - 1));
+        assert!(
+            !verify_record(&r, ISSUER, 0),
+            "the clock's unreadable fallback"
+        );
+    }
+
+    #[test]
+    fn a_session_expired_then_read_with_the_clock_moved_back_stays_refused() {
+        let (_scratch, store) = store();
+        let (id, _) = store.create(NOW).unwrap();
+        let id = id.expose_secret().to_owned();
+        assert!(store.verify(&id, NOW + LIFETIME_SECS).unwrap().is_none());
+        assert!(store.verify(&id, NOW - 1).unwrap().is_none());
     }
 
     #[test]

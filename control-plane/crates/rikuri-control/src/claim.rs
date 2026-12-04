@@ -69,10 +69,12 @@ pub enum ClaimState {
 }
 
 impl ClaimFile {
+    /// A clock that reads before the claim was created has moved back: the
+    /// claim is expired, never armed again (#186 H6).
     pub fn state(&self, now_unix: u64) -> ClaimState {
         if self.retired {
             ClaimState::Retired
-        } else if now_unix >= self.expires_unix {
+        } else if now_unix < self.created_unix || now_unix >= self.expires_unix {
             ClaimState::Expired
         } else {
             ClaimState::Armed
@@ -229,6 +231,22 @@ pub(crate) fn count_wrong(
     Ok(Some(file))
 }
 
+/// Expires the claim on disk now, if there is one neither retired nor
+/// expired already; says whether it did. After the clock moved back (#186
+/// H6): the page says the code expired, and the console arms a new one.
+pub fn expire(dir: &StateDir) -> Result<bool, ClaimError> {
+    let _lock = dir.lock(LOCK)?;
+    let Some(mut file) = load(dir)? else {
+        return Ok(false);
+    };
+    if file.retired || file.expires_unix == 0 {
+        return Ok(false);
+    }
+    file.expires_unix = 0;
+    dir.write_json(FILE, &file)?;
+    Ok(true)
+}
+
 /// After a successful claim: the file goes, and with it the code for good.
 pub fn finish(dir: &StateDir) -> Result<(), ClaimError> {
     let _lock = dir.lock(LOCK)?;
@@ -329,6 +347,27 @@ mod tests {
         let debug = format!("{code:?}");
         assert_eq!(debug, "Code([REDACTED])");
         assert!(!debug.contains(&normalize(&code.formatted())));
+    }
+
+    // #186 H6: a claim read before it was created means the clock moved
+    // back; it is expired, never armed again.
+    #[test]
+    fn a_claim_read_before_its_creation_is_expired() {
+        let file = ClaimFile {
+            hash: "x".to_owned(),
+            created_unix: NOW,
+            expires_unix: NOW + LIFETIME_SECS,
+            wrong_tries: 0,
+            retired: false,
+        };
+        assert_eq!(file.state(NOW), ClaimState::Armed);
+        assert_eq!(file.state(NOW + LIFETIME_SECS), ClaimState::Expired);
+        assert_eq!(file.state(NOW - 1), ClaimState::Expired);
+        assert_eq!(
+            file.state(0),
+            ClaimState::Expired,
+            "the clock's unreadable fallback"
+        );
     }
 
     #[test]

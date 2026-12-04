@@ -109,12 +109,17 @@ impl Node {
 
     /// Boots over an existing state folder: a restart.
     pub async fn start_over(scratch: Scratch) -> Node {
+        Node::start_over_with_clock(scratch, rikuri_control::status::unix_now).await
+    }
+
+    /// A restart whose clock is `read_clock` (#186 H6).
+    pub async fn start_over_with_clock(scratch: Scratch, read_clock: fn() -> Option<u64>) -> Node {
         let https_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let plain_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let https = https_listener.local_addr().unwrap();
         let plain = plain_listener.local_addr().unwrap();
         let config = config(&scratch, https, Some(plain), &["rikuri01.local"]);
-        let booted = boot::boot(&config, Started::now(), None).unwrap();
+        let booted = boot::boot_with_clock(&config, Started::now(), None, read_clock).unwrap();
         let (stop, stopped) = tokio::sync::watch::channel(false);
         let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
             let _ = rx.changed().await;
