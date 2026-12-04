@@ -17,6 +17,7 @@ use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::clock::SLACK_SECS;
 use crate::random::{self, RandomError};
 use crate::state::{StateDir, StateError};
 
@@ -43,10 +44,13 @@ pub struct SessionsFile {
 }
 
 /// The rule (port 46): this node's issuer, and not yet expired. A clock that
-/// reads before the record was issued has moved back, and admits nobody
-/// (#186 H6).
+/// reads more than the slack before the record was issued has moved back,
+/// and admits nobody (#186 H6); within the slack, as `clock` allows, a small
+/// step back signs nobody out.
 pub fn verify_record(record: &Record, issuer: &str, now_unix: u64) -> bool {
-    record.issuer == issuer && record.issued_unix <= now_unix && now_unix < record.expires_unix
+    record.issuer == issuer
+        && record.issued_unix <= now_unix.saturating_add(SLACK_SECS)
+        && now_unix < record.expires_unix
 }
 
 #[derive(Debug)]
@@ -285,13 +289,14 @@ mod tests {
         assert!(!verify_record(&record(ISSUER, NOW - 3600), ISSUER, NOW));
     }
 
-    // #186 H6: a clock that reads before the record was issued has moved
-    // back, and fails closed; the issue second itself admits.
+    // #186 H6: a clock that reads more than the slack before the record was
+    // issued has moved back, and fails closed; within the slack it admits.
     #[test]
     fn a_record_read_before_its_issue_time_is_refused() {
         let r = record(ISSUER, NOW + LIFETIME_SECS);
         assert!(verify_record(&r, ISSUER, NOW));
-        assert!(!verify_record(&r, ISSUER, NOW - 1));
+        assert!(verify_record(&r, ISSUER, NOW - SLACK_SECS));
+        assert!(!verify_record(&r, ISSUER, NOW - SLACK_SECS - 1));
         assert!(
             !verify_record(&r, ISSUER, 0),
             "the clock's unreadable fallback"
@@ -304,7 +309,7 @@ mod tests {
         let (id, _) = store.create(NOW).unwrap();
         let id = id.expose_secret().to_owned();
         assert!(store.verify(&id, NOW + LIFETIME_SECS).unwrap().is_none());
-        assert!(store.verify(&id, NOW - 1).unwrap().is_none());
+        assert!(store.verify(&id, NOW - SLACK_SECS - 1).unwrap().is_none());
     }
 
     #[test]

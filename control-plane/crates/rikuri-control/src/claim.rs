@@ -14,6 +14,7 @@ use std::time::Duration;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 
+use crate::clock::SLACK_SECS;
 use crate::password::{self, HashError};
 use crate::random::{self, RandomError};
 use crate::state::{StateDir, StateError};
@@ -69,12 +70,14 @@ pub enum ClaimState {
 }
 
 impl ClaimFile {
-    /// A clock that reads before the claim was created has moved back: the
-    /// claim is expired, never armed again (#186 H6).
+    /// A clock that reads more than the slack before the claim was created
+    /// has moved back: the claim is expired, never armed again (#186 H6).
     pub fn state(&self, now_unix: u64) -> ClaimState {
         if self.retired {
             ClaimState::Retired
-        } else if now_unix < self.created_unix || now_unix >= self.expires_unix {
+        } else if now_unix.saturating_add(SLACK_SECS) < self.created_unix
+            || now_unix >= self.expires_unix
+        {
             ClaimState::Expired
         } else {
             ClaimState::Armed
@@ -231,15 +234,15 @@ pub(crate) fn count_wrong(
     Ok(Some(file))
 }
 
-/// Expires the claim on disk now, if there is one neither retired nor
-/// expired already; says whether it did. After the clock moved back (#186
+/// Expires the claim on disk now, if there is one not retired; says whether
+/// it wrote. After the clock moved back (#186
 /// H6): the page says the code expired, and the console arms a new one.
 pub fn expire(dir: &StateDir) -> Result<bool, ClaimError> {
     let _lock = dir.lock(LOCK)?;
     let Some(mut file) = load(dir)? else {
         return Ok(false);
     };
-    if file.retired || file.expires_unix == 0 {
+    if file.retired {
         return Ok(false);
     }
     file.expires_unix = 0;
@@ -362,7 +365,8 @@ mod tests {
         };
         assert_eq!(file.state(NOW), ClaimState::Armed);
         assert_eq!(file.state(NOW + LIFETIME_SECS), ClaimState::Expired);
-        assert_eq!(file.state(NOW - 1), ClaimState::Expired);
+        assert_eq!(file.state(NOW - SLACK_SECS), ClaimState::Armed);
+        assert_eq!(file.state(NOW - SLACK_SECS - 1), ClaimState::Expired);
         assert_eq!(
             file.state(0),
             ClaimState::Expired,
