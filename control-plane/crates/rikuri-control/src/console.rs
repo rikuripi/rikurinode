@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use crate::claim::{self, Code};
+use crate::identity;
 use crate::owner;
 use crate::pass;
 use crate::random;
@@ -28,6 +29,11 @@ pub enum Shown {
     Pass(Code),
     /// Arming failed; why, in full.
     Problem(String),
+    /// The node's CA is lost (#186 H8): typing `NEW` makes a new one.
+    IdentityLost,
+    /// A new CA, just made by `NEW`: its fingerprint, to compare once the
+    /// owner has installed it again.
+    IdentityMade(String),
 }
 
 /// The CA certificate's SHA-256 fingerprint, as a browser shows it.
@@ -42,6 +48,9 @@ pub enum Fingerprint {
 /// What the screen shows before any key is pressed. It never arms a code: a
 /// code exists in clear only after a key press at the node.
 pub fn initial(dir: &StateDir) -> Shown {
+    if identity_lost(dir) {
+        return Shown::IdentityLost;
+    }
     if owner::exists(dir) {
         Shown::Claimed
     } else {
@@ -62,6 +71,31 @@ pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
         Ok(code) => Shown::Code(code),
         Err(e) => Shown::Problem(e.to_string()),
     }
+}
+
+/// A line typed at the screen. While the identity is lost (#186 H8), only
+/// `NEW` (any case, spaces around it aside) does anything: it makes the new
+/// CA. Otherwise the line is Enter, whatever it says.
+pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
+    if !identity_lost(dir) {
+        return press_enter(dir, now_unix);
+    }
+    if !typed.trim().eq_ignore_ascii_case("new") {
+        return Shown::IdentityLost;
+    }
+    let now = i64::try_from(now_unix)
+        .ok()
+        .and_then(|t| time::OffsetDateTime::from_unix_timestamp(t).ok())
+        .unwrap_or_else(time::OffsetDateTime::now_utc);
+    match tls::recreate_ca(dir, now) {
+        Ok(fingerprint) => Shown::IdentityMade(fingerprint),
+        Err(e) => Shown::Problem(e.to_string()),
+    }
+}
+
+/// The daemon has marked the identity lost and the CA is not whole yet.
+fn identity_lost(dir: &StateDir) -> bool {
+    identity::is_marked(dir) && tls::ca_problem(dir).is_ok_and(|problem| problem.is_some())
 }
 
 pub fn ca_fingerprint(dir: &StateDir) -> Fingerprint {
@@ -109,20 +143,24 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
         ),
     }
     s.push('\n');
-    s.push_str("  Certificate fingerprint (SHA-256), to compare with your browser's.\n");
-    s.push_str("  It is not the claim code: never type it.\n");
-    match fingerprint {
-        Fingerprint::Made(fp) => {
-            let pairs: Vec<&str> = fp.split(':').collect();
-            for line in pairs.chunks(PAIRS_PER_LINE) {
-                let _ = writeln!(s, "    {}", line.join(":"));
+    // While the identity is lost, the certificate left (if any) is the lost
+    // one: nothing to compare (repair 1, verifier nit 2).
+    if !matches!(shown, Shown::IdentityLost) {
+        s.push_str("  Certificate fingerprint (SHA-256), to compare with your browser's.\n");
+        s.push_str("  It is not the claim code: never type it.\n");
+        match fingerprint {
+            Fingerprint::Made(fp) => {
+                let pairs: Vec<&str> = fp.split(':').collect();
+                for line in pairs.chunks(PAIRS_PER_LINE) {
+                    let _ = writeln!(s, "    {}", line.join(":"));
+                }
             }
-        }
-        Fingerprint::NotYet => {
-            s.push_str("    not made yet: the control plane makes it when it first starts.\n");
-        }
-        Fingerprint::Unreadable(why) => {
-            let _ = writeln!(s, "    cannot be read: {why}");
+            Fingerprint::NotYet => {
+                s.push_str("    not made yet: the control plane makes it when it first starts.\n");
+            }
+            Fingerprint::Unreadable(why) => {
+                let _ = writeln!(s, "    cannot be read: {why}");
+            }
         }
     }
     s.push('\n');
@@ -145,6 +183,22 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  Type it on the sign-in page with your password within 15 minutes.\n");
             s.push_str("  It lets you past the wait, once. Press Enter for a new pass;\n");
             s.push_str("  this one then stops working.\n");
+        }
+        Shown::IdentityLost => {
+            s.push_str("  This node's certificate was lost, so it serves no pages. It makes\n");
+            s.push_str("  no new one by itself: every device that installed the old one would\n");
+            s.push_str("  then meet a stranger. If you did not expect this, stop and report it.\n");
+            s.push_str("  To make a new certificate, type NEW and press Enter. Then install\n");
+            s.push_str("  it again on each device, as at setup, and compare its fingerprint.\n");
+        }
+        Shown::IdentityMade(fingerprint) => {
+            s.push_str("  A new certificate was made. Its fingerprint (SHA-256):\n");
+            let pairs: Vec<&str> = fingerprint.split(':').collect();
+            for line in pairs.chunks(PAIRS_PER_LINE) {
+                let _ = writeln!(s, "    {}", line.join(":"));
+            }
+            s.push_str("  The node starts again within a few seconds. Open its address in a\n");
+            s.push_str("  browser and install it again on each device, as at setup.\n");
         }
         Shown::Problem(why) => {
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
@@ -456,5 +510,107 @@ mod tests {
             // kmscon on tty1 switches only on Ctrl+Alt+Fn; the kernel on tty2 on both.
             assert!(text.contains("Ctrl+Alt+F1"), "{text}");
         }
+    }
+
+    // ---- #186 H8: the identity lost ---------------------------------------
+
+    /// A node that started before and lost its CA key, as the daemon marks it.
+    fn lost(dir: &StateDir) -> String {
+        let names = crate::names::Names::new(["rikuri01.local"]).unwrap();
+        let old = tls::load_or_create(dir, &names, None, time::OffsetDateTime::now_utc()).unwrap();
+        assert!(dir.remove(tls::CA_KEY).unwrap());
+        crate::identity::mark_lost(dir, "the CA key").unwrap();
+        old.ca_fingerprint
+    }
+
+    #[test]
+    fn a_lost_identity_is_the_first_thing_shown_claimed_or_not() {
+        for owner in [false, true] {
+            let (_scratch, dir) = open();
+            if owner {
+                claimed(&dir);
+            }
+            lost(&dir);
+            assert!(
+                matches!(initial(&dir), Shown::IdentityLost),
+                "owner {owner}"
+            );
+            assert!(
+                matches!(line(&dir, "", NOW), Shown::IdentityLost),
+                "Enter alone makes nothing (owner {owner})"
+            );
+            assert!(!dir.exists(tls::CA_KEY));
+            assert_eq!(claim::load(&dir).unwrap(), None, "no claim code armed");
+            assert_eq!(crate::pass::load(&dir).unwrap(), None, "no pass armed");
+        }
+    }
+
+    #[test]
+    fn typing_new_makes_a_new_ca_and_shows_its_fingerprint() {
+        for typed in ["NEW", "new\n", "  New  "] {
+            let (_scratch, dir) = open();
+            claimed(&dir);
+            let old = lost(&dir);
+            let Shown::IdentityMade(fp) = line(&dir, typed, NOW) else {
+                panic!("{typed:?}: no new CA");
+            };
+            assert_ne!(fp, old, "{typed:?}");
+            assert!(
+                dir.exists(tls::CA_KEY) && dir.exists(tls::CA_CERT),
+                "{typed:?}"
+            );
+            let Fingerprint::Made(on_disk) = ca_fingerprint(&dir) else {
+                panic!("{typed:?}: no CA on disk");
+            };
+            assert_eq!(fp, on_disk);
+        }
+    }
+
+    #[test]
+    fn anything_but_new_makes_nothing() {
+        for typed in ["", "y", "yes", "NEW CA", "renew", "N E W"] {
+            let (_scratch, dir) = open();
+            lost(&dir);
+            assert!(
+                matches!(line(&dir, typed, NOW), Shown::IdentityLost),
+                "{typed:?}"
+            );
+            assert!(!dir.exists(tls::CA_KEY), "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn the_mark_alone_shows_nothing_once_the_ca_is_whole() {
+        let (_scratch, dir) = open();
+        claimed(&dir);
+        lost(&dir);
+        tls::recreate_ca(&dir, time::OffsetDateTime::now_utc()).unwrap();
+        assert!(matches!(initial(&dir), Shown::Claimed));
+        assert!(
+            matches!(line(&dir, "NEW", NOW), Shown::Pass(_)),
+            "a whole CA is never replaced"
+        );
+    }
+
+    #[test]
+    fn the_lost_screen_says_what_happened_and_what_new_costs() {
+        let text = render(
+            Some(LAN),
+            &Fingerprint::Unreadable("gone".to_owned()),
+            &Shown::IdentityLost,
+        );
+        assert!(text.contains("certificate was lost"), "{text}");
+        assert!(text.contains("type NEW"), "{text}");
+        assert!(text.contains("install"), "{text}");
+        assert!(!text.contains("Claim code:"), "{text}");
+        assert!(!text.contains("Sign-in pass:"), "{text}");
+    }
+
+    #[test]
+    fn the_new_ca_is_shown_with_its_fingerprint_and_what_to_do() {
+        let text = render(Some(LAN), &made(), &Shown::IdentityMade(FP.to_owned()));
+        assert!(text.contains("new certificate"), "{text}");
+        assert!(text.contains("00:11:22:33"), "{text}");
+        assert!(text.contains("install it again"), "{text}");
     }
 }

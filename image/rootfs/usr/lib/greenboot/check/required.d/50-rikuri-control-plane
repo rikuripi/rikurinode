@@ -11,20 +11,36 @@ tries again every INTERVAL_S for up to WAIT_S.
 It is a required check: a failure counts toward greenboot's rollback, since
 an image can repair a control plane that an update broke (the containers
 range is only wanted, because no image can repair /etc). It reads one file
-and opens one connection to loopback; it takes no input from the network or
-a user and runs no command.
-Record: docs/build-records/2026-11-06-5c1-control-plane-on-node.md
+and opens connections to loopback only; it takes no input from the network
+or a user and runs no command.
+
+When HTTPS gives no answer and a CA file (the certificate or the key) is
+missing, it also asks the plain port: a node whose identity is lost (#186 H8)
+serves no HTTPS and answers 503 there with `x-rikuri-identity: lost`. That
+passes, with a message: no rollback can bring the CA back, and an image older
+than that change would make a new CA silently. The missing file is checked
+here, so an image cannot claim a lost identity while its CA is on disk. The
+owner makes the new CA at the node's screen.
+Records: docs/build-records/2026-11-06-5c1-control-plane-on-node.md,
+docs/build-records/2026-12-04-ca-never-silently.md
 """
 from __future__ import annotations
 
 import json
+import os
 import socket
 import ssl
 import sys
 import time
 
 CA = "/var/lib/rikuri/control-plane/ca.crt.der"
+CA_KEY = "/var/lib/rikuri/control-plane/ca.key.der"
 ADDRESS = ("127.0.0.1", 443)
+PLAIN_ADDRESS = ("127.0.0.1", 80)
+LOST_HEADER = "x-rikuri-identity"
+LOST_SAID = ("rikuri-control-plane: the node's identity (its CA) is lost and it serves no pages; "
+             "an image cannot restore it, so this boot is not failed. The owner makes a new CA "
+             "at the node's screen (Ctrl+Alt+F2); see journalctl -b -u rikuri-control-plane")
 SERVER_NAME = "localhost"
 REQUEST = b"GET /api/setup HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
 WAIT_S = 120
@@ -70,13 +86,53 @@ def attempt() -> bytes:
     return b"".join(chunks)
 
 
-def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout) -> int:
+def lost_verdict(raw: bytes) -> bool:
+    """Whether `raw` is the lost-identity answer: a 503 with LOST_HEADER `lost`."""
+    head = raw.partition(b"\r\n\r\n")[0].split(b"\r\n")
+    status = head[0].split(b" ")
+    if len(status) < 2 or not status[0].startswith(b"HTTP/") or status[1] != b"503":
+        return False
+    for line in head[1:]:
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == LOST_HEADER.encode() and value.strip() == b"lost":
+            return True
+    return False
+
+
+def ask_lost() -> bytes:
+    """One plain request to the plain port; raises OSError when it cannot be made."""
+    with socket.create_connection(PLAIN_ADDRESS, timeout=TIMEOUT_S) as s:
+        s.sendall(REQUEST)
+        chunks, size = [], 0
+        while size < MAX_BYTES:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    return b"".join(chunks)
+
+
+def ca_incomplete() -> bool:
+    """Whether the CA's certificate or key is missing from the state folder."""
+    return not (os.path.exists(CA) and os.path.exists(CA_KEY))
+
+
+def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout, ask_lost=ask_lost,
+         ca_incomplete=ca_incomplete) -> int:
     start = clock()
     while True:
         try:
             ok, reason = verdict(attempt())
         except (OSError, ValueError) as e:
             ok, reason = False, "rikuri-control-plane: no answer on %s:%d (%s): %s" % (ADDRESS + (e, WHY))
+            if ca_incomplete():
+                try:
+                    if lost_verdict(ask_lost()):
+                        print(LOST_SAID, file=out)
+                        return 0
+                except OSError:
+                    pass
         if ok:
             return 0
         if clock() - start + INTERVAL_S > WAIT_S:

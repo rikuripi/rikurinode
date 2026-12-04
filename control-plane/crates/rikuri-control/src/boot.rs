@@ -16,6 +16,7 @@ use crate::claim::{self, ClaimError, Code};
 use crate::clock::Floor;
 use crate::config::Config;
 use crate::http::App;
+use crate::identity;
 use crate::names::LiveNames;
 use crate::owner;
 use crate::random::{self, RandomError};
@@ -66,6 +67,51 @@ impl fmt::Display for BootError {
 
 impl std::error::Error for BootError {}
 
+/// Files a first boot may have written before a power cut cut it short: the
+/// CA's and the server certificate's, which it writes first (#186 H8).
+const FIRST_FILES: [&str; 5] = [
+    tls::CA_KEY,
+    tls::CA_CERT,
+    tls::SERVER_KEY,
+    tls::SERVER_CERT,
+    tls::SERVER_META,
+];
+
+/// A first start: the state folder holds nothing but [`FIRST_FILES`] (and
+/// their `.tmp` and `.lock` leftovers). Any other file, `node.json`,
+/// `owner.json`, the heartbeat, a claim, says the node has started before and
+/// may have served its CA (repair 1, verifier I2: `node.json` alone missing
+/// is not a first start).
+fn first_start(dir: &StateDir) -> Result<bool, StateError> {
+    let entries = std::fs::read_dir(dir.root()).map_err(|source| StateError::Io {
+        path: dir.root().to_path_buf(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| StateError::Io {
+            path: dir.root().to_path_buf(),
+            source,
+        })?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let leftover = name.ends_with(".tmp") || name.ends_with(".lock");
+        if !leftover && !FIRST_FILES.contains(&name.as_ref()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+impl BootError {
+    /// What is missing, if the node's identity is lost (#186 H8).
+    pub fn identity_lost(&self) -> Option<&str> {
+        match self {
+            BootError::Tls(TlsError::IdentityLost(missing)) => Some(missing),
+            _ => None,
+        }
+    }
+}
+
 impl From<StateError> for BootError {
     fn from(e: StateError) -> Self {
         BootError::State(e)
@@ -106,7 +152,21 @@ pub fn boot_with_clock(
 ) -> Result<Booted, BootError> {
     let dir = StateDir::open(&config.state_dir)?;
     let now = read_clock().unwrap_or(0);
-    let node = match dir.read_json::<NodeFile>(NODE_FILE)? {
+    let names = Arc::new(LiveNames::load(
+        config.names.clone(),
+        config.hostname_file.clone(),
+    ));
+    // #186 H8: only at a first start is a CA made. The identity comes before
+    // anything else is first written, so a power cut in between leaves a
+    // first start, not a lost identity.
+    let existing = dir.read_json::<NodeFile>(NODE_FILE)?;
+    let identity = if first_start(&dir)? {
+        tls::load_or_create(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
+    } else {
+        tls::load(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
+    };
+    identity::clear_mark(&dir)?;
+    let node = match existing {
         Some(node) => node,
         None => {
             let node = NodeFile {
@@ -117,11 +177,6 @@ pub fn boot_with_clock(
             node
         }
     };
-    let names = Arc::new(LiveNames::load(
-        config.names.clone(),
-        config.hostname_file.clone(),
-    ));
-    let identity = tls::load_or_create(&dir, &names.get(), lan, OffsetDateTime::now_utc())?;
     let follower = Arc::new(Follower::new(
         dir.clone(),
         names,
@@ -216,5 +271,156 @@ mod tests {
         owner::set_password(&dir, "a password of twelve", 1).unwrap();
         let booted = boot(&config(&scratch), Started::now(), None).unwrap();
         assert!(booted.armed.is_none());
+    }
+
+    fn lost(result: Result<Booted, BootError>) -> String {
+        match result {
+            Err(BootError::Tls(TlsError::IdentityLost(missing))) => missing,
+            Err(e) => panic!("another error: {e}"),
+            Ok(_) => panic!("booted"),
+        }
+    }
+
+    // #186 H8: a node that has started before never makes a new CA by
+    // itself; the files that remain are left as they were.
+    #[test]
+    fn a_restart_with_half_or_none_of_the_ca_is_refused_and_touches_nothing() {
+        for gone in [
+            &[tls::CA_KEY][..],
+            &[tls::CA_CERT],
+            &[tls::CA_KEY, tls::CA_CERT],
+        ] {
+            let scratch = Scratch::new();
+            boot(&config(&scratch), Started::now(), None).unwrap();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            for file in gone {
+                assert!(dir.remove(file).unwrap());
+            }
+            let files = [
+                tls::CA_KEY,
+                tls::CA_CERT,
+                tls::SERVER_KEY,
+                tls::SERVER_CERT,
+                NODE_FILE,
+            ];
+            let before: Vec<_> = files.iter().map(|f| dir.read(f).unwrap()).collect();
+            let missing = lost(boot(&config(&scratch), Started::now(), None));
+            assert!(missing.contains(gone[0]), "{gone:?}: {missing}");
+            let after: Vec<_> = files.iter().map(|f| dir.read(f).unwrap()).collect();
+            assert_eq!(before, after, "{gone:?}");
+        }
+    }
+
+    // A power cut in a first boot, after its first CA file and before
+    // anything else: the folder holds only that, and the next start is still
+    // a first start. (Repair 1: the folder is emptied of everything the first
+    // boot wrote later, which is what such a cut leaves; removing node.json
+    // alone is now a lost identity, below.)
+    #[test]
+    fn a_first_start_cut_short_after_its_first_ca_file_starts_again_whole() {
+        let scratch = Scratch::new();
+        let first = boot(&config(&scratch), Started::now(), None).unwrap();
+        let entries: Vec<_> = std::fs::read_dir(&scratch.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        for path in entries {
+            if path.file_name().unwrap() != tls::CA_KEY {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        let again = boot(&config(&scratch), Started::now(), None).unwrap();
+        assert!(again.identity.ca_created);
+        assert_ne!(again.identity.ca_der, first.identity.ca_der);
+    }
+
+    // Repair 2 (verifier R2-1): a first boot cut short mid-write leaves .tmp
+    // and .lock files beside its TLS files; that is still a first start.
+    #[test]
+    fn leftovers_of_a_first_boot_cut_mid_write_keep_it_a_first_start() {
+        for leftover in [
+            &["ca.crt.der.tmp"][..],
+            &["claim.lock"],
+            &["server.json.tmp", "x.lock"],
+        ] {
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            let names = Names::new(["rikuri01.local"]).unwrap();
+            tls::load_or_create(&dir, &names, None, OffsetDateTime::now_utc()).unwrap();
+            assert!(dir.remove(tls::CA_CERT).unwrap());
+            for name in leftover {
+                std::fs::write(scratch.0.join(name), b"").unwrap();
+            }
+            let booted = boot(&config(&scratch), Started::now(), None).unwrap();
+            assert!(booted.identity.ca_created, "{leftover:?}");
+        }
+    }
+
+    // Repair 1 (verifier I2): node.json missing is not a first start while
+    // anything else the node wrote remains.
+    #[test]
+    fn node_json_lost_with_half_the_ca_is_still_a_lost_identity() {
+        for kept in [
+            claim::FILE,
+            owner::FILE,
+            crate::heartbeat::FILE,
+            crate::clock::FILE,
+        ] {
+            let scratch = Scratch::new();
+            boot(&config(&scratch), Started::now(), None).unwrap();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            dir.write(kept, b"1800000000\n").unwrap();
+            let entries: Vec<_> = std::fs::read_dir(&scratch.0)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            for path in entries {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if name != kept && name != tls::CA_CERT {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+            let missing = lost(boot(&config(&scratch), Started::now(), None));
+            assert!(missing.contains(tls::CA_KEY), "{kept}: {missing}");
+            assert!(!dir.exists(tls::CA_KEY), "{kept}: a CA key was made");
+        }
+    }
+
+    #[test]
+    fn identity_lost_names_what_is_missing_and_nothing_else_is_lost() {
+        let lost_one = BootError::Tls(TlsError::IdentityLost("missing: ca.key.der".to_owned()));
+        assert_eq!(lost_one.identity_lost(), Some("missing: ca.key.der"));
+        for other in [
+            BootError::Tls(TlsError::CaWhole),
+            BootError::Tls(TlsError::CaChanged),
+            BootError::State(StateError::Io {
+                path: "x".into(),
+                source: std::io::Error::other("disk"),
+            }),
+        ] {
+            assert_eq!(other.identity_lost(), None, "{other}");
+        }
+    }
+
+    // #186 H8: after the owner's new CA, the node boots under it, and the
+    // mark the claim screen reads is gone.
+    #[test]
+    fn after_the_owners_new_ca_the_node_boots_and_the_mark_goes() {
+        let scratch = Scratch::new();
+        let first = boot(&config(&scratch), Started::now(), None).unwrap();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        assert!(dir.remove(tls::CA_KEY).unwrap());
+        lost(boot(&config(&scratch), Started::now(), None));
+        crate::identity::mark_lost(&dir, "the CA key").unwrap();
+        let fingerprint = tls::recreate_ca(&dir, OffsetDateTime::now_utc()).unwrap();
+        let again = boot(&config(&scratch), Started::now(), None).unwrap();
+        assert_eq!(again.identity.ca_fingerprint, fingerprint);
+        assert_ne!(again.identity.ca_der, first.identity.ca_der);
+        assert!(
+            !again.identity.ca_created,
+            "the owner made it, not the boot"
+        );
+        assert_eq!(again.node.instance_id, first.node.instance_id);
+        assert!(!dir.exists(crate::identity::MARK));
     }
 }

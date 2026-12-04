@@ -20,6 +20,7 @@ pub mod heartbeat;
 pub mod hostname;
 pub mod http;
 pub mod hub;
+pub mod identity;
 pub mod limiter;
 pub mod listen;
 pub mod names;

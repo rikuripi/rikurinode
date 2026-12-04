@@ -1,6 +1,9 @@
 //! The node's own certificate authority and the server certificate it signs
 //! (D10): made at first start, kept as DER under the state folder. The CA is
-//! never re-issued, so a browser that installed it keeps trusting the node;
+//! never re-issued by itself, so a browser that installed it keeps trusting
+//! the node: once the node has started, a CA gone (half or whole) is a lost
+//! identity, and only the owner makes a new one, at the node's screen
+//! (`recreate_ca`; #186 H8);
 //! the server certificate is re-issued when the node's names or its LAN
 //! address change, or it expires within 30 days, and served to new
 //! connections without a restart (stage 1 change 5c.2). HTTPS is rustls with
@@ -129,6 +132,12 @@ pub enum TlsError {
     /// The CA in the state folder is missing or not the one being served:
     /// `refresh` re-issues nothing rather than make or use another CA.
     CaChanged,
+    /// The CA of a node that has started before is gone, half or whole
+    /// (#186 H8): it is never re-issued by itself; the owner makes a new one
+    /// at the node's screen (`recreate_ca`). Says which files are missing.
+    IdentityLost(String),
+    /// `recreate_ca` on a CA that is whole: it replaces nothing.
+    CaWhole,
 }
 
 impl fmt::Display for TlsError {
@@ -140,6 +149,11 @@ impl fmt::Display for TlsError {
             TlsError::CaChanged => f.write_str(
                 "TLS identity: the CA in the state folder is missing or is not the one being served",
             ),
+            TlsError::IdentityLost(missing) => write!(
+                f,
+                "TLS identity lost: {missing}; the node makes no new CA by itself, the owner does at its screen"
+            ),
+            TlsError::CaWhole => f.write_str("TLS identity: the CA is whole; nothing to replace"),
         }
     }
 }
@@ -197,35 +211,108 @@ pub fn san_names(names: &Names, lan: Option<IpAddr>) -> Vec<String> {
     all
 }
 
-/// Loads the identity from the state folder, creating what is missing: the CA
-/// once, the server certificate whenever its names, the LAN address or its
-/// dates no longer serve.
+/// What keeps the CA in the state folder from being whole, or `None`: a file
+/// missing, a key that cannot be read, or a key and a certificate that do not
+/// belong together (#186 H8).
+pub fn ca_problem(dir: &StateDir) -> Result<Option<String>, TlsError> {
+    let (key, cert) = (dir.read(CA_KEY)?, dir.read(CA_CERT)?);
+    let (Some(key), Some(cert)) = (key.as_ref(), cert.as_ref()) else {
+        let missing: Vec<&str> = [(CA_KEY, &key), (CA_CERT, &cert)]
+            .into_iter()
+            .filter(|(_, file)| file.is_none())
+            .map(|(name, _)| name)
+            .collect();
+        return Ok(Some(format!(
+            "missing from the state folder: {}",
+            missing.join(", ")
+        )));
+    };
+    let Ok(key) = KeyPair::from_pkcs8_der_and_sign_algo(
+        &PrivatePkcs8KeyDer::from(key.clone()),
+        &PKCS_ECDSA_P256_SHA256,
+    ) else {
+        return Ok(Some("the CA key cannot be read".to_owned()));
+    };
+    // The key's public point appears in the certificate it belongs to.
+    let public = key.public_key_raw();
+    if !cert.windows(public.len()).any(|w| w == public) {
+        return Ok(Some("the CA key and certificate do not match".to_owned()));
+    }
+    Ok(None)
+}
+
+/// At a first start only (`boot`: no `node.json` yet, so no device can have
+/// installed a CA from this folder): makes the CA where it is not whole,
+/// replacing any half left, then loads as [`load`] does.
 pub fn load_or_create(
     dir: &StateDir,
     names: &Names,
     lan: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<Identity, TlsError> {
-    let (ca_key, ca_der, ca_created) = match (dir.read(CA_KEY)?, dir.read(CA_CERT)?) {
-        (Some(key), Some(der)) => (
-            KeyPair::from_pkcs8_der_and_sign_algo(
-                &PrivatePkcs8KeyDer::from(key),
-                &PKCS_ECDSA_P256_SHA256,
-            )?,
-            der,
-            false,
-        ),
-        _ => {
-            let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
-            let mut params = ca_params();
-            params.not_before = now - Duration::minutes(5);
-            params.not_after = now + Duration::days(CA_DAYS);
-            let cert = params.self_signed(&key)?;
-            dir.write(CA_KEY, &key.serialize_der())?;
-            dir.write(CA_CERT, cert.der().as_ref())?;
-            (key, cert.der().to_vec(), true)
-        }
+    let created = ca_problem(dir)?.is_some();
+    if created {
+        make_ca(dir, now)?;
+    }
+    let mut identity = load(dir, names, lan, now)?;
+    identity.ca_created = created;
+    Ok(identity)
+}
+
+/// The owner's new CA, typed for at the node's screen (#186 H8): only where
+/// the CA is not whole. The leftover half goes, and the server certificate
+/// with it, which the new CA did not sign. Returns the new CA's fingerprint.
+pub fn recreate_ca(dir: &StateDir, now: OffsetDateTime) -> Result<String, TlsError> {
+    if ca_problem(dir)?.is_none() {
+        return Err(TlsError::CaWhole);
+    }
+    let der = make_ca(dir, now)?;
+    Ok(random::fingerprint(&der))
+}
+
+/// A new CA in the state folder. The server certificate the old one signed
+/// goes first: it must never be served under the new one. Then the key, then
+/// the certificate, each replacing the old file whole. Between the two the
+/// folder may hold the new key beside the old certificate: `ca_problem` finds
+/// they do not match, so nothing takes that for a CA, and a power cut there
+/// leaves a lost identity the owner can remake (repair 1, verifier I3).
+/// Returns its DER.
+fn make_ca(dir: &StateDir, now: OffsetDateTime) -> Result<Vec<u8>, TlsError> {
+    for file in [SERVER_META, SERVER_CERT, SERVER_KEY] {
+        dir.remove(file)?;
+    }
+    let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+    let mut params = ca_params();
+    params.not_before = now - Duration::minutes(5);
+    params.not_after = now + Duration::days(CA_DAYS);
+    let cert = params.self_signed(&key)?;
+    dir.write(CA_KEY, &key.serialize_der())?;
+    dir.write(CA_CERT, cert.der().as_ref())?;
+    Ok(cert.der().to_vec())
+}
+
+/// Loads the identity from the state folder. The CA must be whole: a missing
+/// half or both is [`TlsError::IdentityLost`], and nothing is written. The
+/// server certificate is issued whenever its names, the LAN address or its
+/// dates no longer serve.
+pub fn load(
+    dir: &StateDir,
+    names: &Names,
+    lan: Option<IpAddr>,
+    now: OffsetDateTime,
+) -> Result<Identity, TlsError> {
+    if let Some(problem) = ca_problem(dir)? {
+        return Err(TlsError::IdentityLost(problem));
+    }
+    let (Some(key), Some(ca_der)) = (dir.read(CA_KEY)?, dir.read(CA_CERT)?) else {
+        return Err(TlsError::IdentityLost(
+            "a CA file went missing while read".to_owned(),
+        ));
     };
+    let ca_key = KeyPair::from_pkcs8_der_and_sign_algo(
+        &PrivatePkcs8KeyDer::from(key),
+        &PKCS_ECDSA_P256_SHA256,
+    )?;
 
     let wanted = san_names(names, lan);
     let meta: Option<ServerMeta> = dir.read_json(SERVER_META)?;
@@ -291,7 +378,7 @@ pub fn load_or_create(
         server_meta,
         config: Arc::new(config),
         current,
-        ca_created,
+        ca_created: false,
         server_issued,
     })
 }
@@ -309,13 +396,12 @@ pub fn refresh(
     now: OffsetDateTime,
     current: &CurrentCert,
 ) -> Result<Option<ServerMeta>, TlsError> {
-    // load_or_create would make a new CA where a file is missing, and would
-    // sign with whatever CA is there: refresh issues only under the CA this
-    // daemon serves at /ca.crt and the browser has installed.
+    // load signs with whatever whole CA is there: refresh issues only under
+    // the CA this daemon serves at /ca.crt and the browser has installed.
     if !dir.exists(CA_KEY) || dir.read(CA_CERT)?.as_deref() != Some(current.ca.as_slice()) {
         return Err(TlsError::CaChanged);
     }
-    let fresh = load_or_create(dir, names, lan, now)?;
+    let fresh = load(dir, names, lan, now)?;
     if !fresh.server_issued {
         return Ok(None);
     }
@@ -386,6 +472,190 @@ mod tests {
             !debug.contains("key"),
             "the debug form names no key material: {debug}"
         );
+    }
+
+    // #186 H8: `load` never makes a CA: with its key, its certificate or both
+    // gone it refuses, says which, and writes nothing.
+    #[test]
+    fn load_refuses_a_half_or_absent_ca_and_writes_nothing() {
+        for gone in [&[CA_KEY][..], &[CA_CERT], &[CA_KEY, CA_CERT]] {
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            load_or_create(&dir, &names(), None, now()).unwrap();
+            for file in gone {
+                assert!(dir.remove(file).unwrap());
+            }
+            let before: Vec<_> = [CA_KEY, CA_CERT, SERVER_KEY, SERVER_CERT, SERVER_META]
+                .iter()
+                .map(|f| dir.read(f).unwrap())
+                .collect();
+            match load(&dir, &names(), None, now()) {
+                Err(TlsError::IdentityLost(missing)) => {
+                    for file in gone {
+                        assert!(missing.contains(file), "{gone:?}: {missing}");
+                    }
+                }
+                other => panic!("{gone:?}: {:?}", other.map(|id| id.ca_created)),
+            }
+            let after: Vec<_> = [CA_KEY, CA_CERT, SERVER_KEY, SERVER_CERT, SERVER_META]
+                .iter()
+                .map(|f| dir.read(f).unwrap())
+                .collect();
+            assert_eq!(before, after, "{gone:?}: nothing written");
+        }
+    }
+
+    #[test]
+    fn load_uses_a_whole_ca() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let first = load_or_create(&dir, &names(), None, now()).unwrap();
+        let second = load(&dir, &names(), None, now()).unwrap();
+        assert!(!second.ca_created);
+        assert_eq!(first.ca_der, second.ca_der);
+    }
+
+    // #186 H8: the owner's new CA replaces the leftover half and the server
+    // certificate the old CA signed; a whole CA is never replaced.
+    #[test]
+    fn recreate_makes_a_new_ca_and_drops_the_leftover_and_the_server_certificate() {
+        for gone in [&[CA_KEY][..], &[CA_CERT], &[CA_KEY, CA_CERT]] {
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            let old = load_or_create(&dir, &names(), None, now()).unwrap();
+            for file in gone {
+                assert!(dir.remove(file).unwrap());
+            }
+            let fingerprint = recreate_ca(&dir, now()).unwrap();
+            assert_ne!(fingerprint, old.ca_fingerprint, "{gone:?}");
+            for file in [SERVER_KEY, SERVER_CERT, SERVER_META] {
+                assert!(!dir.exists(file), "{gone:?}: {file} left");
+            }
+            let new = load(&dir, &names(), None, now()).unwrap();
+            assert_eq!(new.ca_fingerprint, fingerprint);
+            assert_ne!(new.ca_der, old.ca_der);
+            assert!(
+                new.server_issued,
+                "{gone:?}: a server certificate under the new CA"
+            );
+            assert!(
+                verifies(&new.ca_der, &new.server_der, "rikuri01.local"),
+                "{gone:?}"
+            );
+            assert!(
+                !verifies(&old.ca_der, &new.server_der, "rikuri01.local"),
+                "{gone:?}"
+            );
+        }
+    }
+
+    // Repair 1 (verifier I3): a key and a certificate that do not belong
+    // together are not a whole CA: lost, replaced by the owner's new one, and
+    // at a first start replaced too.
+    #[test]
+    fn a_key_and_a_certificate_that_do_not_match_are_no_ca() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let other = Scratch::new();
+        let other_dir = StateDir::open(&other.0).unwrap();
+        load_or_create(&dir, &names(), None, now()).unwrap();
+        load_or_create(&other_dir, &names(), None, now()).unwrap();
+        dir.write(CA_KEY, &other_dir.read(CA_KEY).unwrap().unwrap())
+            .unwrap();
+        assert_eq!(
+            ca_problem(&dir).unwrap().as_deref(),
+            Some("the CA key and certificate do not match")
+        );
+        assert!(matches!(
+            load(&dir, &names(), None, now()),
+            Err(TlsError::IdentityLost(_))
+        ));
+        let fingerprint = recreate_ca(&dir, now()).unwrap();
+        assert_eq!(
+            load(&dir, &names(), None, now()).unwrap().ca_fingerprint,
+            fingerprint
+        );
+
+        dir.write(CA_KEY, b"not a key").unwrap();
+        assert_eq!(
+            ca_problem(&dir).unwrap().as_deref(),
+            Some("the CA key cannot be read")
+        );
+        assert!(
+            load_or_create(&dir, &names(), None, now())
+                .unwrap()
+                .ca_created
+        );
+        assert_eq!(ca_problem(&dir).unwrap(), None);
+    }
+
+    /// The validity of a certificate made here: its first two UTCTimes.
+    fn validity(der: &[u8]) -> (OffsetDateTime, OffsetDateTime) {
+        let times: Vec<OffsetDateTime> = der
+            .windows(15)
+            .filter(|w| w[0] == 0x17 && w[1] == 13 && w[14] == b'Z')
+            .take(2)
+            .map(|w| {
+                let n = |i: usize| -> u8 {
+                    std::str::from_utf8(&w[i..i + 2]).unwrap().parse().unwrap()
+                };
+                let date = time::Date::from_calendar_date(
+                    2000 + i32::from(n(2)),
+                    time::Month::try_from(n(4)).unwrap(),
+                    n(6),
+                )
+                .unwrap();
+                let at = time::Time::from_hms(n(8), n(10), n(12)).unwrap();
+                time::PrimitiveDateTime::new(date, at).assume_utc()
+            })
+            .collect();
+        (times[0], times[1])
+    }
+
+    // Repair 1 (CI's missed mutants of make_ca's dates): valid from five
+    // minutes ago for CA_DAYS, at a first start and when the owner remakes it.
+    #[test]
+    fn a_new_ca_is_valid_from_now_for_ten_years() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let at = now();
+        let first = load_or_create(&dir, &names(), None, at).unwrap();
+        assert!(dir.remove(CA_KEY).unwrap());
+        recreate_ca(&dir, at).unwrap();
+        let remade = dir.read(CA_CERT).unwrap().unwrap();
+        for der in [first.ca_der, remade] {
+            let (from, until) = validity(&der);
+            let start = (at - Duration::minutes(5)).replace_nanosecond(0).unwrap();
+            assert_eq!(from, start);
+            assert_eq!(
+                until,
+                (at + Duration::days(CA_DAYS))
+                    .replace_nanosecond(0)
+                    .unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn recreate_refuses_a_whole_ca() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let old = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(matches!(recreate_ca(&dir, now()), Err(TlsError::CaWhole)));
+        assert_eq!(dir.read(CA_CERT).unwrap().unwrap(), old.ca_der);
+        assert!(dir.exists(SERVER_CERT));
+    }
+
+    #[test]
+    fn a_first_start_with_half_a_ca_left_makes_a_whole_new_one() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let old = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(dir.remove(CA_KEY).unwrap());
+        let new = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(new.ca_created && new.server_issued);
+        assert_ne!(new.ca_der, old.ca_der);
+        assert!(verifies(&new.ca_der, &new.server_der, "rikuri01.local"));
     }
 
     #[test]

@@ -98,9 +98,14 @@ class Main(unittest.TestCase):
                 raise item
             return item
 
+        def no_plain_port():
+            raise ConnectionRefusedError(111, "refused")
+
+        # Repair 1 (#186 H8): the check may now ask the plain port; these
+        # cases never reach the host's.
         out = io.StringIO()
         code = m.main(attempt=attempt, sleep=lambda s: now.__setitem__(0, now[0] + s),
-                      clock=lambda: now[0], out=out)
+                      clock=lambda: now[0], out=out, ask_lost=no_plain_port, ca_incomplete=lambda: True)
         return code, out.getvalue(), tries
 
     def test_an_answer_passes_quietly(self):
@@ -130,6 +135,118 @@ class Main(unittest.TestCase):
         code, out, _ = self.run_main([ssl.SSLCertVerificationError(1, "certificate verify failed")])
         self.assertEqual(code, 1)
         self.assertIn("certificate verify failed", out)
+
+
+def lost(status=503, header=b"x-rikuri-identity: lost\r\n"):
+    body = b"This node's certificate was lost."
+    return (b"HTTP/1.1 %d Service Unavailable\r\n%scontent-length: %d\r\n\r\n"
+            % (status, header, len(body))) + body
+
+
+class LostIdentity(unittest.TestCase):
+    """#186 H8: a node whose CA is lost serves no HTTPS and says so on port 80.
+    Rollback cannot bring the CA back, and an older image would make a new one
+    silently, so the check passes and says why.
+    Record: docs/build-records/2026-12-04-ca-never-silently.md"""
+
+    def run_main(self, attempts, asked, incomplete=True):
+        now = [0.0]
+        tries, asks = [], []
+
+        def attempt():
+            tries.append(now[0])
+            item = attempts[min(len(tries), len(attempts)) - 1]
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        def ask_lost():
+            asks.append(now[0])
+            item = asked[min(len(asks), len(asked)) - 1]
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        out = io.StringIO()
+        code = m.main(attempt=attempt, sleep=lambda s: now.__setitem__(0, now[0] + s),
+                      clock=lambda: now[0], out=out, ask_lost=ask_lost, ca_incomplete=lambda: incomplete)
+        return code, out.getvalue(), tries, asks
+
+    def test_it_asks_the_plain_port_on_loopback(self):
+        self.assertEqual(m.PLAIN_ADDRESS, ("127.0.0.1", 80))
+        self.assertEqual(m.LOST_HEADER, "x-rikuri-identity")
+        self.assertEqual(m.CA_KEY, "/var/lib/rikuri/control-plane/ca.key.der")
+
+    # Repair 1 (verifier I1): the key lost and the certificate kept, the case
+    # H8 names: HTTPS is refused, not the CA file.
+    def test_a_lost_key_with_the_certificate_kept_passes(self):
+        code, out, _, asks = self.run_main([ConnectionRefusedError(111, "refused")], [lost()])
+        self.assertEqual((code, len(asks)), (0, 1))
+        self.assertIn("identity", out)
+
+    def test_the_lost_answer_with_the_whole_ca_on_disk_fails(self):
+        code, out, _, asks = self.run_main([ConnectionRefusedError(111, "refused")], [lost()],
+                                           incomplete=False)
+        self.assertEqual((code, asks), (1, []))
+        self.assertIn("journalctl -b -u rikuri-control-plane", out)
+
+    def test_ca_incomplete_reads_both_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            cert, key = os.path.join(d, "ca.crt.der"), os.path.join(d, "ca.key.der")
+            saved = (m.CA, m.CA_KEY)
+            try:
+                m.CA, m.CA_KEY = cert, key
+                self.assertTrue(m.ca_incomplete())
+                open(cert, "wb").close()
+                self.assertTrue(m.ca_incomplete(), "the key missing")
+                open(key, "wb").close()
+                self.assertFalse(m.ca_incomplete())
+                os.remove(cert)
+                self.assertTrue(m.ca_incomplete(), "the certificate missing")
+            finally:
+                m.CA, m.CA_KEY = saved
+
+    # Repair 1 (verifier I4, nit 3): only an HTTP status line counts.
+    def test_only_an_http_answer_is_the_lost_answer(self):
+        self.assertTrue(m.lost_verdict(lost()))
+        self.assertFalse(m.lost_verdict(lost().replace(b"HTTP/1.1", b"XTTP/1.1", 1)))
+        self.assertFalse(m.lost_verdict(b"503\r\nx-rikuri-identity: lost\r\n\r\n"))
+        self.assertFalse(m.lost_verdict(b"HTTP/1.1\r\nx-rikuri-identity: lost\r\n\r\n"))
+        self.assertFalse(m.lost_verdict(b""))
+
+    def test_a_lost_identity_passes_and_says_where_the_owner_acts(self):
+        code, out, _, asks = self.run_main([FileNotFoundError(2, "no CA")], [lost()])
+        self.assertEqual((code, len(asks)), (0, 1))
+        self.assertIn("identity", out)
+        self.assertIn("Ctrl+Alt+F2", out)
+
+    def test_the_header_is_read_in_any_case(self):
+        code, _, _, _ = self.run_main([FileNotFoundError(2, "no CA")],
+                                      [lost(header=b"X-Rikuri-Identity: lost\r\n")])
+        self.assertEqual(code, 0)
+
+    def test_a_503_without_the_mark_is_not_a_lost_identity(self):
+        for answer in [lost(header=b""), lost(status=200), lost(header=b"x-rikuri-identity: fine\r\n"),
+                       response(308, b"", "Permanent Redirect")]:
+            code, out, _, _ = self.run_main([FileNotFoundError(2, "no CA")], [answer])
+            self.assertEqual(code, 1, answer)
+            self.assertIn("journalctl -b -u rikuri-control-plane", out)
+
+    def test_no_answer_on_the_plain_port_keeps_waiting_then_fails(self):
+        code, _, tries, _ = self.run_main([FileNotFoundError(2, "no CA")],
+                                          [ConnectionRefusedError(111, "refused")])
+        self.assertEqual(code, 1)
+        self.assertGreater(len(tries), 1)
+
+    def test_a_ca_made_meanwhile_is_checked_as_usual(self):
+        code, out, tries, _ = self.run_main([FileNotFoundError(2, "no CA yet"), response()],
+                                            [response(308, b"", "Permanent Redirect")])
+        self.assertEqual((code, out, len(tries)), (0, "", 2))
+
+    def test_a_wrong_answer_on_https_never_asks_the_plain_port(self):
+        _, _, _, asks = self.run_main([response(500, b"", "Internal Server Error")], [lost()])
+        self.assertEqual(asks, [])
 
 
 if __name__ == "__main__":
