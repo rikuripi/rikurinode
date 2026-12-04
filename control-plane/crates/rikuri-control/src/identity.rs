@@ -106,15 +106,15 @@ pub async fn serve_until_whole(
         }
     };
     let waited = tokio::select! {
-        () = whole => Waited::Whole,
+        () = whole => {
+            info!("the node has a whole CA again: starting");
+            Waited::Whole
+        }
         () = stop => Waited::Stopped,
     };
     let _ = done.send(true);
     if let Some(server) = server {
         server.await.map_err(io::Error::other)??;
-    }
-    if waited == Waited::Whole {
-        info!("the node has a whole CA again: starting");
     }
     Ok(waited)
 }

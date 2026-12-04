@@ -334,6 +334,28 @@ mod tests {
         assert_ne!(again.identity.ca_der, first.identity.ca_der);
     }
 
+    // Repair 2 (verifier R2-1): a first boot cut short mid-write leaves .tmp
+    // and .lock files beside its TLS files; that is still a first start.
+    #[test]
+    fn leftovers_of_a_first_boot_cut_mid_write_keep_it_a_first_start() {
+        for leftover in [
+            &["ca.crt.der.tmp"][..],
+            &["claim.lock"],
+            &["server.json.tmp", "x.lock"],
+        ] {
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            let names = Names::new(["rikuri01.local"]).unwrap();
+            tls::load_or_create(&dir, &names, None, OffsetDateTime::now_utc()).unwrap();
+            assert!(dir.remove(tls::CA_CERT).unwrap());
+            for name in leftover {
+                std::fs::write(scratch.0.join(name), b"").unwrap();
+            }
+            let booted = boot(&config(&scratch), Started::now(), None).unwrap();
+            assert!(booted.identity.ca_created, "{leftover:?}");
+        }
+    }
+
     // Repair 1 (verifier I2): node.json missing is not a first start while
     // anything else the node wrote remains.
     #[test]

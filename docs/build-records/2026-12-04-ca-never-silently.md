@@ -6,7 +6,7 @@
 | **Author / session** | Hermes agent (Claude Opus 5.5), owner's Hermes chat, on `srv2208811` (no live node) |
 | **Branch** | `stage1/ca-never-silently`, from `stage1/owner-console-pass` at `ffd534b` (#190, not yet merged: both change the claim screen); worktree `/home/hermes/wt/rn-h8-ca` |
 | **Commits** | (filled at close-out) |
-| **Status** | IN PROGRESS |
+| **Status** | NEEDS_OWNER_DECISION (verifier round 2's R2-1; repair 2 ready) |
 | **Change type** | fix |
 
 ## 0. Intent — the owner's words
@@ -87,6 +87,17 @@ Report: `/home/hermes/reviews/rikurinode/h8-ca-never-silently-verifier-r1.md`; i
 - **Tests changed after the red commit, with the reason:** `a_first_start_with_half_a_ca_and_no_node_file_makes_a_whole_identity` became `a_first_start_cut_short_after_its_first_ca_file_starts_again_whole`: it removed only `node.json` and the certificate, which I2 showed is not what a cut-short first boot leaves; it now empties the folder of everything but the first CA file. The greenboot `Verdict` tests now pass a refusing `ask_lost`, so they never touch the host's port 80. `test_the_plain_port_is_asked_only_when_there_is_no_ca_file` became `test_a_wrong_answer_on_https_never_asks_the_plain_port` plus `test_the_lost_answer_with_the_whole_ca_on_disk_fails`: the rule it stated is the one I1 showed wrong. The `identity.rs` integration tests compare `Waited` values where they compared booleans.
 - **Hand mutations of the repair, each seen caught (12):** no key/certificate match check; an unreadable key taken as whole; the CA's start in the future; the CA already expired; `first_start` ignoring other files; every file a leftover; `identity_lost` returning an empty text; in the greenboot check: no `HTTP/` test, no length test, ignoring the files, reading only the certificate.
 - End to end again (key removed): port 80's lost answer, nothing on HTTPS, `yes` makes nothing, `NEW` makes the CA, HTTPS answers under it within 7 s, the mark goes.
+
+### Verifier round 2 and repair 2 (NEEDS_OWNER_DECISION)
+
+Report: `/home/hermes/reviews/rikurinode/h8-ca-never-silently-verifier-r2.md`; scripts in `h8-r2-evidence/`. I1–I3 closed against the real daemon (key-only greenboot exit 0; a whole or mismatched CA on disk never passes with a faked lost answer; `node.json` and key lost makes no CA; the race and the power cut between the two writes are refused and `NEW` recovers); I4–I10 killed. New Important finding **R2-1**: CI's `Rust mutants (changed lines)` failed on `c44e0f1` with 2 missed: `boot.rs` `first_start`'s leftover `||`→`&&` (no test put a `.tmp`/`.lock` file in a first-start folder) and `identity.rs`'s `==`→`!=` guarding only a log line. Under AGENTS.md §5 it goes to the owner; asked in the Hermes chat and on Telegram, 2026-12-04.
+
+Repair 2, committed on the branch, **not pushed until the owner answers**:
+- `leftovers_of_a_first_boot_cut_mid_write_keep_it_a_first_start`: `.tmp` and `.lock` files beside a half CA, still a first start. Hand mutation `||`→`&&`: FAILED as it should.
+- The log line moves into the `select!` arm that yields `Waited::Whole`, so no comparison is left.
+- Nit 2: the greenboot check and its test file end with a newline again. Nit 4: the check asks port 80 on any failure to reach HTTPS while a CA file is missing (the `isinstance` was redundant: a `ValueError` comes only from an answer, and a CA file is still checked).
+- Nit 3, for the owner: Enter at the claim screen before the daemon's very first start (which on an install needs a first start that failed before making its CA) writes a claim file, so the next start is not a first start and reports the identity lost; it fails safe and `NEW` recovers. Nit 5: PR body corrected.
+- `cargo fmt --check`, clippy: 0; `safe-run.sh cargo test --workspace --locked --offline`: 308 passed, 0 failed; image tests OK.
 
 ## Evidence log
 

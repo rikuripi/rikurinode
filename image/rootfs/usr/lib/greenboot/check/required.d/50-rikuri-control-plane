@@ -126,7 +126,7 @@ def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout
             ok, reason = verdict(attempt())
         except (OSError, ValueError) as e:
             ok, reason = False, "rikuri-control-plane: no answer on %s:%d (%s): %s" % (ADDRESS + (e, WHY))
-            if isinstance(e, OSError) and ca_incomplete():
+            if ca_incomplete():
                 try:
                     if lost_verdict(ask_lost()):
                         print(LOST_SAID, file=out)
