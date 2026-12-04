@@ -5,8 +5,8 @@
 | **Date** | 2026-12-04 |
 | **Author / session** | Hermes agent (Claude Opus 5.5), owner's Hermes chat, on `srv2208811` (no live node) |
 | **Branch** | `stage1/owner-console-pass`, from `main` at `af188bc`; worktree `/home/hermes/wt/rn-h7-lockout` |
-| **Commits** | (filled at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `e988f00` (red), `40916dd` (fix), `caf16b0` (repair 1), and this record's close-out |
+| **Status** | COMPLETE (pending the owner's review and merge) |
 | **Change type** | fix |
 
 ## 0. Intent — the owner's words
@@ -76,6 +76,16 @@ Report: `/home/hermes/reviews/rikurinode/h7-owner-console-pass-verifier-r1.md`.
 - **I3: Full gate and Rust mutants red.** `text-keys.spec.ts` finds keys only in `t('…')` calls, so `t(withPass ? '…' : '…')` hid two keys: now `withPass ? t('…') : t('…')`. The second missed mutant was `PassError`'s `Display` (nit 1): `an_error_says_it_is_the_sign_in_pass`.
 - **Nits:** 2 fixed (`main.rs`'s `claim_screen` doc and `rikuri-claim-screen.service`'s header comment name the pass; a comment-only change to an image file, not a protected path); 4 fixed: with the clock unreadable, Enter on the claim screen arms nothing and says why, instead of arming a code at time 0 that could never work (`main.rs`, which has no test harness; this changes the unclaimed node's case too, where the code armed at 0 was already expired); 5 put to the owner in the PR (the cost: anyone at the machine gets five password guesses per Enter, with no wait; step-up's limiter keeps sign-in's settings, 5 tries then doubling to a 300 s cap).
 - **Tests changed after repair 1, with the reason:** `pass.rs`'s unit tests use `begin` where they used `check` and `count_wrong_password` (the function I1 removed); `wrong_passwords_count_and_the_fifth_retires_the_pass` became `each_try_is_counted_as_it_begins_and_the_fifth_is_the_last`, which is stricter: it checks the count as each try begins. Added: `a_wrong_pass_begins_nothing_and_counts_nothing`.
+
+### Verifier round 2: PASS
+
+Report: `/home/hermes/reviews/rikurinode/h7-owner-console-pass-verifier-r2.md`. I1–I3 fixed: with one pass and 11 wrong passwords plus the right one sent at once, five rounds each ran exactly five password checks and refused all twelve; the new concurrency test passed 40/40 idle, 30/30 under CPU overload and fails 3/3 on `40916dd`'s code; 17 of 17 hand mutants caught. CI on `caf16b0`: `Full gate (Ubuntu)` (607 render tests), `Rust mutants (changed lines)` (44 tested: 32 caught, 12 unviable, 0 missed), the OS image, the VM rollback drill and the USB install, all passed.
+
+Nits, listed (not fixed, to keep the reviewed head): A, the concurrency test leans on a 200 ms head start; sending more than five wrong guesses at once and checking the on-disk count would drop it (its timing can only make it fail on a very slow runner, never pass without the fix). B, the PR body's Evidence section: updated.
+
+## Done
+
+DONE, with 1 repair and 2 review rounds. Not yet proven, by design: the pass on the N150's real console (the stage 1 drill on the N150 can include it), and the claim screen's unreadable-clock message (`main.rs` has no test harness).
 
 ## Evidence log
 
