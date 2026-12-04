@@ -67,6 +67,16 @@
 - **Hand mutations, each seen caught:** the pass's retirement check removed; its expiry check removed; `live` ignored; retirement writing the file instead of removing it; the wrong-password count removed; `finish`'s answer ignored; the limiter not cleared after a pass sign-in. CI's `Rust mutants (changed lines)` is the full run.
 - **The generated type:** ts-rs copies a field's doc comment into `SignInRequest.ts` with a trailing space, which gate step 6 refuses; the field's comment is a plain one.
 
+### Repair 1 (verifier round 1: FAIL, three Important findings)
+
+Report: `/home/hermes/reviews/rikurinode/h7-owner-console-pass-verifier-r1.md`.
+
+- **I1: one pass gave unlimited password guesses sent at once.** `check` took no lock and a wrong password was counted only after argon2id, so concurrent tries all passed the check (the verifier: 11 wrong and the right one at once gave `[401 ×11, 201]`). This also left argon2id's memory unbounded per pass. Fixed: `pass::begin` counts the try under the lock when it begins, before the password is checked, and the fifth is the last let through; `count_wrong_password` is gone (the count is taken at the start). The pass's file I/O now runs on `spawn_blocking`, as the claim's does (nit 3). Test: `five_guesses_sent_at_once_end_the_pass_before_any_more`, five wrong guesses together and the right password 200 ms after: the right one is refused and exactly five tries are on disk. Run against `40916dd`'s code in a scratch copy it fails (the pass file is removed after the fifth late count, so the on-disk check finds none). On this host the late right password was refused there too, because the five argon2id checks finished within 200 ms; the on-disk count is what tells the two apart. 15 runs in a row on the repaired code: 15 passes.
+- **I2: `LIFETIME_SECS = 15 + 60` survived.** Test: `a_pass_lives_fifteen_minutes`, in literal seconds (899 live, 900 not).
+- **I3: Full gate and Rust mutants red.** `text-keys.spec.ts` finds keys only in `t('…')` calls, so `t(withPass ? '…' : '…')` hid two keys: now `withPass ? t('…') : t('…')`. The second missed mutant was `PassError`'s `Display` (nit 1): `an_error_says_it_is_the_sign_in_pass`.
+- **Nits:** 2 fixed (`main.rs`'s `claim_screen` doc and `rikuri-claim-screen.service`'s header comment name the pass; a comment-only change to an image file, not a protected path); 4 fixed: with the clock unreadable, Enter on the claim screen arms nothing and says why, instead of arming a code at time 0 that could never work (`main.rs`, which has no test harness; this changes the unclaimed node's case too, where the code armed at 0 was already expired); 5 put to the owner in the PR (the cost: anyone at the machine gets five password guesses per Enter, with no wait; step-up's limiter keeps sign-in's settings, 5 tries then doubling to a 300 s cap).
+- **Tests changed after repair 1, with the reason:** `pass.rs`'s unit tests use `begin` where they used `check` and `count_wrong_password` (the function I1 removed); `wrong_passwords_count_and_the_fifth_retires_the_pass` became `each_try_is_counted_as_it_begins_and_the_fifth_is_the_last`, which is stricter: it checks the count as each try begins. Added: `a_wrong_pass_begins_nothing_and_counts_nothing`.
+
 ## Evidence log
 
 ```
@@ -85,4 +95,11 @@ Gate steps run locally (step 1 needs docker; step 8's render tests run in CI):
     safe-run.sh cargo test --workspace --locked --offline -> 283 passed, 0 failed
 10  cargo deny check -> "advisories ok, bans ok, licenses ok, sources ok"
 11  advisory_audit_age.py: CI (no token here).
+```
+```
+Repair 1, same host:
+cargo fmt --all --check; clippy --workspace --all-targets --locked --offline -D warnings -> 0
+safe-run.sh cargo test --workspace --locked --offline -> 287 passed, 0 failed
+ui: npm run check -> 0 errors, 0 warnings; npm run build -> built
+git diff --check -> 0; image/tests -> OK
 ```

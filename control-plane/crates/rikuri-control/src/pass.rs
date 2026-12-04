@@ -21,7 +21,8 @@ pub const FILE: &str = "signin-pass.json";
 /// the daemon (a wrong password, a pass used) are two processes.
 pub const LOCK: &str = "signin-pass.lock";
 pub const LIFETIME_SECS: u64 = 15 * 60;
-/// Wrong passwords presented with the right pass that retire it.
+/// Tries with the right pass that retire it: each is counted before its
+/// password is checked, so tries sent at once are bounded too.
 pub const RETIRE_AT: u32 = 5;
 
 /// What the file keeps: never the pass.
@@ -31,6 +32,8 @@ pub struct PassFile {
     pub sha256: String,
     pub created_unix: u64,
     pub expires_unix: u64,
+    /// Tries begun with this pass (named for what each is until its password
+    /// is accepted): the [`RETIRE_AT`]th is the last one let through.
     pub wrong_passwords: u32,
 }
 
@@ -93,6 +96,28 @@ pub fn check(dir: &StateDir, input: &str, now_unix: u64) -> Result<Option<PassFi
     let Some(file) = load(dir)? else {
         return Ok(None);
     };
+    Ok(judge(file, input, now_unix))
+}
+
+/// Begins a sign-in with a pass: under the lock, if `input` is the live pass,
+/// counts the try before its password is checked and returns the pass as
+/// counted; the [`RETIRE_AT`]th try is the last let through. Tries sent at
+/// once are bounded like tries in a row, and so is the password hashing they
+/// cost. A wrong pass counts nothing.
+pub fn begin(dir: &StateDir, input: &str, now_unix: u64) -> Result<Option<PassFile>, PassError> {
+    let _lock = dir.lock(LOCK)?;
+    let Some(file) = load(dir)? else {
+        return Ok(None);
+    };
+    let Some(mut file) = judge(file, input, now_unix) else {
+        return Ok(None);
+    };
+    file.wrong_passwords = file.wrong_passwords.saturating_add(1);
+    dir.write_json(FILE, &file)?;
+    Ok(Some(file))
+}
+
+fn judge(file: PassFile, input: &str, now_unix: u64) -> Option<PassFile> {
     let live = now_unix.saturating_add(SLACK_SECS) >= file.created_unix
         && now_unix < file.expires_unix
         && file.wrong_passwords < RETIRE_AT;
@@ -100,26 +125,7 @@ pub fn check(dir: &StateDir, input: &str, now_unix: u64) -> Result<Option<PassFi
         .as_bytes()
         .ct_eq(file.sha256.as_bytes())
         .into();
-    Ok((live && same).then_some(file))
-}
-
-/// A wrong password presented with the right pass: counted on the pass on
-/// disk if it is still the one judged; the fifth retires it (the file goes).
-pub fn count_wrong_password(dir: &StateDir, judged: &PassFile) -> Result<(), PassError> {
-    let _lock = dir.lock(LOCK)?;
-    let Some(mut file) = load(dir)? else {
-        return Ok(());
-    };
-    if file.sha256 != judged.sha256 {
-        return Ok(());
-    }
-    file.wrong_passwords = file.wrong_passwords.saturating_add(1);
-    if file.wrong_passwords >= RETIRE_AT {
-        dir.remove(FILE)?;
-    } else {
-        dir.write_json(FILE, &file)?;
-    }
-    Ok(())
+    (live && same).then_some(file)
 }
 
 /// The pass used: removed if it is still the one judged. Says whether this
@@ -187,19 +193,61 @@ mod tests {
         assert!(check(&dir, "AAAA-AAAA-AA", NOW).unwrap().is_none());
     }
 
+    // Repair 1 (verifier I2): the lifetime as the screen says it, in
+    // seconds, not through the constant.
     #[test]
-    fn wrong_passwords_count_and_the_fifth_retires_the_pass() {
+    fn a_pass_lives_fifteen_minutes() {
         let (_scratch, dir) = open();
         let pass = arm(&dir, NOW).unwrap();
-        for n in 1..RETIRE_AT {
-            let judged = check(&dir, &pass.formatted(), NOW).unwrap().unwrap();
-            count_wrong_password(&dir, &judged).unwrap();
+        assert!(check(&dir, &pass.formatted(), NOW + 899).unwrap().is_some());
+        assert!(check(&dir, &pass.formatted(), NOW + 900).unwrap().is_none());
+        assert_eq!(load(&dir).unwrap().unwrap().expires_unix, NOW + 900);
+    }
+
+    // Repair 1 (verifier I1): every try is counted when it begins, before its
+    // password is checked; the fifth is the last let through.
+    #[test]
+    fn each_try_is_counted_as_it_begins_and_the_fifth_is_the_last() {
+        let (_scratch, dir) = open();
+        let pass = arm(&dir, NOW).unwrap();
+        for n in 1..=RETIRE_AT {
+            let begun = begin(&dir, &pass.formatted(), NOW).unwrap().unwrap();
+            assert_eq!(begun.wrong_passwords, n);
             assert_eq!(load(&dir).unwrap().unwrap().wrong_passwords, n);
         }
-        let judged = check(&dir, &pass.formatted(), NOW).unwrap().unwrap();
-        count_wrong_password(&dir, &judged).unwrap();
-        assert_eq!(load(&dir).unwrap(), None, "retired");
+        assert!(begin(&dir, &pass.formatted(), NOW).unwrap().is_none());
         assert!(check(&dir, &pass.formatted(), NOW).unwrap().is_none());
+        assert_eq!(load(&dir).unwrap().unwrap().wrong_passwords, RETIRE_AT);
+    }
+
+    #[test]
+    fn a_wrong_pass_begins_nothing_and_counts_nothing() {
+        let (_scratch, dir) = open();
+        assert!(
+            begin(&dir, "AAAA-AAAA-AA", NOW).unwrap().is_none(),
+            "no pass armed"
+        );
+        let pass = arm(&dir, NOW).unwrap();
+        for _ in 0..10 {
+            assert!(begin(&dir, "AAAA-AAAA-AA", NOW).unwrap().is_none());
+        }
+        assert!(
+            begin(&dir, &pass.formatted(), NOW + LIFETIME_SECS)
+                .unwrap()
+                .is_none(),
+            "expired"
+        );
+        assert_eq!(load(&dir).unwrap().unwrap().wrong_passwords, 0);
+    }
+
+    #[test]
+    fn an_error_says_it_is_the_sign_in_pass() {
+        let e = PassError::State(StateError::Io {
+            path: FILE.into(),
+            source: std::io::Error::other("disk full"),
+        });
+        assert!(e.to_string().starts_with("sign-in pass: "), "{e}");
+        assert!(e.to_string().contains("disk full"), "{e}");
     }
 
     #[test]
@@ -213,16 +261,15 @@ mod tests {
     }
 
     #[test]
-    fn a_pass_finishes_once_and_a_stale_judgement_touches_a_newer_pass_not() {
+    fn a_pass_finishes_once_and_a_stale_try_touches_a_newer_pass_not() {
         let (_scratch, dir) = open();
         let old = arm(&dir, NOW).unwrap();
-        let judged = check(&dir, &old.formatted(), NOW).unwrap().unwrap();
+        let judged = begin(&dir, &old.formatted(), NOW).unwrap().unwrap();
         let new = arm(&dir, NOW + 1).unwrap();
-        count_wrong_password(&dir, &judged).unwrap();
         assert!(!finish(&dir, &judged).unwrap(), "the old pass is gone");
         assert_eq!(load(&dir).unwrap().unwrap().wrong_passwords, 0);
 
-        let judged = check(&dir, &new.formatted(), NOW + 2).unwrap().unwrap();
+        let judged = begin(&dir, &new.formatted(), NOW + 2).unwrap().unwrap();
         assert!(finish(&dir, &judged).unwrap());
         assert!(!finish(&dir, &judged).unwrap(), "used once");
         assert_eq!(load(&dir).unwrap(), None);

@@ -196,9 +196,11 @@ fn rearm() -> Result<claim::Code, Box<dyn Error>> {
 const CLEAR: &str = "\x1b[H\x1b[2J";
 
 /// The claim screen: draws the node's address, the CA fingerprint and the
-/// claim state, then waits for a line. Enter (any line) arms a new code on an
-/// unclaimed node and draws again. It ends when its input ends; its unit
-/// starts it again. Never prints a code it did not arm itself.
+/// claim state, then waits for a line. Enter (any line) arms a new claim code
+/// on an unclaimed node, or a new sign-in pass on a claimed one (#186 H7), and
+/// draws again; with the clock unreadable it arms nothing and says why. It
+/// ends when its input ends; its unit starts it again. Never prints a code it
+/// did not arm itself.
 fn claim_screen() -> ExitCode {
     let dir = match Config::from_env()
         .map_err(|e| e.to_string())
@@ -229,7 +231,14 @@ fn claim_screen() -> ExitCode {
         let mut line = String::new();
         match stdin.lock().read_line(&mut line) {
             Ok(0) => return ExitCode::SUCCESS,
-            Ok(_) => shown = console::press_enter(&dir, status::unix_now().unwrap_or(0)),
+            Ok(_) => {
+                shown = match status::unix_now() {
+                    Some(now) => console::press_enter(&dir, now),
+                    None => console::Shown::Problem(
+                        "the node's clock cannot be read: no code would work".to_owned(),
+                    ),
+                }
+            }
             Err(e) => {
                 let _ = writeln!(std::io::stderr(), "claim-screen: reading the console: {e}");
                 return ExitCode::FAILURE;

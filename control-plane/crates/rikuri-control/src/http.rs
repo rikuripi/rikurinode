@@ -603,11 +603,12 @@ async fn sign_in(
 }
 
 /// Sign-in with the pass from the node's screen (#186 H7): never held by the
-/// node-wide limiter, which a peer can fill. A wrong, expired or used pass is
-/// refused as a wrong password is, before the password is read, and counts
-/// nowhere, so a peer sending passes changes nothing. With the right pass, a
-/// wrong password counts on the pass; the right one uses it up and clears
-/// the wait.
+/// node-wide limiter, which a peer can fill. A wrong, expired, used or
+/// retired pass is refused as a wrong password is, before the password is
+/// read, and counts nowhere, so a peer sending passes changes nothing. With
+/// the right pass, the try is counted before its password is checked (repair
+/// 1, verifier I1), so five tries end the pass whether they come in a row or
+/// at once; the right password uses the pass up and clears the wait.
 async fn sign_in_with_pass(
     app: &App,
     peer: &str,
@@ -615,17 +616,25 @@ async fn sign_in_with_pass(
     password: SecretBox<String>,
     now: u64,
 ) -> Result<Response, Refusal> {
-    let dir = &app.0.dir;
-    let Some(judged) = pass::check(dir, pass.expose_secret(), now).map_err(internal)? else {
+    let dir = app.0.dir.clone();
+    let begun = tokio::task::spawn_blocking(move || pass::begin(&dir, pass.expose_secret(), now))
+        .await
+        .map_err(internal)?
+        .map_err(internal)?;
+    let Some(judged) = begun else {
         warn!(%peer, "sign-in refused: not a live sign-in pass");
         return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
     };
     if !verify_owner_password(app, password).await? {
-        pass::count_wrong_password(dir, &judged).map_err(internal)?;
-        warn!(%peer, "sign-in refused: the pass with a wrong password");
+        warn!(%peer, tries = judged.wrong_passwords, "sign-in refused: the pass with a wrong password");
         return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
     }
-    if !pass::finish(dir, &judged).map_err(internal)? {
+    let dir = app.0.dir.clone();
+    let finished = tokio::task::spawn_blocking(move || pass::finish(&dir, &judged))
+        .await
+        .map_err(internal)?
+        .map_err(internal)?;
+    if !finished {
         warn!(%peer, "sign-in refused: the pass was used or replaced meanwhile");
         return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
     }

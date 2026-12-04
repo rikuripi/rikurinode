@@ -54,7 +54,7 @@
     }
     if (outcome.kind === 'refused' && outcome.status === 401) {
       password = '';
-      said = t(withPass ? 'signin.wrong_with_pass' : 'signin.wrong');
+      said = withPass ? t('signin.wrong_with_pass') : t('signin.wrong');
       return;
     }
     said = shared(outcome) ?? t('form.unknown');

@@ -943,3 +943,53 @@ async fn one_pass_sent_twice_at_once_opens_one_session() {
     assert_eq!(statuses, [201, 401], "{} / {}", a.body, b.body);
     node.stop().await;
 }
+
+// Repair 1 (verifier I1): tries sent at once count like tries in a row. Five
+// wrong passwords sent together with one pass end it while their passwords
+// are still being checked: the right password sent just after them is
+// refused, so a pass gives five guesses at most.
+#[tokio::test]
+async fn five_guesses_sent_at_once_end_the_pass_before_any_more() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    let pass = pass_from_the_screen(&node);
+    let guess = || {
+        ok(
+            &node,
+            Req::post(
+                "/api/session",
+                json!({ "password": "a guess at the password", "pass": pass }),
+            ),
+        )
+    };
+    let late_right = async {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        ok(
+            &node,
+            Req::post(
+                "/api/session",
+                json!({ "password": PASSWORD, "pass": pass }),
+            ),
+        )
+        .await
+    };
+    let (a, b, c, d, e, right) =
+        tokio::join!(guess(), guess(), guess(), guess(), guess(), late_right);
+    for r in [&a, &b, &c, &d, &e] {
+        assert_eq!(r.status, 401, "{}", r.body);
+    }
+    assert_eq!(
+        right.status, 401,
+        "the pass gave a sixth guess: {}",
+        right.body
+    );
+    let dir = rikuri_control::state::StateDir::open(&node.scratch.0).unwrap();
+    assert_eq!(
+        rikuri_control::pass::load(&dir)
+            .unwrap()
+            .unwrap()
+            .wrong_passwords,
+        rikuri_control::pass::RETIRE_AT
+    );
+    node.stop().await;
+}
