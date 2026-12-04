@@ -116,8 +116,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
             let dir = StateDir::open(&config.state_dir)?;
-            if !identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
-                return Ok(());
+            match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
+                identity::Waited::Whole => {}
+                identity::Waited::Stopped => return Ok(()),
             }
         };
         info!(

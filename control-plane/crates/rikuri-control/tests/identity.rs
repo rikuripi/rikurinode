@@ -60,12 +60,16 @@ async fn while_the_identity_is_lost_every_answer_says_so_and_nothing_else() {
     assert!(identity::is_marked(&dir), "the claim screen is told");
 
     stop.send(()).unwrap();
-    let recovered = tokio::time::timeout(Duration::from_secs(5), waiting)
+    let waited = tokio::time::timeout(Duration::from_secs(5), waiting)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(!recovered, "a stop is not a recovery");
+    assert_eq!(
+        waited,
+        identity::Waited::Stopped,
+        "a stop is not a recovery"
+    );
 }
 
 #[tokio::test]
@@ -84,12 +88,12 @@ async fn the_wait_ends_once_the_owner_has_made_a_new_ca() {
     assert_eq!(plain_to(addr, Req::get("/")).await.status, 503);
 
     tls::recreate_ca(&dir, OffsetDateTime::now_utc()).unwrap();
-    let recovered = tokio::time::timeout(Duration::from_secs(5), waiting)
+    let waited = tokio::time::timeout(Duration::from_secs(5), waiting)
         .await
         .expect("the wait ends")
         .unwrap()
         .unwrap();
-    assert!(recovered);
+    assert_eq!(waited, identity::Waited::Whole);
     assert!(
         TcpListener::bind(addr).await.is_ok(),
         "the plain port is free again for the boot"

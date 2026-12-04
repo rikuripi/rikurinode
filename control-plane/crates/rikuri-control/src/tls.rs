@@ -211,12 +211,34 @@ pub fn san_names(names: &Names, lan: Option<IpAddr>) -> Vec<String> {
     all
 }
 
-/// The CA files missing from the state folder, by name: none when it is whole.
-pub fn ca_missing(dir: &StateDir) -> Result<Vec<&'static str>, TlsError> {
-    Ok([CA_KEY, CA_CERT]
-        .into_iter()
-        .filter(|file| !dir.exists(file))
-        .collect())
+/// What keeps the CA in the state folder from being whole, or `None`: a file
+/// missing, a key that cannot be read, or a key and a certificate that do not
+/// belong together (#186 H8).
+pub fn ca_problem(dir: &StateDir) -> Result<Option<String>, TlsError> {
+    let (key, cert) = (dir.read(CA_KEY)?, dir.read(CA_CERT)?);
+    let (Some(key), Some(cert)) = (key.as_ref(), cert.as_ref()) else {
+        let missing: Vec<&str> = [(CA_KEY, &key), (CA_CERT, &cert)]
+            .into_iter()
+            .filter(|(_, file)| file.is_none())
+            .map(|(name, _)| name)
+            .collect();
+        return Ok(Some(format!(
+            "missing from the state folder: {}",
+            missing.join(", ")
+        )));
+    };
+    let Ok(key) = KeyPair::from_pkcs8_der_and_sign_algo(
+        &PrivatePkcs8KeyDer::from(key.clone()),
+        &PKCS_ECDSA_P256_SHA256,
+    ) else {
+        return Ok(Some("the CA key cannot be read".to_owned()));
+    };
+    // The key's public point appears in the certificate it belongs to.
+    let public = key.public_key_raw();
+    if !cert.windows(public.len()).any(|w| w == public) {
+        return Ok(Some("the CA key and certificate do not match".to_owned()));
+    }
+    Ok(None)
 }
 
 /// At a first start only (`boot`: no `node.json` yet, so no device can have
@@ -228,7 +250,7 @@ pub fn load_or_create(
     lan: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<Identity, TlsError> {
-    let created = !ca_missing(dir)?.is_empty();
+    let created = ca_problem(dir)?.is_some();
     if created {
         make_ca(dir, now)?;
     }
@@ -241,15 +263,20 @@ pub fn load_or_create(
 /// the CA is not whole. The leftover half goes, and the server certificate
 /// with it, which the new CA did not sign. Returns the new CA's fingerprint.
 pub fn recreate_ca(dir: &StateDir, now: OffsetDateTime) -> Result<String, TlsError> {
-    if ca_missing(dir)?.is_empty() {
+    if ca_problem(dir)?.is_none() {
         return Err(TlsError::CaWhole);
     }
     let der = make_ca(dir, now)?;
     Ok(random::fingerprint(&der))
 }
 
-/// A new CA in the state folder; any server certificate goes first, as one
-/// the old CA signed must never be served under the new one. Returns its DER.
+/// A new CA in the state folder. The server certificate the old one signed
+/// goes first: it must never be served under the new one. Then the key, then
+/// the certificate, each replacing the old file whole. Between the two the
+/// folder may hold the new key beside the old certificate: `ca_problem` finds
+/// they do not match, so nothing takes that for a CA, and a power cut there
+/// leaves a lost identity the owner can remake (repair 1, verifier I3).
+/// Returns its DER.
 fn make_ca(dir: &StateDir, now: OffsetDateTime) -> Result<Vec<u8>, TlsError> {
     for file in [SERVER_META, SERVER_CERT, SERVER_KEY] {
         dir.remove(file)?;
@@ -274,11 +301,13 @@ pub fn load(
     lan: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<Identity, TlsError> {
+    if let Some(problem) = ca_problem(dir)? {
+        return Err(TlsError::IdentityLost(problem));
+    }
     let (Some(key), Some(ca_der)) = (dir.read(CA_KEY)?, dir.read(CA_CERT)?) else {
-        return Err(TlsError::IdentityLost(format!(
-            "missing from the state folder: {}",
-            ca_missing(dir)?.join(", ")
-        )));
+        return Err(TlsError::IdentityLost(
+            "a CA file went missing while read".to_owned(),
+        ));
     };
     let ca_key = KeyPair::from_pkcs8_der_and_sign_algo(
         &PrivatePkcs8KeyDer::from(key),
@@ -516,6 +545,93 @@ mod tests {
             assert!(
                 !verifies(&old.ca_der, &new.server_der, "rikuri01.local"),
                 "{gone:?}"
+            );
+        }
+    }
+
+    // Repair 1 (verifier I3): a key and a certificate that do not belong
+    // together are not a whole CA: lost, replaced by the owner's new one, and
+    // at a first start replaced too.
+    #[test]
+    fn a_key_and_a_certificate_that_do_not_match_are_no_ca() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let other = Scratch::new();
+        let other_dir = StateDir::open(&other.0).unwrap();
+        load_or_create(&dir, &names(), None, now()).unwrap();
+        load_or_create(&other_dir, &names(), None, now()).unwrap();
+        dir.write(CA_KEY, &other_dir.read(CA_KEY).unwrap().unwrap())
+            .unwrap();
+        assert_eq!(
+            ca_problem(&dir).unwrap().as_deref(),
+            Some("the CA key and certificate do not match")
+        );
+        assert!(matches!(
+            load(&dir, &names(), None, now()),
+            Err(TlsError::IdentityLost(_))
+        ));
+        let fingerprint = recreate_ca(&dir, now()).unwrap();
+        assert_eq!(
+            load(&dir, &names(), None, now()).unwrap().ca_fingerprint,
+            fingerprint
+        );
+
+        dir.write(CA_KEY, b"not a key").unwrap();
+        assert_eq!(
+            ca_problem(&dir).unwrap().as_deref(),
+            Some("the CA key cannot be read")
+        );
+        assert!(
+            load_or_create(&dir, &names(), None, now())
+                .unwrap()
+                .ca_created
+        );
+        assert_eq!(ca_problem(&dir).unwrap(), None);
+    }
+
+    /// The validity of a certificate made here: its first two UTCTimes.
+    fn validity(der: &[u8]) -> (OffsetDateTime, OffsetDateTime) {
+        let times: Vec<OffsetDateTime> = der
+            .windows(15)
+            .filter(|w| w[0] == 0x17 && w[1] == 13 && w[14] == b'Z')
+            .take(2)
+            .map(|w| {
+                let n = |i: usize| -> u8 {
+                    std::str::from_utf8(&w[i..i + 2]).unwrap().parse().unwrap()
+                };
+                let date = time::Date::from_calendar_date(
+                    2000 + i32::from(n(2)),
+                    time::Month::try_from(n(4)).unwrap(),
+                    n(6),
+                )
+                .unwrap();
+                let at = time::Time::from_hms(n(8), n(10), n(12)).unwrap();
+                time::PrimitiveDateTime::new(date, at).assume_utc()
+            })
+            .collect();
+        (times[0], times[1])
+    }
+
+    // Repair 1 (CI's missed mutants of make_ca's dates): valid from five
+    // minutes ago for CA_DAYS, at a first start and when the owner remakes it.
+    #[test]
+    fn a_new_ca_is_valid_from_now_for_ten_years() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let at = now();
+        let first = load_or_create(&dir, &names(), None, at).unwrap();
+        assert!(dir.remove(CA_KEY).unwrap());
+        recreate_ca(&dir, at).unwrap();
+        let remade = dir.read(CA_CERT).unwrap().unwrap();
+        for der in [first.ca_der, remade] {
+            let (from, until) = validity(&der);
+            let start = (at - Duration::minutes(5)).replace_nanosecond(0).unwrap();
+            assert_eq!(from, start);
+            assert_eq!(
+                until,
+                (at + Duration::days(CA_DAYS))
+                    .replace_nanosecond(0)
+                    .unwrap()
             );
         }
     }

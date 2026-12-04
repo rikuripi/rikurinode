@@ -14,23 +14,27 @@ range is only wanted, because no image can repair /etc). It reads one file
 and opens connections to loopback only; it takes no input from the network
 or a user and runs no command.
 
-With no CA file, it also asks the plain port: a node whose identity is lost
-(#186 H8) serves no HTTPS and answers 503 there with `x-rikuri-identity:
-lost`. That passes, with a message: no rollback can bring the CA back, and
-the image rolled back to could be older and make a new CA silently. The owner
-makes the new one at the node's screen.
+When HTTPS gives no answer and a CA file (the certificate or the key) is
+missing, it also asks the plain port: a node whose identity is lost (#186 H8)
+serves no HTTPS and answers 503 there with `x-rikuri-identity: lost`. That
+passes, with a message: no rollback can bring the CA back, and an image older
+than that change would make a new CA silently. The missing file is checked
+here, so an image cannot claim a lost identity while its CA is on disk. The
+owner makes the new CA at the node's screen.
 Records: docs/build-records/2026-11-06-5c1-control-plane-on-node.md,
 docs/build-records/2026-12-04-ca-never-silently.md
 """
 from __future__ import annotations
 
 import json
+import os
 import socket
 import ssl
 import sys
 import time
 
 CA = "/var/lib/rikuri/control-plane/ca.crt.der"
+CA_KEY = "/var/lib/rikuri/control-plane/ca.key.der"
 ADDRESS = ("127.0.0.1", 443)
 PLAIN_ADDRESS = ("127.0.0.1", 80)
 LOST_HEADER = "x-rikuri-identity"
@@ -109,21 +113,26 @@ def ask_lost() -> bytes:
     return b"".join(chunks)
 
 
-def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout, ask_lost=ask_lost) -> int:
+def ca_incomplete() -> bool:
+    """Whether the CA's certificate or key is missing from the state folder."""
+    return not (os.path.exists(CA) and os.path.exists(CA_KEY))
+
+
+def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout, ask_lost=ask_lost,
+         ca_incomplete=ca_incomplete) -> int:
     start = clock()
     while True:
         try:
             ok, reason = verdict(attempt())
-        except FileNotFoundError as e:
-            ok, reason = False, "rikuri-control-plane: no CA file (%s): %s" % (e, WHY)
-            try:
-                if lost_verdict(ask_lost()):
-                    print(LOST_SAID, file=out)
-                    return 0
-            except OSError:
-                pass
         except (OSError, ValueError) as e:
             ok, reason = False, "rikuri-control-plane: no answer on %s:%d (%s): %s" % (ADDRESS + (e, WHY))
+            if isinstance(e, OSError) and ca_incomplete():
+                try:
+                    if lost_verdict(ask_lost()):
+                        print(LOST_SAID, file=out)
+                        return 0
+                except OSError:
+                    pass
         if ok:
             return 0
         if clock() - start + INTERVAL_S > WAIT_S:

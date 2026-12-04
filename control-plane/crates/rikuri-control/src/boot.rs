@@ -67,6 +67,41 @@ impl fmt::Display for BootError {
 
 impl std::error::Error for BootError {}
 
+/// Files a first boot may have written before a power cut cut it short: the
+/// CA's and the server certificate's, which it writes first (#186 H8).
+const FIRST_FILES: [&str; 5] = [
+    tls::CA_KEY,
+    tls::CA_CERT,
+    tls::SERVER_KEY,
+    tls::SERVER_CERT,
+    tls::SERVER_META,
+];
+
+/// A first start: the state folder holds nothing but [`FIRST_FILES`] (and
+/// their `.tmp` and `.lock` leftovers). Any other file, `node.json`,
+/// `owner.json`, the heartbeat, a claim, says the node has started before and
+/// may have served its CA (repair 1, verifier I2: `node.json` alone missing
+/// is not a first start).
+fn first_start(dir: &StateDir) -> Result<bool, StateError> {
+    let entries = std::fs::read_dir(dir.root()).map_err(|source| StateError::Io {
+        path: dir.root().to_path_buf(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| StateError::Io {
+            path: dir.root().to_path_buf(),
+            source,
+        })?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let leftover = name.ends_with(".tmp") || name.ends_with(".lock");
+        if !leftover && !FIRST_FILES.contains(&name.as_ref()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 impl BootError {
     /// What is missing, if the node's identity is lost (#186 H8).
     pub fn identity_lost(&self) -> Option<&str> {
@@ -121,14 +156,14 @@ pub fn boot_with_clock(
         config.names.clone(),
         config.hostname_file.clone(),
     ));
-    // #186 H8: a first start is a folder without node.json; only then is a CA
-    // made. The identity comes before node.json is first written, so a power
-    // cut between them leaves a first start, not a lost identity.
+    // #186 H8: only at a first start is a CA made. The identity comes before
+    // anything else is first written, so a power cut in between leaves a
+    // first start, not a lost identity.
     let existing = dir.read_json::<NodeFile>(NODE_FILE)?;
-    let identity = if existing.is_some() {
-        tls::load(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
-    } else {
+    let identity = if first_start(&dir)? {
         tls::load_or_create(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
+    } else {
+        tls::load(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
     };
     identity::clear_mark(&dir)?;
     let node = match existing {
@@ -276,17 +311,73 @@ mod tests {
         }
     }
 
-    // A power cut between the first CA and node.json leaves a first start.
+    // A power cut in a first boot, after its first CA file and before
+    // anything else: the folder holds only that, and the next start is still
+    // a first start. (Repair 1: the folder is emptied of everything the first
+    // boot wrote later, which is what such a cut leaves; removing node.json
+    // alone is now a lost identity, below.)
     #[test]
-    fn a_first_start_with_half_a_ca_and_no_node_file_makes_a_whole_identity() {
+    fn a_first_start_cut_short_after_its_first_ca_file_starts_again_whole() {
         let scratch = Scratch::new();
         let first = boot(&config(&scratch), Started::now(), None).unwrap();
-        let dir = StateDir::open(&scratch.0).unwrap();
-        assert!(dir.remove(tls::CA_CERT).unwrap());
-        assert!(dir.remove(NODE_FILE).unwrap());
+        let entries: Vec<_> = std::fs::read_dir(&scratch.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        for path in entries {
+            if path.file_name().unwrap() != tls::CA_KEY {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
         let again = boot(&config(&scratch), Started::now(), None).unwrap();
         assert!(again.identity.ca_created);
         assert_ne!(again.identity.ca_der, first.identity.ca_der);
+    }
+
+    // Repair 1 (verifier I2): node.json missing is not a first start while
+    // anything else the node wrote remains.
+    #[test]
+    fn node_json_lost_with_half_the_ca_is_still_a_lost_identity() {
+        for kept in [
+            claim::FILE,
+            owner::FILE,
+            crate::heartbeat::FILE,
+            crate::clock::FILE,
+        ] {
+            let scratch = Scratch::new();
+            boot(&config(&scratch), Started::now(), None).unwrap();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            dir.write(kept, b"1800000000\n").unwrap();
+            let entries: Vec<_> = std::fs::read_dir(&scratch.0)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            for path in entries {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if name != kept && name != tls::CA_CERT {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+            let missing = lost(boot(&config(&scratch), Started::now(), None));
+            assert!(missing.contains(tls::CA_KEY), "{kept}: {missing}");
+            assert!(!dir.exists(tls::CA_KEY), "{kept}: a CA key was made");
+        }
+    }
+
+    #[test]
+    fn identity_lost_names_what_is_missing_and_nothing_else_is_lost() {
+        let lost_one = BootError::Tls(TlsError::IdentityLost("missing: ca.key.der".to_owned()));
+        assert_eq!(lost_one.identity_lost(), Some("missing: ca.key.der"));
+        for other in [
+            BootError::Tls(TlsError::CaWhole),
+            BootError::Tls(TlsError::CaChanged),
+            BootError::State(StateError::Io {
+                path: "x".into(),
+                source: std::io::Error::other("disk"),
+            }),
+        ] {
+            assert_eq!(other.identity_lost(), None, "{other}");
+        }
     }
 
     // #186 H8: after the owner's new CA, the node boots under it, and the

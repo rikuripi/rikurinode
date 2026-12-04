@@ -65,18 +65,29 @@ async fn lost() -> Response {
         .into_response()
 }
 
+/// How the wait ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waited {
+    /// The CA is whole again: the caller boots again.
+    Whole,
+    /// `stop` completed: the caller stops.
+    Stopped,
+}
+
 /// Marks the identity lost and serves [`router`] on `listener` (if the node
 /// has a plain listener) until the CA is whole again, looked for every
-/// `every`, or `stop` completes. True when the CA is whole: the caller boots
-/// again; the listener is closed by then, so its port is free.
+/// `every`, or `stop` completes. The listener is closed by the time it
+/// returns, so its port is free for the boot.
 pub async fn serve_until_whole(
     dir: StateDir,
     listener: Option<TcpListener>,
     every: Duration,
     stop: impl Future<Output = ()>,
-) -> io::Result<bool> {
-    let missing = tls::ca_missing(&dir).map_err(io::Error::other)?;
-    mark_lost(&dir, &missing.join(", ")).map_err(io::Error::other)?;
+) -> io::Result<Waited> {
+    let problem = tls::ca_problem(&dir)
+        .map_err(io::Error::other)?
+        .unwrap_or_else(|| "the CA is whole again".to_owned());
+    mark_lost(&dir, &problem).map_err(io::Error::other)?;
     let (done, mut finished) = tokio::sync::watch::channel(false);
     let server = listener.map(|listener| {
         tokio::spawn(crate::serve_plain(listener, router(), async move {
@@ -87,23 +98,23 @@ pub async fn serve_until_whole(
         let mut tick = tokio::time::interval(every);
         loop {
             tick.tick().await;
-            match tls::ca_missing(&dir) {
-                Ok(missing) if missing.is_empty() => return,
-                Ok(_) => {}
+            match tls::ca_problem(&dir) {
+                Ok(None) => return,
+                Ok(Some(_)) => {}
                 Err(e) => warn!(error = %e, "the CA could not be read; looking again"),
             }
         }
     };
-    let recovered = tokio::select! {
-        () = whole => true,
-        () = stop => false,
+    let waited = tokio::select! {
+        () = whole => Waited::Whole,
+        () = stop => Waited::Stopped,
     };
     let _ = done.send(true);
     if let Some(server) = server {
         server.await.map_err(io::Error::other)??;
     }
-    if recovered {
+    if waited == Waited::Whole {
         info!("the node has a whole CA again: starting");
     }
-    Ok(recovered)
+    Ok(waited)
 }

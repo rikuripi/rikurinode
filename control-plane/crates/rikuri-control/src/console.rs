@@ -95,7 +95,7 @@ pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
 
 /// The daemon has marked the identity lost and the CA is not whole yet.
 fn identity_lost(dir: &StateDir) -> bool {
-    identity::is_marked(dir) && tls::ca_missing(dir).is_ok_and(|missing| !missing.is_empty())
+    identity::is_marked(dir) && tls::ca_problem(dir).is_ok_and(|problem| problem.is_some())
 }
 
 pub fn ca_fingerprint(dir: &StateDir) -> Fingerprint {
@@ -143,20 +143,24 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
         ),
     }
     s.push('\n');
-    s.push_str("  Certificate fingerprint (SHA-256), to compare with your browser's.\n");
-    s.push_str("  It is not the claim code: never type it.\n");
-    match fingerprint {
-        Fingerprint::Made(fp) => {
-            let pairs: Vec<&str> = fp.split(':').collect();
-            for line in pairs.chunks(PAIRS_PER_LINE) {
-                let _ = writeln!(s, "    {}", line.join(":"));
+    // While the identity is lost, the certificate left (if any) is the lost
+    // one: nothing to compare (repair 1, verifier nit 2).
+    if !matches!(shown, Shown::IdentityLost) {
+        s.push_str("  Certificate fingerprint (SHA-256), to compare with your browser's.\n");
+        s.push_str("  It is not the claim code: never type it.\n");
+        match fingerprint {
+            Fingerprint::Made(fp) => {
+                let pairs: Vec<&str> = fp.split(':').collect();
+                for line in pairs.chunks(PAIRS_PER_LINE) {
+                    let _ = writeln!(s, "    {}", line.join(":"));
+                }
             }
-        }
-        Fingerprint::NotYet => {
-            s.push_str("    not made yet: the control plane makes it when it first starts.\n");
-        }
-        Fingerprint::Unreadable(why) => {
-            let _ = writeln!(s, "    cannot be read: {why}");
+            Fingerprint::NotYet => {
+                s.push_str("    not made yet: the control plane makes it when it first starts.\n");
+            }
+            Fingerprint::Unreadable(why) => {
+                let _ = writeln!(s, "    cannot be read: {why}");
+            }
         }
     }
     s.push('\n');
