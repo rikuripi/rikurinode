@@ -49,8 +49,40 @@
 1. Red: unit tests in `tls.rs`, `boot.rs`, `console.rs`; `tests/identity.rs`; the greenboot tests; stubs that compile. Commit; record the red run.
 2. Fix as in Scope. Runbook. Local checks; push; PR (depends on #190); CI; verifier.
 
+## 3. Debug
+
+- **Reproduced** by the red-team pass (#186) and here by the red tests.
+- **Red commit** `92eb3bb` (tests; stubs that compile and change nothing; the greenboot check's `main` takes and ignores `ask_lost`). Red run on this host:
+  - `safe-run.sh cargo test --workspace --locked --offline`, lib: `FAILED. 224 passed; 11 failed`: `boot::tests::a_restart_with_half_or_none_of_the_ca_is_refused_and_touches_nothing`, `boot::tests::after_the_owners_new_ca_the_node_boots_and_the_mark_goes`, six `console::tests` of the lost identity, `tls::tests::a_first_start_with_half_a_ca_left_makes_a_whole_new_one`, `tls::tests::load_refuses_a_half_or_absent_ca_and_writes_nothing`, `tls::tests::recreate_makes_a_new_ca_and_drops_the_leftover_and_the_server_certificate`;
+  - `--test identity`: `FAILED. 0 passed; 2 failed`;
+  - `unittest image/tests -p test_greenboot_control_plane.py`: `FAILED (failures=2, errors=1)`: `test_it_asks_the_plain_port_on_loopback`, `test_a_lost_identity_passes_and_says_where_the_owner_acts`, `test_the_header_is_read_in_any_case`.
+- **A second defect found by the red run:** `a_first_start_with_half_a_ca_left_makes_a_whole_new_one` failed on `main`'s code not because a CA was made (that is right at a first start) but because the server certificate the old CA had signed was reused under the new CA (`server_issued` false): `load_or_create`'s reuse test compares names and dates, never the issuer. Every new CA now removes the server certificate first (`make_ca`).
+- **Root cause, the class:** a catch-all arm that turned "a file is missing" into "make everything again", with no notion of whether the node had ever served the old CA.
+- **Siblings swept:** `refresh` already refused a changed CA (`CaChanged`, kept) and now uses `load`; no other code writes `ca.*`. The claim screen writes the CA as the daemon's own user (`rikuri-claim-screen.service`: `User=rikuri-control`), so the files keep their owner and the state folder's 0700.
+
+## 4. Verify
+
+- **End to end with the real binaries** (scratch state folder, loopback ports 18443 and 18080; `main.rs` has no test harness):
+  - first run: HTTPS 200;
+  - CA key removed, daemon restarted: port 80 answers `503`, `x-rikuri-identity: lost`, `cache-control: no-store` and the text, also for `/ca.crt`; nothing listens on HTTPS; the state folder holds `identity-lost`;
+  - `claim-screen` with `yes` typed: the lost screen, no CA made; with `NEW`: the new fingerprint shown;
+  - within 7 seconds the daemon logs `the node has a whole CA again: starting`, HTTPS answers 200 under the new CA (old `52:20:3F:…:80:C0`, new `7D:04:89:…:72:8B:03`), and the mark is gone.
+  - The greenboot check, loaded with its ports pointed at that daemon with both CA files removed: exit 0 and its message.
+- **Hand mutations, each seen caught (14):** boot always taking the first-start path; `recreate_ca` replacing a whole CA; `make_ca` keeping the old server certificate; a first start keeping a half CA; the screen accepting any word, ignoring the mark, or ignoring a whole CA; boot keeping the mark; the wait never ending; no mark while serving; and in the greenboot check: any status, any header value, a case-sensitive header name, failing a lost node. CI's `Rust mutants (changed lines)` is the full run for Rust.
+- **Known and left:** while the identity is lost, the screen's fingerprint section shows the old CA's certificate if that half remains (the one browsers still hold); the heartbeat does not beat in that state.
+
 ## Evidence log
 
 ```
-(filled as the work happens)
+Host srv2208811 (no live node), worktree /home/hermes/wt/rn-h8-ca, SAFE_RUN_ALLOW_NO_NAMESPACE=1 (AGENTS.md §7).
+Gate steps run locally (step 1 needs docker; step 8 is ui.sh: CI; no ui/ file changes here):
+ 2  check_guard_wiring.py -> 0; guard_policy.py --check -> 0; unittest .claude/hooks -> 0
+ 3  unittest scripts/quality/tests -> 0 "OK (skipped=6)"; unittest image/tests -> 0 "OK" (775 tests)
+ 4  repo_hygiene.py . -> 0
+ 5  shellcheck -> 0
+ 6  git diff --check -> 0
+ 7  secret-scan.sh -> "no leaks found"
+ 9  cargo fmt --all --check; clippy --workspace --all-targets --locked --offline -D warnings -> 0;
+    safe-run.sh cargo test --workspace --locked --offline -> 303 passed, 0 failed
+10  cargo deny check -> "advisories ok, bans ok, licenses ok, sources ok"
 ```

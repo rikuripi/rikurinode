@@ -18,8 +18,8 @@ use rikuri_control::config::Config;
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, owner, plain_router, serve_plain,
-    serve_tls,
+    address, api_router, boot, claim, console, heartbeat, identity, owner, plain_router,
+    serve_plain, serve_tls,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -89,7 +89,37 @@ fn run() -> Result<(), Box<dyn Error>> {
     runtime.block_on(async {
         let mut term = signal(SignalKind::terminate())?;
         let mut int = signal(SignalKind::interrupt())?;
-        let booted = boot::boot(&config, Started::now(), console::lan_address())?;
+        // #186 H8: with its identity lost the node serves no pages and makes
+        // no new CA by itself; it waits for the owner's at the claim screen,
+        // then boots again.
+        let booted = loop {
+            let error = match boot::boot(&config, Started::now(), console::lan_address()) {
+                Ok(booted) => break booted,
+                Err(e) => e,
+            };
+            let Some(missing) = error.identity_lost() else {
+                return Err(error.into());
+            };
+            error!(
+                %missing,
+                "the node's identity is lost: it serves no pages and makes no new CA by itself; \
+                 the owner makes one at the claim screen (Ctrl+Alt+F2)"
+            );
+            let plain = match config.http {
+                Some(addr) => Some(TcpListener::bind(addr).await?),
+                None => None,
+            };
+            let stop = async {
+                tokio::select! {
+                    _ = term.recv() => info!("SIGTERM received: stopping"),
+                    _ = int.recv() => info!("SIGINT received: stopping"),
+                }
+            };
+            let dir = StateDir::open(&config.state_dir)?;
+            if !identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
+                return Ok(());
+            }
+        };
         info!(
             instance = %booted.node.instance_id,
             ca_fingerprint_sha256 = %booted.identity.ca_fingerprint,
@@ -198,9 +228,10 @@ const CLEAR: &str = "\x1b[H\x1b[2J";
 /// The claim screen: draws the node's address, the CA fingerprint and the
 /// claim state, then waits for a line. Enter (any line) arms a new claim code
 /// on an unclaimed node, or a new sign-in pass on a claimed one (#186 H7), and
-/// draws again; with the clock unreadable it arms nothing and says why. It
-/// ends when its input ends; its unit starts it again. Never prints a code it
-/// did not arm itself.
+/// draws again; with the clock unreadable it arms nothing and says why. While
+/// the node's identity is lost (#186 H8), only a typed `NEW` does anything: it
+/// makes the new CA. It ends when its input ends; its unit starts it again.
+/// Never prints a code it did not arm itself.
 fn claim_screen() -> ExitCode {
     let dir = match Config::from_env()
         .map_err(|e| e.to_string())
@@ -233,7 +264,7 @@ fn claim_screen() -> ExitCode {
             Ok(0) => return ExitCode::SUCCESS,
             Ok(_) => {
                 shown = match status::unix_now() {
-                    Some(now) => console::press_enter(&dir, now),
+                    Some(now) => console::line(&dir, &line, now),
                     None => console::Shown::Problem(
                         "the node's clock cannot be read: no code would work".to_owned(),
                     ),

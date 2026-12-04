@@ -16,6 +16,7 @@ use crate::claim::{self, ClaimError, Code};
 use crate::clock::Floor;
 use crate::config::Config;
 use crate::http::App;
+use crate::identity;
 use crate::names::LiveNames;
 use crate::owner;
 use crate::random::{self, RandomError};
@@ -66,6 +67,16 @@ impl fmt::Display for BootError {
 
 impl std::error::Error for BootError {}
 
+impl BootError {
+    /// What is missing, if the node's identity is lost (#186 H8).
+    pub fn identity_lost(&self) -> Option<&str> {
+        match self {
+            BootError::Tls(TlsError::IdentityLost(missing)) => Some(missing),
+            _ => None,
+        }
+    }
+}
+
 impl From<StateError> for BootError {
     fn from(e: StateError) -> Self {
         BootError::State(e)
@@ -106,7 +117,21 @@ pub fn boot_with_clock(
 ) -> Result<Booted, BootError> {
     let dir = StateDir::open(&config.state_dir)?;
     let now = read_clock().unwrap_or(0);
-    let node = match dir.read_json::<NodeFile>(NODE_FILE)? {
+    let names = Arc::new(LiveNames::load(
+        config.names.clone(),
+        config.hostname_file.clone(),
+    ));
+    // #186 H8: a first start is a folder without node.json; only then is a CA
+    // made. The identity comes before node.json is first written, so a power
+    // cut between them leaves a first start, not a lost identity.
+    let existing = dir.read_json::<NodeFile>(NODE_FILE)?;
+    let identity = if existing.is_some() {
+        tls::load(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
+    } else {
+        tls::load_or_create(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
+    };
+    identity::clear_mark(&dir)?;
+    let node = match existing {
         Some(node) => node,
         None => {
             let node = NodeFile {
@@ -117,11 +142,6 @@ pub fn boot_with_clock(
             node
         }
     };
-    let names = Arc::new(LiveNames::load(
-        config.names.clone(),
-        config.hostname_file.clone(),
-    ));
-    let identity = tls::load_or_create(&dir, &names.get(), lan, OffsetDateTime::now_utc())?;
     let follower = Arc::new(Follower::new(
         dir.clone(),
         names,

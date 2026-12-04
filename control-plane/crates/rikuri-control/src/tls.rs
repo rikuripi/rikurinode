@@ -1,6 +1,9 @@
 //! The node's own certificate authority and the server certificate it signs
 //! (D10): made at first start, kept as DER under the state folder. The CA is
-//! never re-issued, so a browser that installed it keeps trusting the node;
+//! never re-issued by itself, so a browser that installed it keeps trusting
+//! the node: once the node has started, a CA gone (half or whole) is a lost
+//! identity, and only the owner makes a new one, at the node's screen
+//! (`recreate_ca`; #186 H8);
 //! the server certificate is re-issued when the node's names or its LAN
 //! address change, or it expires within 30 days, and served to new
 //! connections without a restart (stage 1 change 5c.2). HTTPS is rustls with
@@ -208,35 +211,79 @@ pub fn san_names(names: &Names, lan: Option<IpAddr>) -> Vec<String> {
     all
 }
 
-/// Loads the identity from the state folder, creating what is missing: the CA
-/// once, the server certificate whenever its names, the LAN address or its
-/// dates no longer serve.
+/// The CA files missing from the state folder, by name: none when it is whole.
+pub fn ca_missing(dir: &StateDir) -> Result<Vec<&'static str>, TlsError> {
+    Ok([CA_KEY, CA_CERT]
+        .into_iter()
+        .filter(|file| !dir.exists(file))
+        .collect())
+}
+
+/// At a first start only (`boot`: no `node.json` yet, so no device can have
+/// installed a CA from this folder): makes the CA where it is not whole,
+/// replacing any half left, then loads as [`load`] does.
 pub fn load_or_create(
     dir: &StateDir,
     names: &Names,
     lan: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<Identity, TlsError> {
-    let (ca_key, ca_der, ca_created) = match (dir.read(CA_KEY)?, dir.read(CA_CERT)?) {
-        (Some(key), Some(der)) => (
-            KeyPair::from_pkcs8_der_and_sign_algo(
-                &PrivatePkcs8KeyDer::from(key),
-                &PKCS_ECDSA_P256_SHA256,
-            )?,
-            der,
-            false,
-        ),
-        _ => {
-            let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
-            let mut params = ca_params();
-            params.not_before = now - Duration::minutes(5);
-            params.not_after = now + Duration::days(CA_DAYS);
-            let cert = params.self_signed(&key)?;
-            dir.write(CA_KEY, &key.serialize_der())?;
-            dir.write(CA_CERT, cert.der().as_ref())?;
-            (key, cert.der().to_vec(), true)
-        }
+    let created = !ca_missing(dir)?.is_empty();
+    if created {
+        make_ca(dir, now)?;
+    }
+    let mut identity = load(dir, names, lan, now)?;
+    identity.ca_created = created;
+    Ok(identity)
+}
+
+/// The owner's new CA, typed for at the node's screen (#186 H8): only where
+/// the CA is not whole. The leftover half goes, and the server certificate
+/// with it, which the new CA did not sign. Returns the new CA's fingerprint.
+pub fn recreate_ca(dir: &StateDir, now: OffsetDateTime) -> Result<String, TlsError> {
+    if ca_missing(dir)?.is_empty() {
+        return Err(TlsError::CaWhole);
+    }
+    let der = make_ca(dir, now)?;
+    Ok(random::fingerprint(&der))
+}
+
+/// A new CA in the state folder; any server certificate goes first, as one
+/// the old CA signed must never be served under the new one. Returns its DER.
+fn make_ca(dir: &StateDir, now: OffsetDateTime) -> Result<Vec<u8>, TlsError> {
+    for file in [SERVER_META, SERVER_CERT, SERVER_KEY] {
+        dir.remove(file)?;
+    }
+    let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+    let mut params = ca_params();
+    params.not_before = now - Duration::minutes(5);
+    params.not_after = now + Duration::days(CA_DAYS);
+    let cert = params.self_signed(&key)?;
+    dir.write(CA_KEY, &key.serialize_der())?;
+    dir.write(CA_CERT, cert.der().as_ref())?;
+    Ok(cert.der().to_vec())
+}
+
+/// Loads the identity from the state folder. The CA must be whole: a missing
+/// half or both is [`TlsError::IdentityLost`], and nothing is written. The
+/// server certificate is issued whenever its names, the LAN address or its
+/// dates no longer serve.
+pub fn load(
+    dir: &StateDir,
+    names: &Names,
+    lan: Option<IpAddr>,
+    now: OffsetDateTime,
+) -> Result<Identity, TlsError> {
+    let (Some(key), Some(ca_der)) = (dir.read(CA_KEY)?, dir.read(CA_CERT)?) else {
+        return Err(TlsError::IdentityLost(format!(
+            "missing from the state folder: {}",
+            ca_missing(dir)?.join(", ")
+        )));
     };
+    let ca_key = KeyPair::from_pkcs8_der_and_sign_algo(
+        &PrivatePkcs8KeyDer::from(key),
+        &PKCS_ECDSA_P256_SHA256,
+    )?;
 
     let wanted = san_names(names, lan);
     let meta: Option<ServerMeta> = dir.read_json(SERVER_META)?;
@@ -302,24 +349,9 @@ pub fn load_or_create(
         server_meta,
         config: Arc::new(config),
         current,
-        ca_created,
+        ca_created: false,
         server_issued,
     })
-}
-
-/// RED STUB: loads as `load_or_create` does.
-pub fn load(
-    dir: &StateDir,
-    names: &Names,
-    lan: Option<IpAddr>,
-    now: OffsetDateTime,
-) -> Result<Identity, TlsError> {
-    load_or_create(dir, names, lan, now)
-}
-
-/// RED STUB.
-pub fn recreate_ca(_dir: &StateDir, _now: OffsetDateTime) -> Result<String, TlsError> {
-    Err(TlsError::CaWhole)
 }
 
 /// Re-checks the server certificate against the node's names, `lan` and the
@@ -335,13 +367,12 @@ pub fn refresh(
     now: OffsetDateTime,
     current: &CurrentCert,
 ) -> Result<Option<ServerMeta>, TlsError> {
-    // load_or_create would make a new CA where a file is missing, and would
-    // sign with whatever CA is there: refresh issues only under the CA this
-    // daemon serves at /ca.crt and the browser has installed.
+    // load signs with whatever whole CA is there: refresh issues only under
+    // the CA this daemon serves at /ca.crt and the browser has installed.
     if !dir.exists(CA_KEY) || dir.read(CA_CERT)?.as_deref() != Some(current.ca.as_slice()) {
         return Err(TlsError::CaChanged);
     }
-    let fresh = load_or_create(dir, names, lan, now)?;
+    let fresh = load(dir, names, lan, now)?;
     if !fresh.server_issued {
         return Ok(None);
     }

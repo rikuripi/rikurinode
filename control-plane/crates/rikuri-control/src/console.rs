@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use crate::claim::{self, Code};
+use crate::identity;
 use crate::owner;
 use crate::pass;
 use crate::random;
@@ -47,6 +48,9 @@ pub enum Fingerprint {
 /// What the screen shows before any key is pressed. It never arms a code: a
 /// code exists in clear only after a key press at the node.
 pub fn initial(dir: &StateDir) -> Shown {
+    if identity_lost(dir) {
+        return Shown::IdentityLost;
+    }
     if owner::exists(dir) {
         Shown::Claimed
     } else {
@@ -69,9 +73,29 @@ pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
     }
 }
 
-/// RED STUB: a typed line is Enter.
-pub fn line(dir: &StateDir, _typed: &str, now_unix: u64) -> Shown {
-    press_enter(dir, now_unix)
+/// A line typed at the screen. While the identity is lost (#186 H8), only
+/// `NEW` (any case, spaces around it aside) does anything: it makes the new
+/// CA. Otherwise the line is Enter, whatever it says.
+pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
+    if !identity_lost(dir) {
+        return press_enter(dir, now_unix);
+    }
+    if !typed.trim().eq_ignore_ascii_case("new") {
+        return Shown::IdentityLost;
+    }
+    let now = i64::try_from(now_unix)
+        .ok()
+        .and_then(|t| time::OffsetDateTime::from_unix_timestamp(t).ok())
+        .unwrap_or_else(time::OffsetDateTime::now_utc);
+    match tls::recreate_ca(dir, now) {
+        Ok(fingerprint) => Shown::IdentityMade(fingerprint),
+        Err(e) => Shown::Problem(e.to_string()),
+    }
+}
+
+/// The daemon has marked the identity lost and the CA is not whole yet.
+fn identity_lost(dir: &StateDir) -> bool {
+    identity::is_marked(dir) && tls::ca_missing(dir).is_ok_and(|missing| !missing.is_empty())
 }
 
 pub fn ca_fingerprint(dir: &StateDir) -> Fingerprint {
@@ -156,7 +180,22 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  It lets you past the wait, once. Press Enter for a new pass;\n");
             s.push_str("  this one then stops working.\n");
         }
-        Shown::IdentityLost | Shown::IdentityMade(_) => {}
+        Shown::IdentityLost => {
+            s.push_str("  This node's certificate was lost, so it serves no pages. It makes\n");
+            s.push_str("  no new one by itself: every device that installed the old one would\n");
+            s.push_str("  then meet a stranger. If you did not expect this, stop and report it.\n");
+            s.push_str("  To make a new certificate, type NEW and press Enter. Then install\n");
+            s.push_str("  it again on each device, as at setup, and compare its fingerprint.\n");
+        }
+        Shown::IdentityMade(fingerprint) => {
+            s.push_str("  A new certificate was made. Its fingerprint (SHA-256):\n");
+            let pairs: Vec<&str> = fingerprint.split(':').collect();
+            for line in pairs.chunks(PAIRS_PER_LINE) {
+                let _ = writeln!(s, "    {}", line.join(":"));
+            }
+            s.push_str("  The node starts again within a few seconds. Open its address in a\n");
+            s.push_str("  browser and install it again on each device, as at setup.\n");
+        }
         Shown::Problem(why) => {
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
             let _ = writeln!(s, "  {why}");

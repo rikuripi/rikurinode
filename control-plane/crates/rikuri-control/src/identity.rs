@@ -14,8 +14,13 @@ use std::io;
 use std::time::Duration;
 
 use axum::Router;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use tokio::net::TcpListener;
+use tracing::{info, warn};
 
 use crate::state::{StateDir, StateError};
+use crate::tls;
 
 /// In the state folder while the identity is lost: what is missing.
 pub const MARK: &str = "identity-lost";
@@ -23,27 +28,82 @@ pub const MARK: &str = "identity-lost";
 pub const HEADER: &str = "x-rikuri-identity";
 pub const EVERY: Duration = Duration::from_secs(5);
 
-/// RED STUB.
-pub fn mark_lost(_dir: &StateDir, _missing: &str) -> Result<(), StateError> {
-    Ok(())
+const SAID: &str = "This node's certificate was lost, so it serves no pages: \
+a new one is made only when you ask for it. At the node, press Ctrl+Alt+F2 \
+and follow its screen. Then install the new certificate again on each device.\n";
+
+/// Tells the claim screen that the identity is lost, and what is missing.
+pub fn mark_lost(dir: &StateDir, missing: &str) -> Result<(), StateError> {
+    dir.write(MARK, format!("{missing}\n").as_bytes())
 }
 
-/// RED STUB.
-pub fn is_marked(_dir: &StateDir) -> bool {
-    false
+pub fn is_marked(dir: &StateDir) -> bool {
+    dir.exists(MARK)
 }
 
-/// RED STUB.
+/// After a boot with a whole CA.
+pub fn clear_mark(dir: &StateDir) -> Result<(), StateError> {
+    dir.remove(MARK).map(|_| ())
+}
+
+/// Every request, whatever its method or path: 503, what happened, and
+/// [`HEADER`]. Nothing else is served, not the old CA's half.
 pub fn router() -> Router {
-    Router::new()
+    Router::new().fallback(lost)
 }
 
-/// RED STUB.
+async fn lost() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::HeaderName::from_static(HEADER), "lost"),
+        ],
+        SAID,
+    )
+        .into_response()
+}
+
+/// Marks the identity lost and serves [`router`] on `listener` (if the node
+/// has a plain listener) until the CA is whole again, looked for every
+/// `every`, or `stop` completes. True when the CA is whole: the caller boots
+/// again; the listener is closed by then, so its port is free.
 pub async fn serve_until_whole(
-    _dir: StateDir,
-    _listener: Option<tokio::net::TcpListener>,
-    _every: Duration,
-    _stop: impl Future<Output = ()> + Send + 'static,
+    dir: StateDir,
+    listener: Option<TcpListener>,
+    every: Duration,
+    stop: impl Future<Output = ()>,
 ) -> io::Result<bool> {
-    Ok(false)
+    let missing = tls::ca_missing(&dir).map_err(io::Error::other)?;
+    mark_lost(&dir, &missing.join(", ")).map_err(io::Error::other)?;
+    let (done, mut finished) = tokio::sync::watch::channel(false);
+    let server = listener.map(|listener| {
+        tokio::spawn(crate::serve_plain(listener, router(), async move {
+            let _ = finished.wait_for(|d| *d).await;
+        }))
+    });
+    let whole = async {
+        let mut tick = tokio::time::interval(every);
+        loop {
+            tick.tick().await;
+            match tls::ca_missing(&dir) {
+                Ok(missing) if missing.is_empty() => return,
+                Ok(_) => {}
+                Err(e) => warn!(error = %e, "the CA could not be read; looking again"),
+            }
+        }
+    };
+    let recovered = tokio::select! {
+        () = whole => true,
+        () = stop => false,
+    };
+    let _ = done.send(true);
+    if let Some(server) = server {
+        server.await.map_err(io::Error::other)??;
+    }
+    if recovered {
+        info!("the node has a whole CA again: starting");
+    }
+    Ok(recovered)
 }
