@@ -120,7 +120,6 @@ cargo fmt --all --check -> 0; clippy --all-targets -D warnings -> 0
 safe-run.sh cargo test --workspace --locked --offline -> 269 passed, 0 failed
 ```
 ```
-```
 Repair 2 (PR #189), worktree /home/hermes/wt/rn-h6-slack on origin/main 85e2f85, RIKURI_UI_DIR from the #188 worktree (ui/ identical):
 cargo test -p rikuri-control -> all passed (210 unit + 59 integration), 0 failed
 Verifier (independent): fmt, clippy -D warnings -> 0; safe-run.sh cargo test --workspace --locked --offline -> 269 ok, 0 failed;
