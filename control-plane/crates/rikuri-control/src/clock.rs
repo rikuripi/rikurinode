@@ -4,9 +4,10 @@
 //! claim codes valid again; the caller then revokes them all and rebases the
 //! floor. A clock that cannot be read gives no time at all, never 0.
 //!
-//! The floor survives a restart through the heartbeat (D22), which records the
-//! latest time every minute and is read here as untrusted input: decimal
-//! digits and one newline, as the boot service reads it.
+//! The floor survives a restart in its own file, [`FILE`], saved with each
+//! heartbeat (D22); the heartbeat itself cannot carry it, because the boot
+//! service reads and removes it at every boot, before this daemon starts.
+//! Both are read as untrusted input: decimal digits and one newline.
 //! Record: docs/build-records/2026-12-04-clock-fail-closed.md
 
 use std::sync::{Mutex, PoisonError};
@@ -14,7 +15,10 @@ use std::sync::{Mutex, PoisonError};
 use tracing::warn;
 
 use crate::heartbeat;
-use crate::state::StateDir;
+use crate::state::{StateDir, StateError};
+
+/// The floor's file in the state folder.
+pub const FILE: &str = "clock-floor";
 
 /// How far under the floor a reading may be before it counts as moved back:
 /// chrony's small steps at boot must not sign the owner out.
@@ -38,21 +42,16 @@ impl Floor {
         Floor(Mutex::new(latest))
     }
 
-    /// The floor the last run left: the heartbeat's time, or none (0) when
-    /// there is no heartbeat or it is not a time (logged).
-    pub fn from_heartbeat(dir: &StateDir) -> Self {
-        let latest = match dir.read(heartbeat::FILE) {
-            Ok(None) => 0,
-            Ok(Some(bytes)) => parse(&bytes).unwrap_or_else(|| {
-                warn!("the heartbeat is not a time: no clock floor until the next beat");
-                0
-            }),
-            Err(e) => {
-                warn!(error = %e, "the heartbeat could not be read: no clock floor until the next beat");
-                0
-            }
-        };
-        Floor::new(latest)
+    /// The floor the last run left: the later of [`FILE`] and a heartbeat
+    /// still on disk (a restart without a reboot); a file that is not a time
+    /// counts as none (logged).
+    pub fn load(dir: &StateDir) -> Self {
+        Floor::new(read_time(dir, FILE).max(read_time(dir, heartbeat::FILE)))
+    }
+
+    /// Saves the floor, so the next start compares the clock with it.
+    pub fn save(&self, dir: &StateDir) -> Result<(), StateError> {
+        dir.write(FILE, format!("{}\n", self.latest()).as_bytes())
     }
 
     pub fn latest(&self) -> u64 {
@@ -77,6 +76,20 @@ impl Floor {
     /// After a rollback has been handled: the floor is the new time.
     pub fn rebase(&self, now: u64) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = now;
+    }
+}
+
+fn read_time(dir: &StateDir, name: &str) -> u64 {
+    match dir.read(name) {
+        Ok(None) => 0,
+        Ok(Some(bytes)) => parse(&bytes).unwrap_or_else(|| {
+            warn!(file = name, "not a time: it gives no clock floor");
+            0
+        }),
+        Err(e) => {
+            warn!(file = name, error = %e, "unreadable: it gives no clock floor");
+            0
+        }
     }
 }
 
@@ -143,20 +156,35 @@ mod tests {
     }
 
     #[test]
-    fn the_floor_comes_from_the_heartbeat() {
+    fn the_floor_is_saved_and_loaded_without_the_heartbeat() {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
+        assert_eq!(Floor::load(&dir).latest(), 0, "nothing saved, no floor");
+        let floor = Floor::new(NOW);
+        floor.read(Some(NOW - 60));
+        floor.save(&dir).unwrap();
         assert_eq!(
-            Floor::from_heartbeat(&dir).latest(),
-            0,
-            "no heartbeat, no floor"
+            dir.read(FILE).unwrap().unwrap(),
+            format!("{NOW}\n").into_bytes(),
+            "the floor, not the reading"
         );
-        heartbeat::beat(&dir, NOW).unwrap();
-        assert_eq!(Floor::from_heartbeat(&dir).latest(), NOW);
+        assert_eq!(Floor::load(&dir).latest(), NOW);
     }
 
     #[test]
-    fn a_heartbeat_that_is_not_a_time_gives_no_floor() {
+    fn the_later_of_the_floor_and_a_heartbeat_left_on_disk_counts() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        heartbeat::beat(&dir, NOW).unwrap();
+        assert_eq!(Floor::load(&dir).latest(), NOW);
+        Floor::new(NOW + 60).save(&dir).unwrap();
+        assert_eq!(Floor::load(&dir).latest(), NOW + 60);
+        heartbeat::beat(&dir, NOW + 120).unwrap();
+        assert_eq!(Floor::load(&dir).latest(), NOW + 120);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_time_gives_no_floor() {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
         for bad in [
@@ -169,14 +197,10 @@ mod tests {
             b"0x10",
             b"99999999999999999999999\n",
         ] {
-            dir.write(heartbeat::FILE, bad).unwrap();
-            assert_eq!(Floor::from_heartbeat(&dir).latest(), 0, "{bad:?}");
+            dir.write(FILE, bad).unwrap();
+            assert_eq!(Floor::load(&dir).latest(), 0, "{bad:?}");
         }
-        dir.write(heartbeat::FILE, b"1800000000").unwrap();
-        assert_eq!(
-            Floor::from_heartbeat(&dir).latest(),
-            NOW,
-            "the newline is optional"
-        );
+        dir.write(FILE, b"1800000000").unwrap();
+        assert_eq!(Floor::load(&dir).latest(), NOW, "the newline is optional");
     }
 }

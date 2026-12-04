@@ -231,17 +231,18 @@ pub(crate) fn count_wrong(
     Ok(Some(file))
 }
 
-/// Retires the claim on disk, if there is one not yet retired; says whether it
-/// did. After the clock moved back (#186 H6): the console arms a new one.
-pub fn retire(dir: &StateDir) -> Result<bool, ClaimError> {
+/// Expires the claim on disk now, if there is one neither retired nor
+/// expired already; says whether it did. After the clock moved back (#186
+/// H6): the page says the code expired, and the console arms a new one.
+pub fn expire(dir: &StateDir) -> Result<bool, ClaimError> {
     let _lock = dir.lock(LOCK)?;
     let Some(mut file) = load(dir)? else {
         return Ok(false);
     };
-    if file.retired {
+    if file.retired || file.expires_unix == 0 {
         return Ok(false);
     }
-    file.retired = true;
+    file.expires_unix = 0;
     dir.write_json(FILE, &file)?;
     Ok(true)
 }

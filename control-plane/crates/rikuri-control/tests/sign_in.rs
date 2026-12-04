@@ -526,16 +526,32 @@ async fn oversized_bodies_unknown_paths_and_wrong_methods_are_refused() {
     node.stop().await;
 }
 
-/// The node's clock moved back by `days`, as the node sees it at its next
-/// start: its heartbeat, the latest time it saw, is that far ahead of now.
-fn clock_moved_back(scratch: &common::Scratch, days: u64) {
-    let dir = rikuri_control::state::StateDir::open(&scratch.0).unwrap();
-    let now = rikuri_control::status::unix_now().unwrap();
-    rikuri_control::heartbeat::beat(&dir, now + days * 24 * 60 * 60).unwrap();
+const DAY: u64 = 24 * 60 * 60;
+
+fn ten_days_back() -> Option<u64> {
+    rikuri_control::status::unix_now().map(|t| t - 10 * DAY)
 }
 
-// #186 H6: a session issued before the clock moved back is never admitted
-// after it, and the owner can still sign in again.
+fn a_minute_back() -> Option<u64> {
+    rikuri_control::status::unix_now().map(|t| t - 60)
+}
+
+fn unreadable() -> Option<u64> {
+    None
+}
+
+/// Stops the node after a heartbeat's tick (which saves the clock floor), and
+/// removes the heartbeat, as the boot service does at every boot.
+async fn reboot(node: Node) -> common::Scratch {
+    assert!(node.booted.app.clock_tick().is_some());
+    let scratch = node.stop().await;
+    let _ = std::fs::remove_file(scratch.0.join(rikuri_control::heartbeat::FILE));
+    scratch
+}
+
+// #186 H6: a reboot with the clock moved back revokes every session: the old
+// one stays refused even once the clock is right again, and the owner can
+// sign in on the moved clock.
 #[tokio::test]
 async fn a_clock_moved_back_revokes_every_session_and_sign_in_still_works() {
     let node = Node::start().await;
@@ -546,12 +562,22 @@ async fn a_clock_moved_back_revokes_every_session_and_sign_in_still_works() {
             .status,
         200
     );
-    let scratch = node.stop().await;
-    clock_moved_back(&scratch, 10);
-    let node = Node::start_over(scratch).await;
+    let node = Node::start_over_with_clock(reboot(node).await, ten_days_back).await;
 
     let old = ok(&node, Req::get("/api/session").cookie(&session)).await;
-    assert_eq!(old.status, 401, "the old session is revoked: {}", old.body);
+    assert_eq!(old.status, 401, "the old session is refused: {}", old.body);
+
+    // Before any sign-in, which prunes what it does not admit: the clock
+    // right again, the old session stays refused, so it was revoked.
+    let node = Node::start_over(node.stop().await).await;
+    let old = ok(&node, Req::get("/api/session").cookie(&session)).await;
+    assert_eq!(
+        old.status, 401,
+        "revoked, not only refused while the clock was back: {}",
+        old.body
+    );
+
+    let node = Node::start_over_with_clock(node.stop().await, ten_days_back).await;
     let again = ok(
         &node,
         Req::post("/api/session", json!({ "password": PASSWORD })),
@@ -564,23 +590,27 @@ async fn a_clock_moved_back_revokes_every_session_and_sign_in_still_works() {
             .await
             .status,
         200,
-        "a session opened on the new clock works"
+        "a session opened on the moved clock works"
     );
     node.stop().await;
 }
 
-// #186 H6: an armed claim code from before the clock moved back is retired.
+// #186 H6: an armed claim code from before the clock moved back expires.
 #[tokio::test]
-async fn a_clock_moved_back_retires_the_armed_claim_code() {
+async fn a_clock_moved_back_expires_the_armed_claim_code() {
     let node = Node::start().await;
     let code = node.claim_code();
-    let scratch = node.stop().await;
-    clock_moved_back(&scratch, 10);
-    let node = Node::start_over(scratch).await;
-
+    let node = Node::start_over_with_clock(reboot(node).await, ten_days_back).await;
     assert_eq!(
         ok(&node, Req::get("/api/setup")).await.json()["claim"],
-        "retired"
+        "expired"
+    );
+
+    let node = Node::start_over(node.stop().await).await;
+    assert_eq!(
+        ok(&node, Req::get("/api/setup")).await.json()["claim"],
+        "expired",
+        "still expired once the clock is right again"
     );
     let refused = ok(
         &node,
@@ -593,19 +623,51 @@ async fn a_clock_moved_back_retires_the_armed_claim_code() {
 
 // A small step back, as chrony may make at boot, signs nobody out.
 #[tokio::test]
-async fn a_clock_a_minute_behind_the_heartbeat_keeps_the_session() {
+async fn a_clock_a_minute_back_keeps_the_session() {
     let node = Node::start().await;
     let session = claim(&node, PASSWORD).await.session_cookie();
-    let scratch = node.stop().await;
-    let dir = rikuri_control::state::StateDir::open(&scratch.0).unwrap();
-    let now = rikuri_control::status::unix_now().unwrap();
-    rikuri_control::heartbeat::beat(&dir, now + 60).unwrap();
-    let node = Node::start_over(scratch).await;
+    let node = Node::start_over_with_clock(reboot(node).await, a_minute_back).await;
+    let node = Node::start_over(node.stop().await).await;
     assert_eq!(
         ok(&node, Req::get("/api/session").cookie(&session))
             .await
             .status,
         200
+    );
+    node.stop().await;
+}
+
+// #186 H6: an unreadable clock admits nothing time-based, and sign-in says
+// the same to the right and the wrong password.
+#[tokio::test]
+async fn an_unreadable_clock_admits_nothing_and_says_nothing_about_the_password() {
+    let node = Node::start().await;
+    let session = claim(&node, PASSWORD).await.session_cookie();
+    let node = Node::start_over_with_clock(node.stop().await, unreadable).await;
+
+    let me = ok(&node, Req::get("/api/session").cookie(&session)).await;
+    assert_eq!(me.status, 503, "{}", me.body);
+    let right = ok(
+        &node,
+        Req::post("/api/session", json!({ "password": PASSWORD })),
+    )
+    .await;
+    let wrong = ok(
+        &node,
+        Req::post("/api/session", json!({ "password": "not the password" })),
+    )
+    .await;
+    assert_eq!(right.status, 503, "{}", right.body);
+    assert_eq!((wrong.status, &wrong.body), (right.status, &right.body));
+    assert!(right.header("set-cookie").is_none());
+
+    let node = Node::start_over(node.stop().await).await;
+    assert_eq!(
+        ok(&node, Req::get("/api/session").cookie(&session))
+            .await
+            .status,
+        200,
+        "nothing is revoked for an unreadable clock alone"
     );
     node.stop().await;
 }

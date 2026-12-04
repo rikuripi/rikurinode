@@ -75,6 +75,8 @@ pub struct Inner {
     /// The latest time the node has seen: every time-based check reads the
     /// clock through it (#186 H6).
     clock: Floor,
+    /// The clock itself: the system's, or a test's (`boot::boot_with_clock`).
+    read_clock: fn() -> Option<u64>,
     /// Held for a whole rename: the bus's call, the names and the
     /// certificate, one rename at a time.
     rename_lock: tokio::sync::Mutex<()>,
@@ -107,6 +109,7 @@ impl App {
         bus_socket: PathBuf,
         restart_file: PathBuf,
         clock: Floor,
+        read_clock: fn() -> Option<u64>,
     ) -> Self {
         let mut claim_limiter = Limiter::new(claim::DELAY_AFTER, claim::DELAY_CAP);
         claim_limiter.sync(claim_wrong_tries);
@@ -122,6 +125,7 @@ impl App {
             bus_socket,
             restart_file,
             clock,
+            read_clock,
             rename_lock: tokio::sync::Mutex::new(()),
             suggest_lock: tokio::sync::Mutex::new(()),
             claim_limiter: tokio::sync::Mutex::new(claim_limiter),
@@ -136,10 +140,10 @@ impl App {
     /// The time, read through the floor (#186 H6), or none when the clock
     /// cannot be read or moved back and could not be handled: then nothing
     /// time-based is admitted. A clock moved back revokes every session and
-    /// retires an armed claim code before the floor takes the new time, so
+    /// expires an armed claim code before the floor takes the new time, so
     /// nothing it could revive is left; the owner signs in again.
     pub fn clock_now(&self) -> Option<u64> {
-        match self.0.clock.read(status::unix_now()) {
+        match self.0.clock.read((self.0.read_clock)()) {
             Reading::Now(now) => Some(now),
             Reading::Unreadable => {
                 warn!("the clock cannot be read: nothing time-based is admitted");
@@ -151,8 +155,8 @@ impl App {
                         floor,
                         now,
                         revoked,
-                        claim_retired = retired,
-                        "the clock moved back: every session revoked and the claim code retired; the owner signs in again"
+                        claim_expired = retired,
+                        "the clock moved back: every session revoked and the claim code expired; the owner signs in again"
                     );
                     Some(now)
                 }
@@ -164,9 +168,20 @@ impl App {
         }
     }
 
+    /// The heartbeat's reading (D22): [`App::clock_now`], then the floor
+    /// saved, so the next start, after a reboot too, compares the clock with
+    /// it. A floor not saved is logged, and the next beat tries again.
+    pub fn clock_tick(&self) -> Option<u64> {
+        let now = self.clock_now()?;
+        if let Err(e) = self.0.clock.save(&self.0.dir) {
+            warn!(error = %e, "the clock floor was not saved: a rollback across a restart could go unseen");
+        }
+        Some(now)
+    }
+
     fn clock_moved_back(&self, now: u64) -> Result<(usize, bool), String> {
         let revoked = self.0.sessions.revoke_all().map_err(|e| e.to_string())?;
-        let retired = claim::retire(&self.0.dir).map_err(|e| e.to_string())?;
+        let retired = claim::expire(&self.0.dir).map_err(|e| e.to_string())?;
         self.0.clock.rebase(now);
         Ok((revoked, retired))
     }

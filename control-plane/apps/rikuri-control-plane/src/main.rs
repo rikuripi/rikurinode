@@ -139,12 +139,13 @@ fn run() -> Result<(), Box<dyn Error>> {
             wait(stopped.clone()),
         ));
         // The heartbeat (D22): the next boot dates a power cut from it. It
-        // reads the clock through the floor (#186 H6), so a clock moved back
-        // is handled within a minute and never written down unhandled.
+        // reads the clock through the floor and saves the floor (#186 H6), so
+        // a clock moved back is handled within a minute, never written down
+        // unhandled, and seen across a reboot.
         let clock_app = booted.app.clone();
         tokio::spawn(heartbeat::keep(
             StateDir::open(&config.state_dir)?,
-            move || clock_app.clock_now(),
+            move || clock_app.clock_tick(),
             heartbeat::EVERY,
             wait(stopped.clone()),
         ));

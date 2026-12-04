@@ -93,8 +93,19 @@ impl From<ClaimError> for BootError {
 /// `lan` is the node's LAN address now, if it has one: the server
 /// certificate names it.
 pub fn boot(config: &Config, started: Started, lan: Option<IpAddr>) -> Result<Booted, BootError> {
+    boot_with_clock(config, started, lan, status::unix_now)
+}
+
+/// [`boot`] with the clock the node reads (#186 H6): the system's in
+/// production, a test's to move it back or make it unreadable.
+pub fn boot_with_clock(
+    config: &Config,
+    started: Started,
+    lan: Option<IpAddr>,
+    read_clock: fn() -> Option<u64>,
+) -> Result<Booted, BootError> {
     let dir = StateDir::open(&config.state_dir)?;
-    let now = status::unix_now().unwrap_or(0);
+    let now = read_clock().unwrap_or(0);
     let node = match dir.read_json::<NodeFile>(NODE_FILE)? {
         Some(node) => node,
         None => {
@@ -126,7 +137,7 @@ pub fn boot(config: &Config, started: Started, lan: Option<IpAddr>) -> Result<Bo
     let sessions = Store::new(dir.clone(), node.instance_id.clone());
     // The latest time the last run saw (#186 H6): the first time-based check
     // compares the clock with it.
-    let clock = Floor::from_heartbeat(&dir);
+    let clock = Floor::load(&dir);
     let app = App::new(
         started,
         dir,
@@ -140,6 +151,7 @@ pub fn boot(config: &Config, started: Started, lan: Option<IpAddr>) -> Result<Bo
         config.bus_socket.clone(),
         config.restart_file.clone(),
         clock,
+        read_clock,
     );
     Ok(Booted {
         app,
