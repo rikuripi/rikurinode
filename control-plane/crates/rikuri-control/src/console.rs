@@ -9,6 +9,7 @@ use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use crate::claim::{self, Code};
 use crate::owner;
+use crate::pass;
 use crate::random;
 use crate::state::StateDir;
 use crate::tls;
@@ -48,11 +49,14 @@ pub fn initial(dir: &StateDir) -> Shown {
     }
 }
 
-/// Enter at the node: on an unclaimed node, a new code replaces any old one;
-/// on a claimed node, nothing happens.
+/// Enter at the node: on an unclaimed node, a new claim code replaces any old
+/// one; on a claimed node, a new sign-in pass does (#186 H7).
 pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
     if owner::exists(dir) {
-        return Shown::Claimed;
+        return match pass::arm(dir, now_unix) {
+            Ok(pass) => Shown::Pass(pass),
+            Err(e) => Shown::Problem(e.to_string()),
+        };
     }
     match claim::arm(dir, now_unix) {
         Ok(code) => Shown::Code(code),
@@ -132,11 +136,18 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  Type it on the setup page within 24 hours. It works once.\n");
             s.push_str("  Press Enter for a new code; this one then stops working.\n");
         }
-        Shown::Claimed | Shown::Pass(_) => {
+        Shown::Claimed => {
             s.push_str("  This node has an owner. Sign in on the setup page with your password.\n");
+            s.push_str("  Press Enter for a sign-in pass if the sign-in page makes you wait.\n");
+        }
+        Shown::Pass(pass) => {
+            let _ = writeln!(s, "  Sign-in pass:  {}", pass.formatted());
+            s.push_str("  Type it on the sign-in page with your password within 15 minutes.\n");
+            s.push_str("  It lets you past the wait, once. Press Enter for a new pass;\n");
+            s.push_str("  this one then stops working.\n");
         }
         Shown::Problem(why) => {
-            s.push_str("  A claim code could not be armed. Press Enter to try again.\n");
+            s.push_str("  A code could not be armed. Press Enter to try again.\n");
             let _ = writeln!(s, "  {why}");
         }
     }

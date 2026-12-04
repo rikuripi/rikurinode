@@ -735,6 +735,16 @@ async fn a_pass_from_the_screen_lets_the_owner_past_a_peers_lockout_once() {
             .status,
         200
     );
+    let plain = ok(
+        &node,
+        Req::post("/api/session", json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(
+        plain.status, 201,
+        "the pass cleared the wait: {}",
+        plain.body
+    );
 
     peer_locks_sign_in(&node).await;
     let again = ok(
@@ -912,5 +922,24 @@ async fn a_peers_lockout_never_holds_the_owners_step_up() {
         "step-up's own guesses wait: {}",
         held.body
     );
+    node.stop().await;
+}
+
+// #186 H7: of two sign-ins with one pass at once, only one opens a session.
+#[tokio::test]
+async fn one_pass_sent_twice_at_once_opens_one_session() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    let pass = pass_from_the_screen(&node);
+    let with_pass = || {
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": pass }),
+        )
+    };
+    let (a, b) = tokio::join!(ok(&node, with_pass()), ok(&node, with_pass()));
+    let mut statuses = [a.status, b.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [201, 401], "{} / {}", a.body, b.body);
     node.stop().await;
 }

@@ -38,6 +38,7 @@ use crate::hub;
 use crate::limiter::{self, Gate, Limiter};
 use crate::node_id;
 use crate::owner;
+use crate::pass;
 use crate::password::{self, PolicyError};
 use crate::restart;
 use crate::session::{self, Record, Store};
@@ -49,7 +50,8 @@ use crate::ui;
 
 /// JSON bodies above this are refused before they are read.
 pub const BODY_LIMIT: usize = 16 * 1024;
-/// Wrong passwords before the sign-in limiter starts delaying, and its cap.
+/// Wrong passwords before the sign-in limiter starts delaying, and its cap;
+/// step-up's limiter has the same.
 pub const SIGNIN_DELAY_AFTER: u32 = 5;
 pub const SIGNIN_DELAY_CAP: Duration = Duration::from_secs(300);
 
@@ -86,8 +88,11 @@ pub struct Inner {
     /// Held for the whole of a claim attempt, so claims are judged one at a
     /// time and the limiter's count is exact.
     claim_limiter: tokio::sync::Mutex<Limiter>,
-    /// The same for sign-in and step-up: every password try passes here.
+    /// The same for sign-in: every password try without a sign-in pass passes
+    /// here; anyone on the network can fill it (#186 H7: the pass gets past).
     signin_limiter: tokio::sync::Mutex<Limiter>,
+    /// Step-up's own (#186 H7): only a signed-in caller reaches it.
+    stepup_limiter: tokio::sync::Mutex<Limiter>,
     grants: Mutex<Grants>,
 }
 
@@ -130,6 +135,10 @@ impl App {
             suggest_lock: tokio::sync::Mutex::new(()),
             claim_limiter: tokio::sync::Mutex::new(claim_limiter),
             signin_limiter: tokio::sync::Mutex::new(Limiter::new(
+                SIGNIN_DELAY_AFTER,
+                SIGNIN_DELAY_CAP,
+            )),
+            stepup_limiter: tokio::sync::Mutex::new(Limiter::new(
                 SIGNIN_DELAY_AFTER,
                 SIGNIN_DELAY_CAP,
             )),
@@ -554,6 +563,12 @@ async fn claim_handler(
 struct SignInRequest {
     #[cfg_attr(test, ts(type = "string"))]
     password: SecretBox<String>,
+    // The sign-in pass from the node's screen (#186 H7): lifts the wait. A
+    // plain comment: ts-rs copies a doc comment into the generated file with
+    // a trailing space, which the whitespace check refuses.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "string", optional))]
+    pass: Option<SecretBox<String>>,
 }
 
 async fn sign_in(
@@ -568,6 +583,9 @@ async fn sign_in(
     // Before the password: an untrusted clock refuses every try alike, and
     // says nothing about the password.
     let now = now_unix(&app)?;
+    if let Some(pass) = body.pass {
+        return sign_in_with_pass(&app, &peer, pass, body.password, now).await;
+    }
     let mut limiter = app.0.signin_limiter.lock().await;
     if let Gate::Blocked { retry_after } = limiter.check(Instant::now()) {
         return Err(Refusal::RetryAfter(limiter::retry_after_seconds(
@@ -582,6 +600,38 @@ async fn sign_in(
     limiter.record_success();
     info!(%peer, "owner signed in");
     open_session(&app, now)
+}
+
+/// Sign-in with the pass from the node's screen (#186 H7): never held by the
+/// node-wide limiter, which a peer can fill. A wrong, expired or used pass is
+/// refused as a wrong password is, before the password is read, and counts
+/// nowhere, so a peer sending passes changes nothing. With the right pass, a
+/// wrong password counts on the pass; the right one uses it up and clears
+/// the wait.
+async fn sign_in_with_pass(
+    app: &App,
+    peer: &str,
+    pass: SecretBox<String>,
+    password: SecretBox<String>,
+    now: u64,
+) -> Result<Response, Refusal> {
+    let dir = &app.0.dir;
+    let Some(judged) = pass::check(dir, pass.expose_secret(), now).map_err(internal)? else {
+        warn!(%peer, "sign-in refused: not a live sign-in pass");
+        return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
+    };
+    if !verify_owner_password(app, password).await? {
+        pass::count_wrong_password(dir, &judged).map_err(internal)?;
+        warn!(%peer, "sign-in refused: the pass with a wrong password");
+        return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
+    }
+    if !pass::finish(dir, &judged).map_err(internal)? {
+        warn!(%peer, "sign-in refused: the pass was used or replaced meanwhile");
+        return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
+    }
+    app.0.signin_limiter.lock().await.record_success();
+    info!(%peer, "owner signed in with the pass from the node's screen");
+    open_session(app, now)
 }
 
 #[derive(Serialize)]
@@ -636,7 +686,9 @@ async fn step_up(
 ) -> Result<(StatusCode, Json<StepUpGranted>), Refusal> {
     let auth = authenticate(&app, &headers)?;
     csrf_check(&auth, &headers)?;
-    let mut limiter = app.0.signin_limiter.lock().await;
+    // Its own limiter (#186 H7): only a signed-in caller feeds it, so a peer's
+    // wrong sign-ins never hold the owner's step-up.
+    let mut limiter = app.0.stepup_limiter.lock().await;
     if let Gate::Blocked { retry_after } = limiter.check(Instant::now()) {
         return Err(Refusal::RetryAfter(limiter::retry_after_seconds(
             retry_after,

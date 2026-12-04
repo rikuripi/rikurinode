@@ -1,7 +1,10 @@
 <!-- /signin (5c.3b): the owner's password, as a current password, sent only
      by fetch in a JSON body to POST /api/session. A wrong one is said and
-     cleared; an unclaimed node leads to the claim instead.
-     Record: docs/build-records/2026-11-11-5c3b-claim-and-sign-in.md -->
+     cleared; an unclaimed node leads to the claim instead. When the node
+     makes the page wait, it offers the sign-in pass from the node's screen,
+     which is sent beside the password and gets past the wait (#186 H7).
+     Records: docs/build-records/2026-11-11-5c3b-claim-and-sign-in.md,
+     docs/build-records/2026-12-04-owner-console-pass.md -->
 <script lang="ts">
   import type { SetupReport } from '../generated/SetupReport';
   import Header from '../lib/Header.svelte';
@@ -15,35 +18,43 @@
   readSetup().then((r) => (report = r));
 
   let password = $state('');
+  let pass = $state('');
+  let waited = $state(false);
   let show = $state(false);
   let busy = $state(false);
   let said = $state('');
   const wait = new Wait();
   $effect(() => () => wait.stop());
 
-  const ready = $derived(password !== '' && !busy && !wait.active);
-  const message = $derived(wait.active ? waitText(wait.seconds) : said);
+  const ready = $derived(password !== '' && !busy && (!wait.active || pass.trim() !== ''));
+  // What the last answer said comes first: a refused pass is said even while
+  // the wait goes on.
+  const message = $derived(said || (wait.active ? waitText(wait.seconds) : ''));
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!ready) return;
     busy = true;
     said = t('form.working');
-    const outcome = await signIn({ password });
+    const withPass = pass.trim() !== '';
+    const outcome = await signIn(withPass ? { password, pass: pass.trim() } : { password });
     busy = false;
     if (outcome.kind === 'ok') {
       password = '';
+      pass = '';
+      wait.stop();
       location.assign('/home');
       return;
     }
     if (outcome.kind === 'wait') {
       said = '';
+      waited = true;
       wait.start(outcome.seconds);
       return;
     }
     if (outcome.kind === 'refused' && outcome.status === 401) {
       password = '';
-      said = t('signin.wrong');
+      said = t(withPass ? 'signin.wrong_with_pass' : 'signin.wrong');
       return;
     }
     said = shared(outcome) ?? t('form.unknown');
@@ -69,6 +80,14 @@
         <button type="button" class="quietaction" aria-pressed={show} onclick={() => (show = !show)}>
           {show ? t('password.hide') : t('password.show')}
         </button>
+        {#if waited}
+          <div class="field">
+            <label for="pass">{t('signin.pass')}</label>
+            <p class="hint" id="pass-hint">{t('signin.pass_hint')}</p>
+            <input id="pass" type="text" bind:value={pass} aria-describedby="pass-hint"
+                   autocomplete="off" autocapitalize="characters" spellcheck="false" />
+          </div>
+        {/if}
         {#if message}<p class="alert" role="alert">{message}</p>{/if}
         <button type="submit" class="action primary" disabled={!ready}>{t('signin.submit')}</button>
       </form>
@@ -83,4 +102,5 @@
   .lead { margin: 0; color: var(--text-soft); }
   .card { background: var(--surface); border-radius: var(--radius-card); padding: 24px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 18px; }
   .quietaction { align-self: flex-start; }
+  .hint { margin: 0; color: var(--text-soft); }
 </style>

@@ -51,8 +51,38 @@
 3. UI: the page, its text, the generated type, the render tests.
 4. Runbook line. Local checks; push; PR; CI; verifier.
 
+## 3. Debug
+
+- **Reproduced** by the red-team pass (#186) and here by the red tests below.
+- **Red commit** `e988f00` (tests, and `pass.rs` as a stub that refuses everything). Red run on this host, `SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh scripts/cargo.sh test --locked -p rikuri-control`:
+  - lib: `FAILED. 209 passed; 3 failed`: `console::tests::a_claimed_node_offers_a_sign_in_pass_and_no_code`, `console::tests::a_pass_is_shown_with_how_long_and_how_often_it_works`, `console::tests::enter_on_a_claimed_node_shows_a_sign_in_pass_and_arms_no_claim`;
+  - `--test sign_in`: `FAILED. 13 passed; 5 failed`: `a_pass_from_the_screen_lets_the_owner_past_a_peers_lockout_once`, `a_pass_needs_the_password_and_five_wrong_ones_retire_it`, `a_wrong_pass_is_refused_and_touches_neither_the_wait_nor_the_pass` (each: `no sign-in pass shown: Claimed`), `an_expired_pass_is_refused` (the stub cannot arm), `a_peers_lockout_never_holds_the_owners_step_up` (`left: 429, right: 201`, `{"error":"too many tries","retry_after_seconds":1}`).
+- **Root cause, the class:** one shared counter that anyone on the network can fill, guarding the owner's only way in. The design choice (`limiter.rs:1-3`) stays for sign-in without a pass.
+- **Siblings swept:** the claim's limiter (`claim_limiter`) has the same shape, but on an unclaimed node the console's re-arm already lifts it (`wrong_codes_are_counted_on_disk_delayed_and_lifted_by_a_console_re_arm`). Step-up: fixed here. No other limiter exists.
+
+## 4. Verify
+
+- **Tests changed after the red commit, with the reason:** `a_pass_from_the_screen_lets_the_owner_past_a_peers_lockout_once` also checks that the pass clears the wait (a plain sign-in then opens a session), and `one_pass_sent_twice_at_once_opens_one_session` was added: two hand mutants survived the first version (no `record_success` after a pass sign-in; `finish`'s answer ignored). Both are stricter; no assertion was removed. The concurrency test ran 25 times in a row on this host, 25 passes, because argon2id makes each password check far longer than the requests' start.
+- **Two console unit tests replaced, with the reason:** `enter_on_a_claimed_node_arms_nothing` and `a_claimed_node_offers_no_code` said the old behaviour this task changes (the owner's option A): on a claimed node Enter now arms a pass. Their replacements keep the old checks that still hold: no claim code is armed or shown on a claimed node.
+- **Hand mutations, each seen caught:** the pass's retirement check removed; its expiry check removed; `live` ignored; retirement writing the file instead of removing it; the wrong-password count removed; `finish`'s answer ignored; the limiter not cleared after a pass sign-in. CI's `Rust mutants (changed lines)` is the full run.
+- **The generated type:** ts-rs copies a field's doc comment into `SignInRequest.ts` with a trailing space, which gate step 6 refuses; the field's comment is a plain one.
+
 ## Evidence log
 
 ```
-(filled as the work happens)
+Host srv2208811 (no live node), worktree /home/hermes/wt/rn-h7-lockout, SAFE_RUN_ALLOW_NO_NAMESPACE=1 (AGENTS.md §7).
+
+Gate steps run locally (step 1 needs docker; step 8's render tests run in CI):
+ 2  check_guard_wiring.py -> 0; guard_policy.py --check -> 0; unittest .claude/hooks -> 0
+ 3  unittest scripts/quality/tests -> 0 "OK (skipped=6)"; unittest image/tests -> 0 "OK"
+ 4  repo_hygiene.py . -> 0
+ 5  shellcheck -> 0
+ 6  git diff --check -> 0
+ 7  secret-scan.sh -> "no leaks found"
+ 8  (as AGENTS.md §7 says, under Node 22.23.4) npm ci --ignore-scripts; npm run check -> "svelte-check found 0 errors
+    and 0 warnings"; npm run build -> built. Render tests (ui/tests/owner.spec.ts, two new): CI.
+ 9  cargo fmt --all --check; clippy --workspace --all-targets --locked --offline -D warnings -> 0;
+    safe-run.sh cargo test --workspace --locked --offline -> 283 passed, 0 failed
+10  cargo deny check -> "advisories ok, bans ok, licenses ok, sources ok"
+11  advisory_audit_age.py: CI (no token here).
 ```
