@@ -138,10 +138,13 @@ fn run() -> Result<(), Box<dyn Error>> {
             address::EVERY,
             wait(stopped.clone()),
         ));
-        // The heartbeat (D22): the next boot dates a power cut from it.
+        // The heartbeat (D22): the next boot dates a power cut from it. It
+        // reads the clock through the floor (#186 H6), so a clock moved back
+        // is handled within a minute and never written down unhandled.
+        let clock_app = booted.app.clone();
         tokio::spawn(heartbeat::keep(
             StateDir::open(&config.state_dir)?,
-            status::unix_now,
+            move || clock_app.clock_now(),
             heartbeat::EVERY,
             wait(stopped.clone()),
         ));

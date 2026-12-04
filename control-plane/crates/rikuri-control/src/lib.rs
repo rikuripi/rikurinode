@@ -13,6 +13,7 @@
 pub mod address;
 pub mod boot;
 pub mod claim;
+pub mod clock;
 pub mod config;
 pub mod console;
 pub mod heartbeat;

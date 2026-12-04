@@ -26,7 +26,8 @@ pub fn beat(dir: &StateDir, now: u64) -> Result<(), StateError> {
 }
 
 /// Beats at once, then every `every`, until `stop` completes. A beat that
-/// fails, or a clock before 1970, is logged, and the next tick tries again.
+/// fails, or no time from `now` (a clock unread, or moved back and not yet
+/// handled), is logged, and the next tick tries again.
 pub async fn keep(
     dir: StateDir,
     now: impl Fn() -> Option<u64>,
@@ -51,7 +52,7 @@ pub async fn keep(
                     );
                 }
             }
-            None => warn!("heartbeat not written: the clock reads before 1970"),
+            None => warn!("heartbeat not written: the clock cannot be read or trusted"),
         }
     }
 }

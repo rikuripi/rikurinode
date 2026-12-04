@@ -32,6 +32,7 @@ use tracing::{error, info, warn};
 
 use crate::address::Follower;
 use crate::claim::{self, Attempt, ClaimState};
+use crate::clock::{Floor, Reading};
 use crate::hostname::{self, NodeName};
 use crate::hub;
 use crate::limiter::{self, Gate, Limiter};
@@ -71,6 +72,9 @@ pub struct Inner {
     pub bus_socket: PathBuf,
     /// Where why the node last restarted is read (D22; `Config`).
     pub restart_file: PathBuf,
+    /// The latest time the node has seen: every time-based check reads the
+    /// clock through it (#186 H6).
+    clock: Floor,
     /// Held for a whole rename: the bus's call, the names and the
     /// certificate, one rename at a time.
     rename_lock: tokio::sync::Mutex<()>,
@@ -102,6 +106,7 @@ impl App {
         hostname_file: PathBuf,
         bus_socket: PathBuf,
         restart_file: PathBuf,
+        clock: Floor,
     ) -> Self {
         let mut claim_limiter = Limiter::new(claim::DELAY_AFTER, claim::DELAY_CAP);
         claim_limiter.sync(claim_wrong_tries);
@@ -116,6 +121,7 @@ impl App {
             hostname_file,
             bus_socket,
             restart_file,
+            clock,
             rename_lock: tokio::sync::Mutex::new(()),
             suggest_lock: tokio::sync::Mutex::new(()),
             claim_limiter: tokio::sync::Mutex::new(claim_limiter),
@@ -125,6 +131,44 @@ impl App {
             )),
             grants: Mutex::new(Grants::default()),
         }))
+    }
+
+    /// The time, read through the floor (#186 H6), or none when the clock
+    /// cannot be read or moved back and could not be handled: then nothing
+    /// time-based is admitted. A clock moved back revokes every session and
+    /// retires an armed claim code before the floor takes the new time, so
+    /// nothing it could revive is left; the owner signs in again.
+    pub fn clock_now(&self) -> Option<u64> {
+        match self.0.clock.read(status::unix_now()) {
+            Reading::Now(now) => Some(now),
+            Reading::Unreadable => {
+                warn!("the clock cannot be read: nothing time-based is admitted");
+                None
+            }
+            Reading::MovedBack { floor, now } => match self.clock_moved_back(now) {
+                Ok((revoked, retired)) => {
+                    warn!(
+                        floor,
+                        now,
+                        revoked,
+                        claim_retired = retired,
+                        "the clock moved back: every session revoked and the claim code retired; the owner signs in again"
+                    );
+                    Some(now)
+                }
+                Err(e) => {
+                    error!(floor, now, error = %e, "the clock moved back and the sessions could not be revoked: nothing time-based is admitted");
+                    None
+                }
+            },
+        }
+    }
+
+    fn clock_moved_back(&self, now: u64) -> Result<(usize, bool), String> {
+        let revoked = self.0.sessions.revoke_all().map_err(|e| e.to_string())?;
+        let retired = claim::retire(&self.0.dir).map_err(|e| e.to_string())?;
+        self.0.clock.rebase(now);
+        Ok((revoked, retired))
     }
 }
 
@@ -282,8 +326,13 @@ async fn no_store(mut response: Response) -> Response {
 
 // ---- sessions ------------------------------------------------------------
 
-fn now_unix() -> u64 {
-    status::unix_now().unwrap_or(0)
+fn now_unix(app: &App) -> Result<u64, Refusal> {
+    app.clock_now().ok_or_else(|| {
+        refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the node's clock cannot be trusted",
+        )
+    })
 }
 
 struct Authenticated {
@@ -300,7 +349,7 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Authenticated, Refusal
         .filter_map(|v| v.to_str().ok())
         .find_map(session::cookie_value)
         .ok_or_else(|| refuse(StatusCode::UNAUTHORIZED, "sign-in required"))?;
-    match app.0.sessions.verify(id, now_unix()) {
+    match app.0.sessions.verify(id, now_unix(app)?) {
         Ok(Some(record)) => Ok(Authenticated {
             id: id.to_owned(),
             record,
@@ -386,8 +435,10 @@ async fn setup(State(app): State<App>) -> Result<Json<SetupReport>, Refusal> {
     let claim = if claimed {
         SetupClaim::Done
     } else {
+        // The clock first: a rollback it finds retires the claim on disk.
+        let now = now_unix(&app)?;
         match claim::load(dir).map_err(internal)? {
-            Some(file) => match file.state(now_unix()) {
+            Some(file) => match file.state(now) {
                 ClaimState::Armed => SetupClaim::Armed,
                 ClaimState::Expired => SetupClaim::Expired,
                 ClaimState::Retired => SetupClaim::Retired,
@@ -432,6 +483,8 @@ async fn claim_handler(
     if owner::exists(&dir) {
         return Err(refuse(StatusCode::CONFLICT, "already claimed"));
     }
+    // The clock first: a rollback it finds retires the claim on disk.
+    let now = now_unix(&app)?;
     let mut limiter = app.0.claim_limiter.lock().await;
     let file = claim::load(&dir).map_err(internal)?;
     limiter.sync(file.as_ref().map_or(0, |f| f.wrong_tries));
@@ -440,7 +493,6 @@ async fn claim_handler(
             retry_after,
         )));
     }
-    let now = now_unix();
     let code = body.code;
     let judged_in = dir.clone();
     let (verdict, _) =
@@ -498,6 +550,9 @@ async fn sign_in(
         || "unknown".to_owned(),
         |Extension(Peer(a))| trust::classify(a.ip()).to_string(),
     );
+    // Before the password: an untrusted clock refuses every try alike, and
+    // says nothing about the password.
+    let now = now_unix(&app)?;
     let mut limiter = app.0.signin_limiter.lock().await;
     if let Gate::Blocked { retry_after } = limiter.check(Instant::now()) {
         return Err(Refusal::RetryAfter(limiter::retry_after_seconds(
@@ -511,7 +566,7 @@ async fn sign_in(
     }
     limiter.record_success();
     info!(%peer, "owner signed in");
-    open_session(&app, now_unix())
+    open_session(&app, now)
 }
 
 #[derive(Serialize)]
@@ -631,7 +686,7 @@ async fn change_password(
         return Err(refuse(StatusCode::FORBIDDEN, "step-up required"));
     }
     let dir = app.0.dir.clone();
-    let now = now_unix();
+    let now = now_unix(&app)?;
     let password = body.password;
     tokio::task::spawn_blocking(move || owner::set_password(&dir, password.expose_secret(), now))
         .await
@@ -836,7 +891,7 @@ async fn hub_handler(
     // A node claimed with 5c.4a has one already. One claimed before it, or
     // whose file was lost, gets it here, and `ensure` logs that it made one.
     // A file that is not a UUID stays an error.
-    let node_id = node_id::ensure(dir, now_unix()).map_err(internal)?;
+    let node_id = node_id::ensure(dir, now_unix(&app)?).map_err(internal)?;
     let hostname = std::fs::read_to_string(&app.0.hostname_file);
     if let Err(e) = &hostname {
         warn!(error = %e, "the hostname could not be read: the name step is unknown");

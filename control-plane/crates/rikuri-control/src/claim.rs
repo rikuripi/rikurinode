@@ -69,10 +69,12 @@ pub enum ClaimState {
 }
 
 impl ClaimFile {
+    /// A clock that reads before the claim was created has moved back: the
+    /// claim is expired, never armed again (#186 H6).
     pub fn state(&self, now_unix: u64) -> ClaimState {
         if self.retired {
             ClaimState::Retired
-        } else if now_unix >= self.expires_unix {
+        } else if now_unix < self.created_unix || now_unix >= self.expires_unix {
             ClaimState::Expired
         } else {
             ClaimState::Armed
@@ -227,6 +229,21 @@ pub(crate) fn count_wrong(
     }
     dir.write_json(FILE, &file)?;
     Ok(Some(file))
+}
+
+/// Retires the claim on disk, if there is one not yet retired; says whether it
+/// did. After the clock moved back (#186 H6): the console arms a new one.
+pub fn retire(dir: &StateDir) -> Result<bool, ClaimError> {
+    let _lock = dir.lock(LOCK)?;
+    let Some(mut file) = load(dir)? else {
+        return Ok(false);
+    };
+    if file.retired {
+        return Ok(false);
+    }
+    file.retired = true;
+    dir.write_json(FILE, &file)?;
+    Ok(true)
 }
 
 /// After a successful claim: the file goes, and with it the code for good.

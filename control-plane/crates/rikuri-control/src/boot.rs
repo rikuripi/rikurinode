@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 
 use crate::address::Follower;
 use crate::claim::{self, ClaimError, Code};
+use crate::clock::Floor;
 use crate::config::Config;
 use crate::http::App;
 use crate::names::LiveNames;
@@ -123,6 +124,9 @@ pub fn boot(config: &Config, started: Started, lan: Option<IpAddr>) -> Result<Bo
     };
     let claim_wrong_tries = claim::load(&dir)?.map_or(0, |file| file.wrong_tries);
     let sessions = Store::new(dir.clone(), node.instance_id.clone());
+    // The latest time the last run saw (#186 H6): the first time-based check
+    // compares the clock with it.
+    let clock = Floor::from_heartbeat(&dir);
     let app = App::new(
         started,
         dir,
@@ -135,6 +139,7 @@ pub fn boot(config: &Config, started: Started, lan: Option<IpAddr>) -> Result<Bo
         config.hostname_file.clone(),
         config.bus_socket.clone(),
         config.restart_file.clone(),
+        clock,
     );
     Ok(Booted {
         app,

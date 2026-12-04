@@ -42,9 +42,11 @@ pub struct SessionsFile {
     pub sessions: Vec<Record>,
 }
 
-/// The rule (port 46): this node's issuer, and not yet expired.
+/// The rule (port 46): this node's issuer, and not yet expired. A clock that
+/// reads before the record was issued has moved back, and admits nobody
+/// (#186 H6).
 pub fn verify_record(record: &Record, issuer: &str, now_unix: u64) -> bool {
-    record.issuer == issuer && record.expires_unix > now_unix
+    record.issuer == issuer && record.issued_unix <= now_unix && now_unix < record.expires_unix
 }
 
 #[derive(Debug)]
@@ -185,6 +187,17 @@ impl Store {
         file.sessions.retain(|r| r.id_sha256 == keep_sha256);
         self.save(&file)?;
         Ok(before - file.sessions.len())
+    }
+
+    /// Revokes every session; returns how many went. After the clock moved
+    /// back (#186 H6).
+    pub fn revoke_all(&self) -> Result<usize, SessionError> {
+        let _turn = self.write_turn();
+        let mut file = self.load_for_write()?;
+        let before = file.sessions.len();
+        file.sessions.clear();
+        self.save(&file)?;
+        Ok(before)
     }
 
     /// How many records the file holds, live or not.
