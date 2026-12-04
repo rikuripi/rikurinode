@@ -5,7 +5,10 @@
 //! try, up to `cap`; a success clears it. The claim's count is also kept on
 //! disk by its caller and synced here, so a restart never gives more tries;
 //! the sign-in's lives here only, so a restart resets its delay and nothing
-//! else (the password is never locked).
+//! else (the password is never locked). Sign-in and step-up each have their
+//! own (#186 H7): a peer can fill sign-in's, never step-up's, which only a
+//! signed-in caller reaches, and the sign-in pass from the node's screen gets
+//! the owner past sign-in's (`pass.rs`).
 
 use std::time::{Duration, Instant};
 

@@ -385,6 +385,57 @@ test.describe('sign-in', () => {
     await expect(submit).toBeEnabled();
   });
 
+  // #186 H7: while the page waits, it offers the sign-in pass from the node's
+  // screen; a pass typed lifts the wait, and is sent once, in the body.
+  test('too many tries: the pass from the node\'s screen gets past the wait', async ({ page }) => {
+    await page.clock.install();
+    const seen = await api(page, {
+      'GET /api/setup': { status: 200, body: CLAIMED },
+      'POST /api/session': [
+        { status: 429, body: refused('too many tries', { retry_after_seconds: 300 }), headers: { 'retry-after': '300' } },
+        { status: 201, body: OPENED },
+      ],
+      'GET /api/session': { status: 200, body: INFO },
+    });
+    await page.goto('/signin');
+    await expect(page.getByLabel(t('signin.pass'), { exact: true })).toHaveCount(0);
+    await page.getByLabel(t('signin.password'), { exact: true }).fill(PASSWORD);
+    const submit = page.getByRole('button', { name: t('signin.submit') });
+    await submit.click();
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText(t('signin.pass_hint'))).toBeVisible();
+    const field = page.getByLabel(t('signin.pass'), { exact: true });
+    await expect(field).toHaveAttribute('autocomplete', 'off');
+    await field.fill(` ${CODE} `);
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page).toHaveURL(/\/home$/);
+    const posts = seen.filter((r) => r.method() === 'POST');
+    expect(posts.length).toBe(2);
+    expect(JSON.parse(posts[0]!.postData() ?? '')).toEqual({ password: PASSWORD });
+    expect(JSON.parse(posts[1]!.postData() ?? '')).toEqual({ password: PASSWORD, pass: CODE });
+    for (const r of seen) expect(r.url()).not.toContain(CODE);
+  });
+
+  test('a refused sign-in with a pass says the password or the pass is wrong', async ({ page }) => {
+    await page.clock.install();
+    await api(page, {
+      'GET /api/setup': { status: 200, body: CLAIMED },
+      'POST /api/session': [
+        { status: 429, body: refused('too many tries', { retry_after_seconds: 300 }), headers: { 'retry-after': '300' } },
+        { status: 401, body: refused('sign-in refused') },
+      ],
+    });
+    await page.goto('/signin');
+    await page.getByLabel(t('signin.password'), { exact: true }).fill(PASSWORD);
+    await page.getByRole('button', { name: t('signin.submit') }).click();
+    await page.getByLabel(t('signin.pass'), { exact: true }).fill(CODE);
+    await page.getByRole('button', { name: t('signin.submit') }).click();
+    await expect(page.getByRole('alert')).toContainText(t('signin.wrong_with_pass'));
+    await expect(page.getByLabel(t('signin.password'), { exact: true })).toHaveValue('');
+    await expect(page.getByLabel(t('signin.pass'), { exact: true })).toHaveValue(CODE);
+  });
+
   // Repair 1 (verifier I2): every other answer is said, and the password is kept to try again.
   for (const [why, answer, key] of [
     ['a server failure', { status: 500, body: refused('internal error') }, 'form.unknown'],

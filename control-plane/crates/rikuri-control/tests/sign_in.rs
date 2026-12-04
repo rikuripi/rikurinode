@@ -682,3 +682,314 @@ async fn an_unreadable_clock_admits_nothing_and_says_nothing_about_the_password(
     );
     node.stop().await;
 }
+
+/// Enter on the claim screen of a claimed node: the sign-in pass it shows.
+fn pass_from_the_screen(node: &Node) -> String {
+    let dir = rikuri_control::state::StateDir::open(&node.scratch.0).unwrap();
+    let now = rikuri_control::status::unix_now().unwrap();
+    match rikuri_control::console::press_enter(&dir, now) {
+        rikuri_control::console::Shown::Pass(pass) => pass.formatted(),
+        other => panic!("no sign-in pass shown: {other:?}"),
+    }
+}
+
+/// A peer on the network sends wrong passwords until sign-in waits.
+async fn peer_locks_sign_in(node: &Node) {
+    for _ in 0..6 {
+        ok(
+            node,
+            Req::post("/api/session", json!({ "password": "a peer's guess" })),
+        )
+        .await;
+    }
+    let owner = ok(
+        node,
+        Req::post("/api/session", json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(owner.status, 429, "sign-in waits: {}", owner.body);
+}
+
+// #186 H7: the owner gets past a peer's lockout with the password and a pass
+// from the node's screen; the pass works once.
+#[tokio::test]
+async fn a_pass_from_the_screen_lets_the_owner_past_a_peers_lockout_once() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    peer_locks_sign_in(&node).await;
+    let pass = pass_from_the_screen(&node);
+
+    let signed_in = ok(
+        &node,
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": pass }),
+        ),
+    )
+    .await;
+    assert_eq!(signed_in.status, 201, "{}", signed_in.body);
+    let session = signed_in.session_cookie();
+    assert_eq!(
+        ok(&node, Req::get("/api/session").cookie(&session))
+            .await
+            .status,
+        200
+    );
+    let plain = ok(
+        &node,
+        Req::post("/api/session", json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(
+        plain.status, 201,
+        "the pass cleared the wait: {}",
+        plain.body
+    );
+
+    peer_locks_sign_in(&node).await;
+    let again = ok(
+        &node,
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": pass }),
+        ),
+    )
+    .await;
+    assert_eq!(again.status, 401, "a pass works once: {}", again.body);
+    node.stop().await;
+}
+
+// #186 H7: a wrong pass is refused like a wrong password, and neither feeds
+// nor lifts the wait; the pass is not retired by it.
+#[tokio::test]
+async fn a_wrong_pass_is_refused_and_touches_neither_the_wait_nor_the_pass() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    let pass = pass_from_the_screen(&node);
+    for _ in 0..10 {
+        let wrong = ok(
+            &node,
+            Req::post(
+                "/api/session",
+                json!({ "password": PASSWORD, "pass": "AAAA-AAAA-AA" }),
+            ),
+        )
+        .await;
+        assert_eq!(wrong.status, 401, "{}", wrong.body);
+        assert!(wrong.header("set-cookie").is_none());
+    }
+    let plain = ok(
+        &node,
+        Req::post("/api/session", json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(
+        plain.status, 201,
+        "wrong passes fed no wait: {}",
+        plain.body
+    );
+
+    peer_locks_sign_in(&node).await;
+    ok(
+        &node,
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": "AAAA-AAAA-AA" }),
+        ),
+    )
+    .await;
+    let still = ok(
+        &node,
+        Req::post("/api/session", json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(
+        still.status, 429,
+        "a wrong pass lifts no wait: {}",
+        still.body
+    );
+    let with_pass = ok(
+        &node,
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": pass }),
+        ),
+    )
+    .await;
+    assert_eq!(
+        with_pass.status, 201,
+        "the pass still works: {}",
+        with_pass.body
+    );
+    node.stop().await;
+}
+
+// #186 H7: the pass lifts the wait, not the password: five wrong passwords
+// with it retire it.
+#[tokio::test]
+async fn a_pass_needs_the_password_and_five_wrong_ones_retire_it() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    peer_locks_sign_in(&node).await;
+    let pass = pass_from_the_screen(&node);
+    for n in 0..rikuri_control::pass::RETIRE_AT {
+        let wrong = ok(
+            &node,
+            Req::post(
+                "/api/session",
+                json!({ "password": "not the password", "pass": pass }),
+            ),
+        )
+        .await;
+        assert_eq!(wrong.status, 401, "try {n}: {}", wrong.body);
+    }
+    let retired = ok(
+        &node,
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": pass }),
+        ),
+    )
+    .await;
+    assert_eq!(retired.status, 401, "retired: {}", retired.body);
+    let fresh = pass_from_the_screen(&node);
+    let signed_in = ok(
+        &node,
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": fresh }),
+        ),
+    )
+    .await;
+    assert_eq!(
+        signed_in.status, 201,
+        "a new pass works: {}",
+        signed_in.body
+    );
+    node.stop().await;
+}
+
+// #186 H7: a pass lives 15 minutes.
+#[tokio::test]
+async fn an_expired_pass_is_refused() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    let dir = rikuri_control::state::StateDir::open(&node.scratch.0).unwrap();
+    let now = rikuri_control::status::unix_now().unwrap();
+    let pass = rikuri_control::pass::arm(&dir, now - rikuri_control::pass::LIFETIME_SECS)
+        .unwrap()
+        .formatted();
+    let refused = ok(
+        &node,
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": pass }),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, 401, "{}", refused.body);
+    node.stop().await;
+}
+
+// #186 H7: a peer's wrong sign-ins never hold a signed-in owner's step-up,
+// and step-up's own wrong tries still wait.
+#[tokio::test]
+async fn a_peers_lockout_never_holds_the_owners_step_up() {
+    let node = Node::start().await;
+    let owner = claim(&node, PASSWORD).await;
+    let (session, csrf) = (
+        owner.session_cookie(),
+        owner.json()["csrf_token"].as_str().unwrap().to_owned(),
+    );
+    let step_up = |password: &'static str| {
+        Req::post(
+            "/api/step-up",
+            json!({ "password": password, "method": "PUT", "path": "/api/owner/password" }),
+        )
+        .cookie(&session)
+        .csrf(&csrf)
+    };
+    peer_locks_sign_in(&node).await;
+    let granted = ok(&node, step_up(PASSWORD)).await;
+    assert_eq!(granted.status, 201, "{}", granted.body);
+
+    for _ in 0..5 {
+        assert_eq!(ok(&node, step_up("wrong")).await.status, 401);
+    }
+    let held = ok(&node, step_up(PASSWORD)).await;
+    assert_eq!(
+        held.status, 429,
+        "step-up's own guesses wait: {}",
+        held.body
+    );
+    node.stop().await;
+}
+
+// #186 H7: of two sign-ins with one pass at once, only one opens a session.
+#[tokio::test]
+async fn one_pass_sent_twice_at_once_opens_one_session() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    let pass = pass_from_the_screen(&node);
+    let with_pass = || {
+        Req::post(
+            "/api/session",
+            json!({ "password": PASSWORD, "pass": pass }),
+        )
+    };
+    let (a, b) = tokio::join!(ok(&node, with_pass()), ok(&node, with_pass()));
+    let mut statuses = [a.status, b.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [201, 401], "{} / {}", a.body, b.body);
+    node.stop().await;
+}
+
+// Repair 1 (verifier I1): tries sent at once count like tries in a row. Five
+// wrong passwords sent together with one pass end it while their passwords
+// are still being checked: the right password sent just after them is
+// refused, so a pass gives five guesses at most.
+#[tokio::test]
+async fn five_guesses_sent_at_once_end_the_pass_before_any_more() {
+    let node = Node::start().await;
+    claim(&node, PASSWORD).await;
+    let pass = pass_from_the_screen(&node);
+    let guess = || {
+        ok(
+            &node,
+            Req::post(
+                "/api/session",
+                json!({ "password": "a guess at the password", "pass": pass }),
+            ),
+        )
+    };
+    let late_right = async {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        ok(
+            &node,
+            Req::post(
+                "/api/session",
+                json!({ "password": PASSWORD, "pass": pass }),
+            ),
+        )
+        .await
+    };
+    let (a, b, c, d, e, right) =
+        tokio::join!(guess(), guess(), guess(), guess(), guess(), late_right);
+    for r in [&a, &b, &c, &d, &e] {
+        assert_eq!(r.status, 401, "{}", r.body);
+    }
+    assert_eq!(
+        right.status, 401,
+        "the pass gave a sixth guess: {}",
+        right.body
+    );
+    let dir = rikuri_control::state::StateDir::open(&node.scratch.0).unwrap();
+    assert_eq!(
+        rikuri_control::pass::load(&dir)
+            .unwrap()
+            .unwrap()
+            .wrong_passwords,
+        rikuri_control::pass::RETIRE_AT
+    );
+    node.stop().await;
+}

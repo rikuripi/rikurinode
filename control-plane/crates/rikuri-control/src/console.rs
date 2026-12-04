@@ -9,6 +9,7 @@ use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use crate::claim::{self, Code};
 use crate::owner;
+use crate::pass;
 use crate::random;
 use crate::state::StateDir;
 use crate::tls;
@@ -20,8 +21,11 @@ pub enum Shown {
     Prompt,
     /// A code just armed by Enter; the one place it is ever in clear.
     Code(Code),
-    /// The node has an owner: no code is offered.
+    /// The node has an owner: Enter shows a sign-in pass (#186 H7).
     Claimed,
+    /// A sign-in pass just armed by Enter on a claimed node; the one place it
+    /// is ever in clear.
+    Pass(Code),
     /// Arming failed; why, in full.
     Problem(String),
 }
@@ -45,11 +49,14 @@ pub fn initial(dir: &StateDir) -> Shown {
     }
 }
 
-/// Enter at the node: on an unclaimed node, a new code replaces any old one;
-/// on a claimed node, nothing happens.
+/// Enter at the node: on an unclaimed node, a new claim code replaces any old
+/// one; on a claimed node, a new sign-in pass does (#186 H7).
 pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
     if owner::exists(dir) {
-        return Shown::Claimed;
+        return match pass::arm(dir, now_unix) {
+            Ok(pass) => Shown::Pass(pass),
+            Err(e) => Shown::Problem(e.to_string()),
+        };
     }
     match claim::arm(dir, now_unix) {
         Ok(code) => Shown::Code(code),
@@ -131,9 +138,16 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
         }
         Shown::Claimed => {
             s.push_str("  This node has an owner. Sign in on the setup page with your password.\n");
+            s.push_str("  Press Enter for a sign-in pass if the sign-in page makes you wait.\n");
+        }
+        Shown::Pass(pass) => {
+            let _ = writeln!(s, "  Sign-in pass:  {}", pass.formatted());
+            s.push_str("  Type it on the sign-in page with your password within 15 minutes.\n");
+            s.push_str("  It lets you past the wait, once. Press Enter for a new pass;\n");
+            s.push_str("  this one then stops working.\n");
         }
         Shown::Problem(why) => {
-            s.push_str("  A claim code could not be armed. Press Enter to try again.\n");
+            s.push_str("  A code could not be armed. Press Enter to try again.\n");
             let _ = writeln!(s, "  {why}");
         }
     }
@@ -213,12 +227,48 @@ mod tests {
         assert_eq!(new, Attempt::Accepted);
     }
 
+    // #186 H7: on a claimed node, Enter arms a sign-in pass, never a claim
+    // code; the file keeps only its hash.
     #[test]
-    fn enter_on_a_claimed_node_arms_nothing() {
+    fn enter_on_a_claimed_node_shows_a_sign_in_pass_and_arms_no_claim() {
         let (_scratch, dir) = open();
         claimed(&dir);
-        assert!(matches!(press_enter(&dir, NOW), Shown::Claimed));
+        let Shown::Pass(first) = press_enter(&dir, NOW) else {
+            panic!("no sign-in pass shown");
+        };
         assert_eq!(claim::load(&dir).unwrap(), None);
+        let file = crate::pass::load(&dir).unwrap().unwrap();
+        let raw = claim::normalize(&first.formatted());
+        let on_disk = String::from_utf8(dir.read(crate::pass::FILE).unwrap().unwrap()).unwrap();
+        assert!(!on_disk.contains(&raw), "the pass in clear on disk");
+        assert_eq!(file.expires_unix, NOW + crate::pass::LIFETIME_SECS);
+        assert!(
+            crate::pass::check(&dir, &first.formatted(), NOW + 1)
+                .unwrap()
+                .is_some()
+        );
+
+        let Shown::Pass(second) = press_enter(&dir, NOW + 2) else {
+            panic!("no second pass shown");
+        };
+        assert!(
+            crate::pass::check(&dir, &first.formatted(), NOW + 3)
+                .unwrap()
+                .is_none(),
+            "a new pass replaces the old"
+        );
+        assert!(
+            crate::pass::check(&dir, &second.formatted(), NOW + 3)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn enter_on_an_unclaimed_node_arms_no_sign_in_pass() {
+        let (_scratch, dir) = open();
+        assert!(matches!(press_enter(&dir, NOW), Shown::Code(_)));
+        assert_eq!(crate::pass::load(&dir).unwrap(), None);
     }
 
     #[test]
@@ -349,11 +399,30 @@ mod tests {
         assert!(text.contains("stops working"), "{text}");
     }
 
+    // #186 H7: a claimed node offers a sign-in pass, never a claim code.
     #[test]
-    fn a_claimed_node_offers_no_code() {
+    fn a_claimed_node_offers_a_sign_in_pass_and_no_code() {
         let text = render(Some(LAN), &made(), &Shown::Claimed);
         assert!(text.contains("has an owner"), "{text}");
-        assert!(!text.contains("Press Enter"), "{text}");
+        assert!(text.contains("Press Enter for a sign-in pass"), "{text}");
+        assert!(!text.contains("Claim code:"), "{text}");
+    }
+
+    #[test]
+    fn a_pass_is_shown_with_how_long_and_how_often_it_works() {
+        let (_scratch, dir) = open();
+        claimed(&dir);
+        let Shown::Pass(pass) = press_enter(&dir, NOW) else {
+            panic!("no sign-in pass shown");
+        };
+        let formatted = pass.formatted();
+        let text = render(Some(LAN), &made(), &Shown::Pass(pass));
+        assert!(
+            text.contains(&format!("Sign-in pass:  {formatted}")),
+            "{text}"
+        );
+        assert!(text.contains("15 minutes"), "{text}");
+        assert!(text.contains("with your password"), "{text}");
         assert!(!text.contains("Claim code:"), "{text}");
     }
 

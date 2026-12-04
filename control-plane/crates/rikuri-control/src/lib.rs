@@ -25,6 +25,7 @@ pub mod listen;
 pub mod names;
 pub mod node_id;
 pub mod owner;
+pub mod pass;
 pub mod password;
 pub mod random;
 pub mod restart;

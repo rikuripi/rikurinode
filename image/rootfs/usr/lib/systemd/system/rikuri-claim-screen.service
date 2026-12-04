@@ -1,6 +1,7 @@
 # The claim screen on tty2 (Ctrl+Alt+F2; tty1 keeps Fedora's login): the
-# node's address, the CA fingerprint, and a claim code that Enter arms. The
-# control plane's user and state, no capability, no IP traffic. getty@,
+# node's address, the CA fingerprint, and a code that Enter arms: the claim
+# code, or once claimed a sign-in pass (#186 H7). The control plane's user
+# and state, no capability, no IP traffic. getty@,
 # autovt@ and kmsconvt@tty2 are masked beside it: a login started on this
 # console would hang it up (docs/build-records/2026-11-04-installer-kmscon.md).
 # Each key appears once (image/check_image_root.py).

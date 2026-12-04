@@ -129,8 +129,8 @@ fn symbol(byte: u8) -> Option<char> {
     (byte < 248).then(|| char::from(ALPHABET[usize::from(byte % 31)]))
 }
 
-/// Ten symbols, each from [`symbol`].
-fn generate() -> Result<Code, RandomError> {
+/// Ten symbols, each from [`symbol`]; the sign-in pass draws the same way.
+pub(crate) fn generate() -> Result<Code, RandomError> {
     let mut code = String::with_capacity(CODE_LEN);
     while code.len() < CODE_LEN {
         for byte in random::bytes::<32>()? {
