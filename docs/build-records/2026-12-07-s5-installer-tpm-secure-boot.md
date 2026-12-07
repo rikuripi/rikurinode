@@ -4,7 +4,7 @@
 |---|---|
 | **Date** | 2026-12-07 |
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
-| **Branch** | `stage1/s5-installer-tpm-secure-boot`, from `main` at `630dbb1`; worktree `/home/hermes/wt/rikurinode-s5-installer-checks` |
+| **Branch** | `stage1/s5-installer-tpm-secureboot`, from `main` at `630dbb1`; worktree `/home/hermes/wt/rikurinode-s5-installer-checks` |
 | **Status** | Built; unit tests and hand mutants pass locally; the VM install test runs only in CI (pending on the PR); high-risk: the owner merges |
 | **Change type** | behaviour (installer), CI's install test and its workflow step, runbook, threat model |
 
