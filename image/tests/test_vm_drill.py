@@ -3494,6 +3494,36 @@ class Case3b(unittest.TestCase):
         self.assertIn("the journal searched: True", self.ok()[1])
 
 
+class Case3bHoldSurvivesTheCut(unittest.TestCase):
+    """CI run 47785956761 (S5 step 3): on the LUKS root, the hold's flag and drop-in,
+    written moments before case 3b cuts the power, were lost; the held boot ran
+    greenboot's check at once and the drill timed out waiting for the hold. The drill
+    syncs the root's file system (syncfs, not /boot's) after writing them, before the cut."""
+
+    def test_the_hold_is_synced_before_the_power_is_cut(self):
+        events = []
+        artifacts = tempfile.mkdtemp(prefix="drill-artifacts-")
+        self.addCleanup(shutil.rmtree, artifacts)
+        drill = d.Drill("localhost/rikuri-os:test", artifacts, artifacts)
+        drill.log = lambda message: None
+        drill.vm = lambda cmd, check=True, timeout=None: events.append(("vm", cmd)) or ""
+        drill.write_in_vm = lambda path, text: events.append(("write", path))
+        drill.boot_id = lambda: "boot-before"
+        drill.kill_vm = lambda: events.append(("cut",))
+        drill.start_vm = lambda: events.append(("start",))
+        drill.grubenv_held = lambda old: "boot_counter=2\n"
+        drill.journal = lambda args: ""
+        drill.check = lambda case, ok, detail: None
+        drill.case3b()
+        cut = events.index(("cut",))
+        writes = [events.index(("write", p)) for p in (d.HOLD_FLAG, d.HOLD_FIRST_DROPIN)]
+        synced = [i for i, e in enumerate(events[:cut])
+                  if e[0] == "vm" and e[1] == "sync -f %s %s" % (d.HOLD_FLAG, d.HOLD_FIRST_DROPIN)]
+        self.assertTrue(synced and synced[-1] > max(writes), events)
+        # Only the root's file system: a sync of /boot would hide whether the node's own flush works.
+        self.assertFalse([e for e in events[:cut] if e[0] == "vm" and e[1].strip() == "sync"], events)
+
+
 class JournalSearch(unittest.TestCase):
     """Case 3b's journal search: matches, nothing found, or a search that did not run."""
 
