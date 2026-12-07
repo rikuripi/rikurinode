@@ -179,6 +179,21 @@ class FromTheDisk(unittest.TestCase):
 class WhatTheDiskHolds(unittest.TestCase):
     ORIGIN = "[origin]\ncontainer-image-reference=ostree-unverified-registry:%s\n" % TARGET
     SHOWN = "'%s'\n" % DIGEST
+    # sfdisk -J of the installed disk, as util-linux prints it (types in capitals).
+    TABLE = {"partitiontable": {"label": "gpt", "device": "/dev/loop0", "partitions": [
+        {"node": "/dev/loop0p1", "start": 2048, "size": 2048, "type": "21686148-6449-6E6F-744E-656564454649",
+         "name": "BIOS-BOOT", "attrs": "LegacyBIOSBootable"},
+        {"node": "/dev/loop0p2", "start": 4096, "size": 1048576, "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+         "name": "EFI-SYSTEM"},
+        {"node": "/dev/loop0p3", "start": 1052672, "size": 1044480,
+         "type": "0FC63DAF-8483-4772-8E79-3D69D8477DE4", "name": "boot"},
+        {"node": "/dev/loop0p4", "start": 2097152, "size": 39845855,
+         "type": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "name": "root"}]}}
+
+    def found(self, **kw):
+        found = {"table": self.TABLE, "origin_partition": 4, "origin": self.ORIGIN, "digest": self.SHOWN}
+        found.update(kw)
+        return found
 
     def check(self, found):
         it.check_disk(found, TARGET, DIGEST)
@@ -188,19 +203,43 @@ class WhatTheDiskHolds(unittest.TestCase):
             self.check(found)
 
     def test_the_one_deployment_of_the_target_and_the_embedded_digest(self):
-        self.check({"origin": self.ORIGIN, "digest": self.SHOWN})
+        self.check(self.found())
 
     def test_nothing_or_several_deployments(self):
         self.refused({})
-        self.refused({"origins": ["a.origin", "b.origin"], "origin": self.ORIGIN, "digest": self.SHOWN})
+        self.refused({"table": self.TABLE})
+        self.refused(self.found(origins=["a.origin", "b.origin"]))
 
     def test_another_name_or_without_the_prefix(self):
-        self.refused({"origin": self.ORIGIN.replace("install-test-1", "other-1"), "digest": self.SHOWN})
-        self.refused({"origin": self.ORIGIN.replace("ostree-unverified-registry:", ""), "digest": self.SHOWN})
+        self.refused(self.found(origin=self.ORIGIN.replace("install-test-1", "other-1")))
+        self.refused(self.found(origin=self.ORIGIN.replace("ostree-unverified-registry:", "")))
 
     def test_another_digest_or_none(self):
-        self.refused({"origin": self.ORIGIN, "digest": "'sha256:%s'\n" % ("d" * 64)})
-        self.refused({"origin": self.ORIGIN, "digest": "error: No such metadata key\n"})
+        self.refused(self.found(digest="'sha256:%s'\n" % ("d" * 64)))
+        self.refused(self.found(digest="error: No such metadata key\n"))
+
+    def test_the_deployment_on_another_partition(self):
+        # bootc install to-disk's single root filesystem, or the deployment on /boot, is not this layout.
+        for where in (None, 1, 2, 3, 5):
+            with self.subTest(where=where):
+                self.refused(self.found(origin_partition=where))
+
+    def test_the_installers_four_partitions_and_nothing_else(self):
+        parts = self.TABLE["partitiontable"]["partitions"]
+
+        def table(ps, label="gpt"):
+            return {"partitiontable": {"label": label, "partitions": ps}}
+        lower = [dict(p, type=p["type"].lower()) for p in parts]
+        self.check(self.found(table=table(lower)))   # the case of a GUID does not matter
+        for bad in (None, {}, {"unreadable": "sfdisk: failed"}, table(parts, "dos"), table(parts[1:]),
+                    table(parts + [parts[3]]), table(list(reversed(parts))),
+                    table([dict(parts[0])] + [dict(parts[1], name="ESP")] + parts[2:]),
+                    table(parts[:2] + [dict(parts[2], type=it.ri.ROOT_TYPE)] + parts[3:]),
+                    table(parts[:3] + [dict(parts[3], type=it.ri.LINUX_TYPE)]),
+                    table(parts[:2] + parts[3:]),     # no separate /boot: what to-disk made before
+                    {"partitiontable": {"label": "gpt"}}, {"partitiontable": {"label": "gpt", "partitions": [5]}}):
+            with self.subTest(bad=bad):
+                self.refused(self.found(table=bad))
 
 
 # From CI's console log of the Fedora 45 stick (#65's install evidence, no-console.log).

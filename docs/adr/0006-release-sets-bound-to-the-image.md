@@ -140,6 +140,14 @@ two ways open; nothing else changes.
   one, and it still asks for `ERASE` (owner, 2026-11-03). CI proves that a
   wrong number erases nothing and that picking the second of two disks
   installs there only (`docs/build-records/2026-11-03-installer-pick-disk.md`).
+- **2026-12-07: the installer partitions the disk itself.** For S5 (LUKS
+  sealed to the TPM; owner, 2026-12-06), the stick no longer runs `bootc
+  install to-disk`: it makes bootc's own x86_64 table with a separate,
+  unencrypted `/boot`, mounts it, and runs `bootc install to-filesystem`
+  from the node image it carries, still read-only and offline. The rollback
+  drill installs with the same steps, so "Proven or undone" above is proven
+  on the layout installed nodes have
+  (`docs/build-records/2026-12-07-s5-install-layout.md`).
 
 ## Sources (read 2026-10-17)
 

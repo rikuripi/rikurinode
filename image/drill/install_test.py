@@ -156,10 +156,29 @@ class Failed(Exception):
     pass
 
 
+def check_layout(table) -> None:
+    """The installed disk's partition table (sfdisk -J): the installer's own four partitions,
+    with a separate /boot (S5 step 2), each of the type the installer gave it."""
+    want = list(ri.PARTITIONS)
+    try:
+        parts = table["partitiontable"]["partitions"]
+        label = table["partitiontable"]["label"]
+        got = [(p.get("name"), str(p.get("type", "")).upper()) for p in parts]
+    except (KeyError, TypeError, AttributeError):
+        raise Failed("the disk's partition table cannot be read: %r" % (table,))
+    if label != "gpt" or got != want:
+        raise Failed("the disk's partitions are %r (%r), not %r" % (got, label, want))
+
+
 def check_disk(found: dict, target: str, digest: str) -> None:
-    """What was read from the installed disk: one deployment, of the target, of the embedded image."""
+    """What was read from the installed disk: one deployment, of the target, of the embedded image,
+    on the root partition (the fourth), beside the installer's partition table."""
+    check_layout(found.get("table"))
     if "origins" in found or "origin" not in found:
         raise Failed("not exactly one deployment on the disk: %r" % found)
+    if found.get("origin_partition") != 4:
+        raise Failed("the deployment is on partition %r, not on the root partition (4)"
+                     % found.get("origin_partition"))
     want = "ostree-unverified-registry:" + target
     if origin_ref(found["origin"]) != want:
         raise Failed("the origin is %r, not %r" % (origin_ref(found["origin"]), want))
@@ -414,12 +433,18 @@ class Test:
         found = {}
         try:
             subprocess.call(["udevadm", "settle"])
+            r = subprocess.run(["sfdisk", "-J", loop], capture_output=True, text=True)
+            try:
+                found["table"] = json.loads(r.stdout)
+            except ValueError:
+                found["table"] = {"unreadable": r.stdout + r.stderr}
             for p in sorted(glob.glob(loop + "p*")):
                 if subprocess.call(["mount", "-o", "ro", p, mnt], stderr=subprocess.DEVNULL) != 0:
                     continue
                 try:
                     origins = glob.glob(os.path.join(mnt, "ostree/deploy/*/deploy/*.origin"))
                     if len(origins) == 1:
+                        found["origin_partition"] = int(p[len(loop) + 1:])
                         with open(origins[0], encoding="utf-8") as f:
                             found["origin"] = f.read()
                         commit = commit_of(os.path.basename(origins[0]))

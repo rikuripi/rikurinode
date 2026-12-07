@@ -71,19 +71,57 @@ class QemuArgv(unittest.TestCase):
 
 class InstallArgv(unittest.TestCase):
     def setUp(self):
-        self.argv = d.install_argv(image="localhost/rikuri-os:ci", workdir="/w")
+        self.argv = d.install_argv(image="localhost/rikuri-os:ci", workdir="/w", target="/w/target")
 
     def test_installs_the_image_with_its_own_bootc(self):
         i = self.argv.index("localhost/rikuri-os:ci")
-        self.assertEqual(self.argv[i + 1:i + 4], ["bootc", "install", "to-disk"])
-        self.assertIn("--via-loopback", self.argv)
-        self.assertEqual(self.argv[-1], "/output/disk.raw")
+        self.assertEqual(self.argv[i + 1:i + 4], ["bootc", "install", "to-filesystem"])
+        self.assertIn("/w/target:/target", self.argv)
+        self.assertEqual(self.argv[-1], "/target")
+        for flag in ("to-disk", "--via-loopback", "--wipe", "--block-setup"):
+            self.assertNotIn(flag, self.argv)
 
     def test_the_test_key_and_kernel_arguments_go_onto_the_disk_only(self):
         self.assertEqual(self.argv[self.argv.index("--root-ssh-authorized-keys") + 1], "/output/key.pub")
         kargs = [self.argv[i + 1] for i, a in enumerate(self.argv) if a == "--karg"]
         self.assertEqual(sorted(kargs), ["console=ttyS0", "systemd.wants=sshd.service"])
         self.assertIn("/w:/output", self.argv)
+
+
+class DrillLayout(unittest.TestCase):
+    """S5 step 2: the drill's node is partitioned by the installer's own steps, so the rollback
+    drill proves the layout an installed node has (a separate /boot)."""
+
+    def test_the_installers_steps_on_the_loop_device(self):
+        steps = d.prepare_steps("localhost/rikuri-os:ci", "/dev/loop3", "/w/target")
+        mine = d.ri.prepare_steps("/dev/loop3", "/w/target")
+        self.assertEqual(len(steps), len(mine))
+        for (argv, stdin), (theirs, their_stdin) in zip(steps, mine):
+            self.assertEqual(stdin, their_stdin)
+            if theirs[0] in ("mkfs.fat", "mkfs.ext4"):
+                # made by the node image's own tools, never the runner's
+                i = argv.index("localhost/rikuri-os:ci")
+                self.assertEqual(argv[:3], ["podman", "run", "--rm"])
+                self.assertIn("/dev:/dev", argv)
+                self.assertIn("--network=none", argv)
+                self.assertEqual(argv[i + 1:], theirs)
+            else:
+                self.assertEqual(argv, theirs)
+        self.assertIn((["mount", "/dev/loop3p4", "/w/target"], None), steps)
+        self.assertIn((["mount", "/dev/loop3p3", "/w/target/boot"], None), steps)
+
+    def test_layout_read_back(self):
+        parts = [{"node": "/dev/loop3p%d" % (n + 1), "name": name, "type": t.lower()}
+                 for n, (name, t) in enumerate(d.ri.PARTITIONS)]
+        text = json.dumps({"partitiontable": {"label": "gpt", "partitions": parts}})
+        self.assertEqual(d.layout_of(text), list(d.ri.PARTITIONS))
+        self.assertIsNone(d.layout_of(json.dumps({"partitiontable": {"label": "dos", "partitions": parts}})))
+        for bad in ("", "not json", "[]", "{}", json.dumps({"partitiontable": {"label": "gpt"}}),
+                    json.dumps({"partitiontable": {"label": "gpt", "partitions": [{"name": "x"}]}})):
+            with self.subTest(bad=bad):
+                self.assertIsNone(d.layout_of(bad))
+        self.assertNotEqual(d.layout_of(json.dumps({"partitiontable": {"label": "gpt", "partitions": parts[1:]}})),
+                            list(d.ri.PARTITIONS))
 
 
 class SshArgv(unittest.TestCase):

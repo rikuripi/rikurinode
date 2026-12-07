@@ -5,7 +5,8 @@
 
 Runs only on an x86_64 Linux runner with KVM, sudo, podman, QEMU and OVMF
 (.github/workflows/image.yml, job drill). It installs the image with the
-image's own `bootc install to-disk` onto a raw disk, boots it under QEMU, and
+image's own `bootc install to-filesystem` onto a raw disk partitioned as the
+USB installer does (a separate /boot; S5 step 2), boots it under QEMU, and
 checks, failing on any miss:
 
   first boot   greenboot passes; its journal shows Fedora's DNS check (D9) and
@@ -70,7 +71,9 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python3 -I leaves this folder out
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "installer"))
 import signature_policy as sp  # noqa: E402
+import rikuri_install as ri  # noqa: E402
 
 OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.fd"
 OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.fd"
@@ -322,16 +325,45 @@ def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str)
             "-daemonize", "-pidfile", pidfile]
 
 
-def install_argv(image: str, workdir: str) -> list:
+# The node's filesystems are made by the node image's own tools, as on the stick (the runner may
+# lack mkfs.fat, and its mkfs.ext4 is not the node's); the table and the mounts by the runner's.
+IN_IMAGE = ("mkfs.fat", "mkfs.ext4")
+
+
+def prepare_steps(image: str, loop: str, target: str) -> list:
+    """The installer's own steps (rikuri_install.prepare_steps) on the drill's loop device, so the
+    drill's node has the layout an installed node has: a separate /boot (S5 step 2)."""
+    steps = []
+    for argv, stdin in ri.prepare_steps(loop, target):
+        if argv[0] in IN_IMAGE:
+            argv = ["podman", "run", "--rm", "--privileged", "--network=none",
+                    "--security-opt", "label=type:unconfined_t", "-v", "/dev:/dev", image] + argv
+        steps.append((argv, stdin))
+    return steps
+
+
+def layout_of(text: str):
+    """[(name, TYPE)] of each partition in sfdisk -J's output, types in capitals; None if it is
+    not a GPT table it can read."""
+    try:
+        table = json.loads(text)["partitiontable"]
+        if table["label"] != "gpt":
+            return None
+        return [(p["name"], p["type"].upper()) for p in table["partitions"]]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def install_argv(image: str, workdir: str, target: str) -> list:
     return ["podman", "run", "--rm", "--privileged", "--pid=host",
             "--security-opt", "label=type:unconfined_t",
             "-v", "/var/lib/containers:/var/lib/containers", "-v", "/dev:/dev",
-            "-v", workdir + ":/output",
-            image, "bootc", "install", "to-disk", "--via-loopback", "--generic-image",
-            "--skip-fetch-check", "--filesystem", "ext4",
+            "-v", workdir + ":/output", "-v", target + ":/target",
+            image, "bootc", "install", "to-filesystem", "--generic-image",
+            "--skip-fetch-check",
             "--root-ssh-authorized-keys", "/output/key.pub",
             "--karg", "console=ttyS0", "--karg", "systemd.wants=sshd.service",
-            "/output/disk.raw"]
+            "/target"]
 
 
 def ssh_argv(key: str, port: int, command: str) -> list:
@@ -396,9 +428,8 @@ def case1_outcome(text: str, installed_digest: str):
 
 def boot_automount_masked(show, fstypes) -> bool:
     """boot.automount is masked and not running, and /boot is one ext4 mount:
-    ostree's bind of /sysroot/boot, with no autofs and no EFI partition there.
-    ext4 because the drill installs with --filesystem ext4 (install_argv); a
-    node's own filesystem may differ."""
+    the installer's boot partition (rikuri_install.prepare_steps, S5 step 2), with no autofs
+    and no EFI partition there."""
     if show is None or fstypes is None:
         return False
     props = dict(line.split("=", 1) for line in show.splitlines() if "=" in line)
@@ -1150,10 +1181,14 @@ class Drill:
     def log(self, message: str) -> None:
         print("vm-drill: " + message, flush=True)
 
-    def run(self, argv, check=True, timeout=600, stdin=None, sudo=False):
+    def run(self, argv, check=True, timeout=600, stdin=None, sudo=False, text_in=None):
         argv = (["sudo", "-n"] if sudo else []) + argv
-        p = subprocess.run(argv, stdin=stdin, capture_output=True, text=True, errors="replace",
-                           timeout=timeout, check=False)
+        if text_in is not None:
+            p = subprocess.run(argv, input=text_in, capture_output=True, text=True, errors="replace",
+                               timeout=timeout, check=False)
+        else:
+            p = subprocess.run(argv, stdin=stdin, capture_output=True, text=True, errors="replace",
+                               timeout=timeout, check=False)
         if check and p.returncode != 0:
             raise DrillFailure("%s exited %d: %s" % (argv[:4], p.returncode, (p.stderr or p.stdout)[-2000:]))
         return p
@@ -1220,9 +1255,25 @@ class Drill:
     def install(self) -> None:
         self.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "vm-drill", "-f", self.key])
         self.run(["truncate", "-s", DISK_SIZE, self.disk], sudo=True)
-        self.log("installing %s with bootc install to-disk" % self.image)
-        p = self.run(install_argv(self.image, self.workdir), sudo=True, timeout=1800)
-        self.keep("00-install.out", p.stdout + p.stderr)
+        self.log("installing %s with the installer's layout and bootc install to-filesystem" % self.image)
+        target = os.path.join(self.workdir, "target")
+        loop = self.run(["losetup", "-fP", "--show", self.disk], sudo=True).stdout.strip()
+        out = []
+        try:
+            for argv, text_in in prepare_steps(self.image, loop, target):
+                p = self.run(argv, sudo=True, timeout=600, text_in=text_in)
+                out.append("$ %s\n%s%s" % (" ".join(argv), p.stdout, p.stderr))
+            p = self.run(install_argv(self.image, self.workdir, target), sudo=True, timeout=1800)
+            out.append(p.stdout + p.stderr)
+            p = self.run(["sfdisk", "-J", loop], sudo=True)
+            out.append(p.stdout)
+            got = layout_of(p.stdout)
+            self.check("install layout", got == list(ri.PARTITIONS),
+                       "partitions %r; the installer's are %r" % (got, list(ri.PARTITIONS)))
+        finally:
+            self.run(["umount", "--recursive", target], sudo=True, check=False)
+            self.run(["losetup", "-d", loop], sudo=True, check=False)
+            self.keep("00-install.out", "\n".join(out))
         self.run(["cp", OVMF_VARS, self.vars], sudo=True)
         self.start_vm()
 

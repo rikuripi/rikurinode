@@ -326,6 +326,9 @@ each one through the real entry point or a focused test.
   installer's refusal without a TPM 2.0 or with Secure Boot off, and CI's
   install test under Secure Boot with a software TPM
   (`docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md`); then
+  the install layout LUKS needs, a separate `/boot` made by the installer and
+  `bootc install to-filesystem`, in the installer and the rollback drill
+  (`docs/build-records/2026-12-07-s5-install-layout.md`); then
   the LUKS volume, the recovery passphrase and the first-boot TPM
   enrolment. Before the answers, still open there were:
   what the TPM checks (Secure Boot state only, or the boot chain too), Secure
