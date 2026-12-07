@@ -124,6 +124,80 @@ class DrillLayout(unittest.TestCase):
                             list(d.ri.PARTITIONS))
 
 
+class InstallStandIn(d.Drill):
+    """Drill.install through stand-ins: every runner command is recorded and answers 0, except
+    losetup (the loop device) and sfdisk -J (the given table); the VM is not started."""
+
+    def __init__(self, artifacts, table):
+        super().__init__("localhost/rikuri-os:ci", artifacts, artifacts)
+        self.table, self.calls, self.started = table, [], 0
+        self.log = lambda message: None
+
+    def run(self, argv, check=True, timeout=600, stdin=None, sudo=False, text_in=None):
+        self.calls.append(argv)
+        out = ""
+        if argv[:2] == ["losetup", "-fP"]:
+            out = "/dev/loop3\n"
+        elif argv[:2] == ["sfdisk", "-J"]:
+            out = self.table
+        return d.subprocess.CompletedProcess(argv, 0, out, "")
+
+    def start_vm(self):
+        self.started += 1
+
+
+class InstallLayoutCheck(unittest.TestCase):
+    """Verifier I1 (PR #196, round 1): the drill's "install layout" check must pass only on the
+    installer's exact table, read back from the drill's own disk."""
+
+    def setUp(self):
+        self.artifacts = tempfile.mkdtemp(prefix="drill-artifacts-")
+        self.addCleanup(shutil.rmtree, self.artifacts)
+
+    @staticmethod
+    def table(parts, label="gpt"):
+        return json.dumps({"partitiontable": {"label": label, "partitions": [
+            {"node": "/dev/loop3p%d" % (n + 1), "name": name, "type": t.lower()}
+            for n, (name, t) in enumerate(parts)]}})
+
+    def install(self, table):
+        drill = InstallStandIn(self.artifacts, table)
+        drill.install()
+        layout = [r for r in drill.results if r[0] == "install layout"]
+        self.assertEqual(len(layout), 1, drill.results)
+        return drill, layout[0]
+
+    def test_the_installers_table_passes(self):
+        drill, (_, ok, detail) = self.install(self.table(d.ri.PARTITIONS))
+        self.assertTrue(ok, detail)
+        self.assertEqual(drill.started, 1)
+        # the table is read from the drill's loop device, after bootc and before it is detached
+        sfdisk = drill.calls.index(["sfdisk", "-J", "/dev/loop3"])
+        bootc = next(i for i, a in enumerate(drill.calls) if "to-filesystem" in a)
+        detach = drill.calls.index(["losetup", "-d", "/dev/loop3"])
+        self.assertLess(bootc, sfdisk)
+        self.assertLess(sfdisk, detach)
+
+    def test_any_other_table_fails(self):
+        parts = list(d.ri.PARTITIONS)
+        wrong = {
+            "a partition missing": self.table(parts[:-1]),
+            "an extra partition": self.table(parts + [("extra", parts[-1][1])]),
+            "boot and root swapped": self.table(parts[:2] + [parts[3], parts[2]]),
+            "another root type": self.table(parts[:3] + [(parts[3][0], "0FC63DAF-8483-4772-8E79-3D69D8477DE4")]),
+            "a dos label": self.table(parts, label="dos"),
+            "unreadable": "not json",
+            "empty": "",
+        }
+        for name, table in wrong.items():
+            with self.subTest(name):
+                drill, (_, ok, detail) = self.install(table)
+                self.assertFalse(ok, detail)
+                self.assertIn("the installer's are", detail)
+                # a failed check is recorded, not raised: the drill still cleans up and goes on
+                self.assertIn(["losetup", "-d", "/dev/loop3"], drill.calls)
+
+
 class SshArgv(unittest.TestCase):
     def test_key_only_batch_mode_to_the_forwarded_port(self):
         argv = d.ssh_argv(key="/w/key", port=2222, command="true")
