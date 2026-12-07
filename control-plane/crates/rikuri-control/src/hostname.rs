@@ -1229,3 +1229,9 @@ mod tests {
         assert_eq!(uid, made);
     }
 }
+
+// Property tests (THREAT_MODEL.md §6). Record:
+// docs/build-records/2026-12-07-proptest-first-targets.md
+#[cfg(test)]
+#[path = "properties/hostname.rs"]
+mod properties;
