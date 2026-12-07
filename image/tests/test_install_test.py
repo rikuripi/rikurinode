@@ -67,8 +67,10 @@ class RecoveryOnTheScreen(unittest.TestCase):
 
     def test_the_passphrases_are_tried_on_the_root_partition_through_standard_input(self):
         seen, dumped = [], []
+        # a seal with PCR 7, so the result shows the header was read (verifier-style mutant: "seals"
+        # as a constant [[]] survived a header that said exactly that)
         header = json.dumps({"keyslots": {}, "tokens": {"0": {"type": "systemd-tpm2", "keyslots": ["1"],
-                                                              "tpm2-pcrs": []}}})
+                                                              "tpm2-pcrs": [7]}}})
 
         def run(argv, input=None, **kw):
             if "luksDump" in argv:
@@ -85,7 +87,7 @@ class RecoveryOnTheScreen(unittest.TestCase):
             got = t.luks("/dev/loop0p4", KEY)
         finally:
             it.subprocess.run = orig
-        self.assertEqual(got, {"recovery": True, "wrong": False, "empty": False, "seals": [[]]})
+        self.assertEqual(got, {"recovery": True, "wrong": False, "empty": False, "seals": [[7]]})
         self.assertEqual([i for _, i in seen], [KEY, it.wrong_key(KEY), ""])
         self.assertEqual(seen[2][0][-2:], ["/dev/null", "/dev/loop0p4"])   # the empty passphrase, tried
         for argv, _ in seen:
@@ -96,6 +98,23 @@ class RecoveryOnTheScreen(unittest.TestCase):
         self.assertEqual(len(dumped), 1)
         self.assertEqual(dumped[0][dumped[0].index("localhost/rikuri-os:ci") + 1:],
                          ["cryptsetup", "luksDump", "--dump-json-metadata", "/dev/loop0p4"])
+
+    def test_the_seals_come_from_the_header_read(self):
+        # whatever the header says, read back as it says it (a constant would pass only one of these)
+        for pcrs in ([], [7], [0, 7]):
+            header = json.dumps({"tokens": {"0": {"type": "systemd-tpm2", "keyslots": ["1"], "tpm2-pcrs": pcrs}}})
+
+            def run(argv, input=None, **kw):
+                return it.subprocess.CompletedProcess(argv, 0, header if "luksDump" in argv else "", "")
+            t = it.Test.__new__(it.Test)
+            t.a = argparse.Namespace(image="localhost/rikuri-os:ci")
+            orig = it.subprocess.run
+            it.subprocess.run = run
+            try:
+                got = t.luks("/dev/loop0p4", KEY)
+            finally:
+                it.subprocess.run = orig
+            self.assertEqual(got["seals"], [pcrs])
 
     def test_the_seals_read_from_a_header(self):
         def header(*tokens):
