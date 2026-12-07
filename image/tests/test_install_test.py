@@ -13,6 +13,7 @@ Record: docs/build-records/2026-10-29-install-media.md
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -65,11 +66,16 @@ class RecoveryOnTheScreen(unittest.TestCase):
         self.assertEqual(argv[i + 1:], ["cryptsetup", "close", "x"])
 
     def test_the_passphrases_are_tried_on_the_root_partition_through_standard_input(self):
-        seen = []
+        seen, dumped = [], []
+        header = json.dumps({"keyslots": {}, "tokens": {"0": {"type": "systemd-tpm2", "keyslots": ["1"],
+                                                              "tpm2-pcrs": []}}})
 
         def run(argv, input=None, **kw):
+            if "luksDump" in argv:
+                dumped.append(argv)
+                return it.subprocess.CompletedProcess(argv, 0, header, "")
             seen.append((argv, input))
-            opens = (argv[-2:] == ["-", "/dev/loop0p4"] and input == KEY) or argv[-2] == "/dev/null"
+            opens = argv[-2:] == ["-", "/dev/loop0p4"] and input == KEY
             return it.subprocess.CompletedProcess(argv, 0 if opens else 2, "", "")
         t = it.Test.__new__(it.Test)
         t.a = argparse.Namespace(image="localhost/rikuri-os:ci")
@@ -79,12 +85,30 @@ class RecoveryOnTheScreen(unittest.TestCase):
             got = t.luks("/dev/loop0p4", KEY)
         finally:
             it.subprocess.run = orig
-        self.assertEqual(got, {"recovery": True, "wrong": False, "empty": True})
+        self.assertEqual(got, {"recovery": True, "wrong": False, "empty": False, "seals": [[]]})
         self.assertEqual([i for _, i in seen], [KEY, it.wrong_key(KEY), ""])
+        self.assertEqual(seen[2][0][-2:], ["/dev/null", "/dev/loop0p4"])   # the empty passphrase, tried
         for argv, _ in seen:
             self.assertEqual(argv[argv.index("localhost/rikuri-os:ci") + 1:][:3], ["cryptsetup", "open", "--test-passphrase"])
             self.assertEqual(argv[-1], "/dev/loop0p4")
             self.assertFalse(any(KEY in a for a in argv))
+        # the seals are read from the root partition's header by the node image's cryptsetup
+        self.assertEqual(len(dumped), 1)
+        self.assertEqual(dumped[0][dumped[0].index("localhost/rikuri-os:ci") + 1:],
+                         ["cryptsetup", "luksDump", "--dump-json-metadata", "/dev/loop0p4"])
+
+    def test_the_seals_read_from_a_header(self):
+        def header(*tokens):
+            return json.dumps({"keyslots": {"0": {}}, "tokens": {str(i): t for i, t in enumerate(tokens)}})
+        tpm = {"type": "systemd-tpm2", "keyslots": ["1"], "tpm2-pcrs": []}
+        self.assertEqual(it.tpm2_seals(header(tpm)), [[]])
+        self.assertEqual(it.tpm2_seals(header(dict(tpm, **{"tpm2-pcrs": [7]}))), [[7]])
+        self.assertEqual(it.tpm2_seals(header(tpm, tpm)), [[], []])
+        self.assertEqual(it.tpm2_seals(header({"type": "systemd-recovery", "keyslots": ["2"]})), [])
+        self.assertEqual(it.tpm2_seals(header()), [])
+        for bad in ("", "not json", "[]", "{}", json.dumps({"tokens": []}), json.dumps({"tokens": {"0": "x"}})):
+            with self.subTest(bad=bad):
+                self.assertIsNone(it.tpm2_seals(bad))
 
 
 class StickArgv(unittest.TestCase):
@@ -257,7 +281,7 @@ class WhatTheDiskHolds(unittest.TestCase):
         {"node": "/dev/loop0p4", "start": 2097152, "size": 39845855,
          "type": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "name": "root"}]}}
 
-    LUKS = {"recovery": True, "wrong": False, "empty": True}
+    LUKS = {"recovery": True, "wrong": False, "empty": False, "seals": [[]]}
 
     def found(self, **kw):
         found = {"table": self.TABLE, "luks": self.LUKS, "origin_partition": 4, "origin": self.ORIGIN,
@@ -276,11 +300,13 @@ class WhatTheDiskHolds(unittest.TestCase):
         self.check(self.found())
 
     def test_the_root_is_a_luks_volume_the_recovery_passphrase_opens(self):
-        # S5 step 3: the passphrase shown opens it, a mistyped one does not, and the empty one-time
-        # keyslot does until step 4 wipes it; anything else, or nothing read, fails.
-        for luks in ({"recovery": False, "wrong": False, "empty": True},
-                     {"recovery": True, "wrong": True, "empty": True},
-                     {"recovery": True, "wrong": False, "empty": False},
+        # S5 step 3: the passphrase shown opens it, a mistyped or an empty one does not, and its header
+        # holds one TPM seal bound to no PCR (the installer's; owner, 2026-12-07, option 1); anything
+        # else, or nothing read, fails.
+        good = dict(self.LUKS)
+        for luks in (dict(good, recovery=False), dict(good, wrong=True), dict(good, empty=True),
+                     dict(good, seals=[]), dict(good, seals=[[7]]), dict(good, seals=[[], []]),
+                     dict(good, seals=None), {"recovery": True, "wrong": False, "empty": False},
                      {"recovery": True, "wrong": False}, {}, None, "yes"):
             with self.subTest(luks=luks):
                 self.refused(self.found(luks=luks))

@@ -18,8 +18,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -67,6 +69,36 @@ class QemuArgv(unittest.TestCase):
         self.assertIn("-daemonize", self.argv)
         self.assertEqual(self.argv[self.argv.index("-pidfile") + 1], "/w/qemu.pid")
         self.assertEqual(self.argv[self.argv.index("-display") + 1], "none")
+        # without a console socket or a TPM, neither is in it
+        self.assertNotIn("-tpmdev", self.argv)
+        self.assertNotIn("socket,id=con0", joined)
+
+
+class QemuArgvTpmConsole(unittest.TestCase):
+    """S5 step 3 (owner, 2026-12-07, option 1): the drill's VM has a software TPM, and its first
+    start a console the drill can type at, still logged to the serial log."""
+
+    def setUp(self):
+        self.argv = d.qemu_argv(disk="/w/disk.raw", vars_fd="/w/vars.fd", serial_log="/w/serial-1.log",
+                                port=2222, pidfile="/w/qemu.pid", tpm_sock="/tmp/tpm/ctrl.sock",
+                                console="/w/console.sock")
+
+    def test_the_software_tpm(self):
+        a = self.argv
+        self.assertIn("socket,id=chrtpm,path=/tmp/tpm/ctrl.sock", a)
+        self.assertEqual(a[a.index("-tpmdev") + 1], "emulator,id=tpm0,chardev=chrtpm")
+        self.assertIn("tpm-tis,tpmdev=tpm0", a)
+
+    def test_the_console_takes_typing_and_is_logged(self):
+        a = self.argv
+        chardevs = [a[i + 1] for i, x in enumerate(a) if x == "-chardev"]
+        console = [c for c in chardevs if c.startswith("socket,id=con0,")]
+        self.assertEqual(len(console), 1)
+        self.assertEqual(set(console[0].split(",")), {"socket", "id=con0", "path=/w/console.sock", "server=on",
+                                                      "wait=off", "logfile=/w/serial-1.log"})
+        self.assertEqual(a[a.index("-serial") + 1], "chardev:con0")
+        self.assertEqual(a.count("-serial"), 1)
+        self.assertNotIn("file:/w/serial-1.log", a)
 
 
 class InstallArgv(unittest.TestCase):
@@ -100,7 +132,11 @@ class DrillLayout(unittest.TestCase):
 
     def test_the_installers_steps_on_the_loop_device(self):
         steps = d.prepare_steps("localhost/rikuri-os:ci", "/dev/loop3", "/w/target", VOL, KEY)
-        mine = d.ri.prepare_steps("/dev/loop3", VOL, KEY, "/w/target")
+        # all of them but the seal: the runner has no TPM, so the drill seals inside its VM (Drill.seal)
+        mine = [s for s in d.ri.prepare_steps("/dev/loop3", VOL, KEY, "/w/target")
+                if s != (d.ri.seal_argv("/dev/loop3p4"), KEY)]
+        self.assertEqual(len(mine), len(d.ri.prepare_steps("/dev/loop3", VOL, KEY, "/w/target")) - 1)
+        self.assertFalse(any("systemd-cryptenroll" in argv for argv, _ in steps))
         self.assertEqual(len(steps), len(mine))
         for (argv, stdin), (theirs, their_stdin) in zip(steps, mine):
             self.assertEqual(stdin, their_stdin)
@@ -115,7 +151,7 @@ class DrillLayout(unittest.TestCase):
                 self.assertEqual(argv[i + 1:], theirs)
             else:
                 self.assertEqual(argv, theirs)
-        self.assertEqual(sum(1 for argv, _ in steps if "cryptsetup" in argv), 3)
+        self.assertEqual(sum(1 for argv, _ in steps if "cryptsetup" in argv), 2)   # luksFormat, open
         self.assertIn((["mount", "/dev/mapper/luks-" + VOL, "/w/target"], None), steps)
         self.assertIn((["mount", "/dev/loop3p3", "/w/target/boot"], None), steps)
 
@@ -153,6 +189,9 @@ class InstallStandIn(d.Drill):
 
     def start_vm(self):
         self.started += 1
+
+    def type_passphrase(self):
+        self.calls.append(["type_passphrase"])
 
 
 class InstallLayoutCheck(unittest.TestCase):
@@ -193,6 +232,14 @@ class InstallLayoutCheck(unittest.TestCase):
         self.assertTrue(drill.calls[close][-1].startswith("luks-"))
         self.assertLess(umount, close)
         self.assertLess(close, detach)
+        # the drill keeps the disk's passphrase and volume for the first boot, and types it once,
+        # after the VM started
+        self.assertEqual(drill.calls[-1], ["type_passphrase"])
+        self.assertEqual(drill.calls.count(["type_passphrase"]), 1)
+        self.assertEqual(len(drill.passphrase), 71)
+        self.assertEqual(d.ri.uuid.UUID(drill.volume).version, 4)
+        format_step = next(a for a in drill.calls if "luksFormat" in a)
+        self.assertEqual(format_step[format_step.index("--uuid") + 1], drill.volume)
 
     def test_any_other_table_fails(self):
         parts = list(d.ri.PARTITIONS)
@@ -944,6 +991,10 @@ class FirstBootStandIn(StandInDrill):
         super().__init__(artifacts, dict.fromkeys(d.SUBID_FILES, RANGE),
                          {"-b -u rikuri-containers-subid": ADDED, "-b -u greenboot-healthcheck": greenboot})
         self.status_text = status_text
+        self.sealed = 0
+
+    def seal(self):
+        self.sealed += 1
 
     def wait_up(self, old_boot=None, timeout=600):
         return "boot-1"
@@ -985,6 +1036,190 @@ class FirstBoot(unittest.TestCase):
 
     def test_an_unreadable_status_fails_it(self):
         self.assertEqual(self.first_boot(FirstBootChecks.JOURNAL + WANTED_OK, status=""), [False])
+
+    def test_the_first_boot_seals_the_disk(self):
+        drill = FirstBootStandIn(self.artifacts, self.STATUS, FirstBootChecks.JOURNAL + WANTED_OK)
+        drill.first_boot()
+        self.assertEqual(drill.sealed, 1)
+
+
+class StartVmStandIn(d.Drill):
+    """start_vm through stand-ins: runner commands are recorded; swtpm is not started."""
+
+    def __init__(self, workdir):
+        super().__init__("localhost/rikuri-os:ci", workdir, workdir)
+        self.calls, self.tpm_starts = [], 0
+        self.log = lambda message: None
+
+    def run(self, argv, check=True, timeout=600, stdin=None, sudo=False, text_in=None):
+        self.calls.append((argv, sudo))
+        return d.subprocess.CompletedProcess(argv, 0, "", "")
+
+    def start_tpm(self):
+        self.tpm_starts += 1
+        return "/tmp/tpm/ctrl.sock"
+
+
+class StartVm(unittest.TestCase):
+    """S5 step 3: every start of the drill's VM has the software TPM; only the first start's console
+    takes typing (its boot asks for the passphrase), and the drill may connect to it."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="drill-work-")
+        self.addCleanup(shutil.rmtree, self.work)
+
+    def test_each_start_has_the_tpm_and_only_the_first_a_console(self):
+        drill = StartVmStandIn(self.work)
+        drill.start_vm()
+        drill.start_vm()
+        qemus = [argv for argv, sudo in drill.calls if argv[0] == "qemu-system-x86_64"]
+        self.assertEqual(len(qemus), 2)
+        self.assertEqual(drill.tpm_starts, 2)
+        for argv in qemus:
+            self.assertIn("socket,id=chrtpm,path=/tmp/tpm/ctrl.sock", argv)
+        console = os.path.join(self.work, "console.sock")
+        self.assertIn("path=" + console, ",".join(qemus[0]))
+        self.assertNotIn("con0", " ".join(qemus[1]))
+        self.assertIn("file:" + os.path.join(self.work, "serial-2.log"), qemus[1])
+        # QEMU runs as root: the console is handed to the drill's own user, the first start only
+        chowns = [(argv, sudo) for argv, sudo in drill.calls if argv[0] == "chown"]
+        self.assertEqual(chowns, [(["chown", str(os.getuid()), console], True)])
+        self.assertLess(drill.calls.index((qemus[0], True)), drill.calls.index(chowns[0]))
+
+
+class StartTpm(unittest.TestCase):
+    """The VM's swtpm: one state folder for every start, a new swtpm per start once the last ended."""
+
+    def test_one_state_and_a_swtpm_per_start(self):
+        drill = d.Drill("localhost/rikuri-os:ci", "/w", "/w")
+        started = []
+
+        class Proc:
+            def __init__(self, argv):
+                started.append(argv)
+                self.waited = 0
+                sock = argv[argv.index("--ctrl") + 1].split("path=", 1)[1]
+                open(sock, "w").close()
+
+            def wait(self, timeout=None):
+                self.waited += 1
+        orig = d.subprocess.Popen
+        d.subprocess.Popen = Proc
+        try:
+            first = drill.start_tpm()
+            second = drill.start_tpm()
+        finally:
+            d.subprocess.Popen = orig
+            shutil.rmtree(drill.tpm, ignore_errors=True)
+        self.assertEqual(first, second)
+        self.assertTrue(drill.tpm.startswith(os.path.join(d.it.SWTPM_ROOT, "rikuri-drill-swtpm-")))
+        self.assertEqual(started, [d.it.swtpm_argv(drill.tpm, first)] * 2)
+        self.assertEqual(drill.tpms[0].waited, 1)   # the second start waited for the first's swtpm
+
+
+class TypePassphrase(unittest.TestCase):
+    """The first boot's prompt answered on the console socket, once the serial log shows it."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="drill-con-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.work)
+
+    def drill(self, serials):
+        drill = d.Drill("localhost/rikuri-os:ci", self.work, self.work)
+        drill.log = lambda message: None
+        drill.passphrase = KEY
+        reads = iter(serials)
+        drill.serial_text = lambda: next(reads)
+        return drill
+
+    def test_it_waits_for_the_prompt_then_types_the_passphrase(self):
+        drill = self.drill(["", "Booting\n", "Please enter passphrase for disk luks-%s:" % VOL])
+        got = []
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(drill.console)
+            server.listen(1)
+            orig = d.time.sleep
+            d.time.sleep = lambda s: None
+            try:
+                t = threading.Thread(target=drill.type_passphrase)
+                t.start()
+                conn, _ = server.accept()
+                with conn:
+                    while True:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        got.append(chunk)
+                t.join(10)
+            finally:
+                d.time.sleep = orig
+        self.assertEqual(b"".join(got), (KEY + "\r").encode())
+
+    def test_no_prompt_no_typing(self):
+        drill = self.drill(["Booting\n"] * 1000)
+        drill.prompt_wait = 0
+        with self.assertRaises(d.DrillFailure) as e:
+            drill.type_passphrase()
+        self.assertIn("passphrase", str(e.exception))
+
+    def test_the_prompt(self):
+        for line in ("Please enter passphrase for disk luks-x:", "🔐 Please enter passphrase for disk root (luks-x):"):
+            self.assertTrue(d.PASSPHRASE_PROMPT.search(line), line)
+        for line in ("Reached target cryptsetup.target", "passphrase", ""):
+            self.assertFalse(d.PASSPHRASE_PROMPT.search(line), line)
+
+
+class SealStandIn(d.Drill):
+    def __init__(self, artifacts, rc, dump):
+        super().__init__("localhost/rikuri-os:ci", artifacts, artifacts)
+        self.log = lambda message: None
+        self.rc, self.dump, self.runs, self.vms = rc, dump, [], []
+        self.passphrase, self.volume = KEY, VOL
+
+    def run(self, argv, check=True, timeout=600, stdin=None, sudo=False, text_in=None):
+        self.runs.append((argv, text_in, sudo))
+        return d.subprocess.CompletedProcess(argv, self.rc, "", "")
+
+    def vm(self, command, check=True, timeout=300, stdin=None):
+        self.vms.append(command)
+        return self.dump
+
+
+class Seal(unittest.TestCase):
+    """S5 step 3: inside the VM, the installer's own seal step, the passphrase on its standard
+    input; the check passes only on one seal bound to no PCR, read back from the header."""
+
+    ONE = json.dumps({"tokens": {"0": {"type": "systemd-tpm2", "keyslots": ["1"], "tpm2-pcrs": []}}})
+
+    def setUp(self):
+        self.artifacts = tempfile.mkdtemp(prefix="drill-artifacts-")
+        self.addCleanup(shutil.rmtree, self.artifacts)
+
+    def seal(self, rc=0, dump=None):
+        drill = SealStandIn(self.artifacts, rc, self.ONE if dump is None else dump)
+        drill.seal()
+        return drill, [ok for name, ok, _ in drill.results if name == "sealed in the VM"]
+
+    def test_the_installers_step_in_the_vm(self):
+        drill, ok = self.seal()
+        self.assertEqual(ok, [True])
+        self.assertEqual(len(drill.runs), 1)
+        argv, text_in, sudo = drill.runs[0]
+        part = "/dev/disk/by-uuid/" + VOL
+        self.assertEqual(argv, d.ssh_argv(drill.key, d.PORT, " ".join(d.ri.seal_argv(part))))
+        self.assertEqual(text_in, KEY)
+        self.assertFalse(sudo)
+        self.assertFalse(any(KEY in word for word in argv))
+        self.assertEqual(drill.vms, ["cryptsetup luksDump --dump-json-metadata " + part])
+
+    def test_a_failed_step_or_another_seal_fails(self):
+        self.assertEqual(self.seal(rc=1)[1], [False])
+        for dump in ("", "not json", json.dumps({"tokens": {}}),
+                     json.dumps({"tokens": {"0": {"type": "systemd-tpm2", "tpm2-pcrs": [7]}}}),
+                     json.dumps({"tokens": {"0": {"type": "systemd-tpm2", "tpm2-pcrs": []},
+                                            "1": {"type": "systemd-tpm2", "tpm2-pcrs": []}}})):
+            with self.subTest(dump=dump):
+                self.assertEqual(self.seal(dump=dump)[1], [False])
 
 
 # --- 2c: the node's own update command and the signature policy -----------------

@@ -426,7 +426,8 @@ class Partitions(unittest.TestCase):
             (["udevadm", "settle"], None),
             (["cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--uuid", VOLUME,
               "--key-file", "-", "/dev/nvme0n1p4"], KEY),
-            (["cryptsetup", "luksAddKey", "--key-file", "-", "/dev/nvme0n1p4", "/dev/null"], KEY),
+            (["systemd-cryptenroll", "--unlock-key-file=/dev/stdin", "--tpm2-device=auto", "--tpm2-pcrs=",
+              "/dev/nvme0n1p4"], KEY),
             (["cryptsetup", "open", "--type", "luks2", "--key-file", "-", "/dev/nvme0n1p4", "luks-" + VOLUME], KEY),
             (["mkfs.fat", "-n", "EFI-SYSTEM", "/dev/nvme0n1p2"], None),
             (["mkfs.ext4", "-q", "-F", "-L", "boot", "/dev/nvme0n1p3"], None),
@@ -442,15 +443,18 @@ class Partitions(unittest.TestCase):
         steps = steps_on("/dev/vdb", ["console=ttyS0"])
         self.assertEqual(steps[:-3], ri.prepare_steps("/dev/vdb", VOLUME, KEY))
         self.assertEqual(steps[-3], (ri.install_argv(IMAGE_ID, TARGET, [
-            "console=ttyS0", "rd.luks.uuid=" + VOLUME, "rd.luks.options=%s=try-empty-password=yes" % VOLUME]), None))
+            "console=ttyS0", "rd.luks.uuid=" + VOLUME, "rd.luks.options=%s=tpm2-device=auto" % VOLUME]), None))
         self.assertEqual(steps[-2], (["umount", "--recursive", ri.TARGET_DIR], None))
         self.assertEqual(steps[-1], (["cryptsetup", "close", "luks-" + VOLUME], None))
 
     def test_only_the_picked_disk_and_its_volume_are_named(self):
         for argv, _ in steps_on("/dev/vdb"):
             for word in argv:
-                if word.startswith("/dev/") and word not in ("/dev:/dev", "/dev/null"):
+                if word.startswith("/dev/") and word not in ("/dev:/dev",):
                     self.assertTrue(word.startswith(("/dev/vdb", "/dev/mapper/luks-" + VOLUME)), argv)
+            for word in argv:   # the enrolment reads the passphrase from its standard input, the step's
+                if word.startswith("--unlock-key-file="):
+                    self.assertEqual(word, "--unlock-key-file=/dev/stdin", argv)
 
 
 class RecoveryPassphrase(unittest.TestCase):
@@ -539,7 +543,8 @@ class RecoveryPassphrase(unittest.TestCase):
         steps = steps_on("/dev/nvme0n1")
         given = [argv for argv, stdin in steps if stdin == KEY]
         self.assertEqual([argv[:2] for argv in given],
-                         [["cryptsetup", "luksFormat"], ["cryptsetup", "luksAddKey"], ["cryptsetup", "open"]])
+                         [["cryptsetup", "luksFormat"], ["systemd-cryptenroll", "--unlock-key-file=/dev/stdin"],
+                          ["cryptsetup", "open"]])
         for argv, stdin in steps:
             self.assertFalse(any(KEY in word or KEY.replace("-", "") in word for word in argv), argv)
             self.assertNotEqual(stdin, KEY + "\n")   # cryptsetup's --key-file - would keep the newline
@@ -556,9 +561,22 @@ class RecoveryPassphrase(unittest.TestCase):
         self.assertEqual(len(m.errors), 1)
         self.assertNotIn(KEY, m.errors[0])
 
-    def test_the_kargs_open_the_volume_through_the_one_time_slot(self):
+    def test_the_kargs_open_the_volume_with_the_tpm(self):
         self.assertEqual(ri.luks_kargs(VOLUME), ["rd.luks.uuid=" + VOLUME,
-                                                 "rd.luks.options=" + VOLUME + "=try-empty-password=yes"])
+                                                 "rd.luks.options=" + VOLUME + "=tpm2-device=auto"])
+
+    def test_sealed_to_the_tpm_with_no_pcr(self):
+        # Owner, 2026-12-07, option 1: the installer seals without checking the boot state (no PCR,
+        # so nothing the stick measured enters the seal); the first boot re-seals to PCR 7 (step 4).
+        self.assertEqual(ri.seal_argv("/dev/vdb4"), ["systemd-cryptenroll", "--unlock-key-file=/dev/stdin",
+                                                    "--tpm2-device=auto", "--tpm2-pcrs=", "/dev/vdb4"])
+        steps = ri.prepare_steps("/dev/vdb", VOLUME, KEY)
+        sealed = steps.index((ri.seal_argv("/dev/vdb4"), KEY))
+        formatted = next(i for i, (argv, _) in enumerate(steps) if argv[:2] == ["cryptsetup", "luksFormat"])
+        opened = next(i for i, (argv, _) in enumerate(steps) if argv[:2] == ["cryptsetup", "open"])
+        self.assertLess(formatted, sealed)
+        self.assertLess(sealed, opened)
+        self.assertFalse(any("luksAddKey" in argv or "/dev/null" in argv for argv, _ in steps))
 
     def test_the_words(self):
         for words in ("recovery passphrase", "Write it down", "only this once", "firmware", "moved",
