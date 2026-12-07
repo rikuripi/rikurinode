@@ -249,3 +249,9 @@ mod tests {
         assert_eq!(g.len(), 1);
     }
 }
+
+// Property tests (THREAT_MODEL.md §6). Record:
+// docs/build-records/2026-12-07-proptest-first-targets.md
+#[cfg(test)]
+#[path = "properties/stepup.rs"]
+mod properties;

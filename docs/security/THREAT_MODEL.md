@@ -198,8 +198,11 @@ waits for S3's inspection.
 ### Adversarial testing: fuzzing and red-team passes (owner, 2026-11-30)
 
 Review and the gate check what a change was meant to do. These two checks
-look for what an attacker would do instead. Both are decided; neither is in
-place yet, and each lands as its own task with its own Build Record.
+look for what an attacker would do instead. Both are decided; each lands as
+its own task with its own Build Record. In place: the property tests of the
+first targets below (2026-12-07,
+`docs/build-records/2026-12-07-proptest-first-targets.md`). Not yet: the
+`cargo-fuzz` targets and their weekly workflow.
 
 **Fuzzing.** Every parser of untrusted bytes or text gets two kinds of
 check (the owner chose both):
