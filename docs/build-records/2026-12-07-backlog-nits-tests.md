@@ -5,8 +5,8 @@
 | **Date** | 2026-12-07 |
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `stage1/backlog-nits`, from `main` at `d14c9b8`; worktree `/home/hermes/wt/rikurinode-backlog-nits` |
-| **Commits** | `34470b7` (contract), `54565a1` (tests), `7298c0c` (evidence), this status line; draft PR #192 |
-| **Status** | In review: draft PR #192, waiting for CI and the verifier |
+| **Commits** | `34470b7` (contract), `54565a1` (tests), `7298c0c` (evidence), `015a9a9` (PR number), the verdict entry below; PR #192 |
+| **Status** | Done: verifier PASS at `015a9a9`, `Full gate (Ubuntu)` green; the agent merges it under AGENTS.md §6 (routine) once the gate is green on the final head |
 | **Change type** | tests only (OS image checks' tests, the drill's tests, `greenboot-unapplied-update`'s tests) |
 
 ## Intent: the owner's words
@@ -119,8 +119,16 @@ After the run, `git status` shows only the three test files and this record chan
 - `git diff --check`: clean.
 - `SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/full-gate.sh` on the change (tests uncommitted at the time, the same content as committed): steps 1 to 7 **Pass** (the guard tests `Ran 91 tests … OK`; the quality tools' `Ran 209 tests … OK (skipped=6)`; the image tests `Ran 784 tests … OK`; hygiene; shell lint; whitespace; the secret scan, `838 commits scanned … no leaks found`). It stops at step 8, as expected here: `ui.sh: starts containers; it runs in CI`.
 - Steps 9 and 10 (the Rust steps): **Not run locally.** This change touches no Rust, UI or file they read; CI is the reference run. This is not a full-gate pass.
-- `Full gate (Ubuntu)` on the PR: below, once observed.
+- `Full gate (Ubuntu)` on the PR: see "CI and the independent check" below.
 
 ### A check that would catch nit 5 again
 
 - Not added: running the image tests under `-W error::ResourceWarning` in the gate is a change to `full-gate.sh`, a control (AGENTS.md §2). Noted for the backlog as its own task.
+
+### CI and the independent check
+
+- `Full gate (Ubuntu)` at `015a9a9`: **Pass** (4m0s), https://github.com/rikuripi/rikurinode/actions/runs/47721591043/job/146310308125. The image workflow's jobs (build and check the image, the VM rollback drill, the USB installer install) also passed on that head (run 47721591039).
+- Verifier, round 1 of 2, run by the conductor in a separate process (`openai-codex/gpt-5.6-sol`), at `015a9a9` against base `d14c9b8`: **PASS**, Important: none, Nits: none. Report: `/home/hermes/reviews/rikurinode/pr192-015a9a9e0-r1.md` (outside git). It re-ran the image tests under `-W error::ResourceWarning` and all ten mutants itself (each caught, the file restored). One optional base-side command of its own was refused by the one-shot approval policy (`python -c`); it did not retry, and states no acceptance criterion depends on it.
+- Nit dispositions: none to dispose.
+- Used: 0 repair cycles, 1 review round.
+- This entry and the header lines are the only change after the reviewed head (documentation only); CI is observed again on the final head before the merge.
