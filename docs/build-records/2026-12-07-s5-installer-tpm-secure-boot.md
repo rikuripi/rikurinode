@@ -5,7 +5,7 @@
 | **Date** | 2026-12-07 |
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `stage1/s5-installer-tpm-secureboot`, from `main` at `630dbb1`; worktree `/home/hermes/wt/rikurinode-s5-installer-checks` |
-| **Status** | Built; unit tests and hand mutants pass locally; the VM install test runs only in CI (pending on the PR); high-risk: the owner merges |
+| **Status** | Done, awaiting the owner's merge (high-risk). Unit tests and hand mutants pass locally; CI's VM install test passed under Secure Boot with a software TPM at `7d1e6fc`; verifier round 1 PASS (no Important finding) |
 | **Change type** | behaviour (installer), CI's install test and its workflow step, runbook, threat model |
 
 ## Intent: the owner's words
@@ -35,8 +35,8 @@
 
 ## Risks and open points
 
-- Not yet proven that `swtpm` under Ubuntu's AppArmor profile accepts QEMU's data channel from an unconfined QEMU (the profile names `libvirt-*` peers for unnamed stream sockets). If it does not, the CI install cases with a TPM fail with the installer's `NO_TPM`, visibly, and swtpm's log is in the evidence. This is the first thing to read on the PR's install job.
-- Not yet proven that Fedora's shim, as image-builder puts it on the ISO and bootupd on the disk, boots under OVMF with Microsoft's keys; the erase case's `Secure boot enabled` check and the disk-alone boot test it.
+- Resolved in CI at `7d1e6fc` (evidence log): `swtpm` under Ubuntu's AppArmor profile does accept QEMU's data channel. The erase case got past the installer's TPM check (no `NO_TPM` words in its console) and passed; only the "no TPM" case, which has no TPM device, printed them.
+- Resolved in CI at `7d1e6fc`: Fedora's shim boots under OVMF with Microsoft's keys, from the stick and from the installed disk alone; both consoles show the kernel's `secureboot: Secure boot enabled`.
 - `vm_drill.py` (the rollback drill) still boots without Secure Boot or a TPM; it moves with the LUKS step, when the disk needs the TPM to open.
 
 ## Evidence log
@@ -58,4 +58,21 @@
 
 - Hand mutants (`mutate.sh`, one per call, the whole `image/tests` suite each): 23 mutants. 21 caught on the first run; 2 survived (`alone` started without the TPM; the "no TPM" case dropped from `main`), and two tests were added (`test_the_disk_alone_boots_with_the_installs_tpm`, `test_every_case_runs_no_tpm_included`), after which both were caught. Caught: the Secure Boot variable's length, value, type and binary read; `device is True`; version `== "2"`; each check removed; each `OSError` turned into a pass; exit codes 9 and 10 swapped; `/dev/tpmrm0` → `/dev/tpm0`; SMM off; secure pflash off; the TPM device replaced; erase booted without a TPM; the Secure Boot line check removed or its "disabled" half; the "no TPM" case given a TPM; `--terminate` dropped.
 - `git diff --check`: no output. `scripts/quality/repo_hygiene.py` inside `safe-run.sh`: exit 0. The quality tools' own tests (`python3 -m unittest discover -s scripts/quality/tests` inside `safe-run.sh`): first run 1 failure, `test_workflows.Image.test_the_install_job_builds_the_serial_stick_and_installs_it`, which pins the install job's apt line; changed to expect `swtpm` (test-code change, reason: the owner approved `swtpm` for this test on 2026-12-07; the assertion stays exact, only the package list grows), then `Ran 209 tests`, `OK (skipped=6)`. The rest of the full gate (Rust steps, `ui.sh`) is not affected by this diff and is left to CI, the reference run; this host cannot run `ui.sh` (no Docker).
-- The VM install test (the real entry point for the stick): CI only (`.github/workflows/image.yml`, job install). Not yet proven: pending on the PR.
+- The VM install test (the real entry point for the stick), CI only: **Pass** at `7d1e6fc6bd5147e95cb155c873deade91ad4b7b2`, run https://github.com/rikuripi/rikurinode/actions/runs/47739558339/job/146367998100 (job "Build the USB installer and install the node from it in a VM", success). Read 2026-12-07 with `gh run view 47739558339 -R rikuripi/rikurinode --job 146367998100 --log` (CLI-rendered, 1512 lines, sha256 `9b7a8d06aad8bf9c…`) and `gh run download 47739558339 -R rikuripi/rikurinode -n install-evidence`:
+
+  ```
+  - swtpm 0.7.3-0ubuntu5.24.04.1
+  [install-test] case wrong number: pass
+  [install-test] case no: pass
+  [install-test] case no TPM: pass
+  [install-test] case erase: pass
+  ```
+
+  In the evidence artifact, every console (`wrong-number`, `no`, `no-tpm`, `erase`, `erase-alone`) holds `secureboot: Secure boot enabled`; only `no-tpm-console.log` holds the installer's "no TPM 2.0 the installer can use" words; `erase-alone-console.log` (the installed disk booting alone, with the install's TPM state) shows the firmware's `ACPI: TPM2` table. The `dracut-install: ERROR: installing '/root'` lines are in the stick's build step, outside this diff, and that step succeeded.
+- `Full gate (Ubuntu)` at `7d1e6fc`: **Pass**, https://github.com/rikuripi/rikurinode/actions/runs/47739558343/job/146367373556 (observed with `gh pr checks 194`). The rollback drill job and the guard and quality-tool tests (py3.9, py3.12) also passed.
+
+## Independent verification
+
+- Round 1, 2026-12-07, at `7d1e6fc6bd5147e95cb155c873deade91ad4b7b2` (base `630dbb1`): **PASS**, reviewer `openai-codex/gpt-5.6-sol` (one-shot Hermes process run by the conductor). Report: `/home/hermes/reviews/rikurinode/pr194-7d1e6fc6b-r1.md` (outside git). Important: none. Its own hand mutants: no survivors.
+- Nit (Compliance): BUILD-PROCEDURE asks a high-risk record for a separate Plan and an "I will know this works when…" entry; this record has only the Task Contract's "Done when". Disposition: accepted, not changed here: "Done when" is that acceptance statement and the verifier found the boundary clear; a plan written after the build would be after the fact. Future high-risk records carry both entries before the build.
+- Rounds used: 1 of 2 review rounds, 0 of 2 repair cycles. These closing edits (this section, the status line, the two resolved risks, the CI evidence) are documentation only, after the reviewed head.
