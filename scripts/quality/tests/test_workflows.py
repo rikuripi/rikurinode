@@ -423,6 +423,14 @@ class Gate(unittest.TestCase):
         self.assertIn("all 11 steps passed", text)
         self.assertLess(text.index("advisory_audit_age.py"), text.index("all 11 steps passed"))
 
+    # B0.3: the debt ratchet runs in step 4, before anything slow
+    # (docs/build-records/2026-12-07-b0-3-debt-ratchet.md).
+    def test_runs_the_debt_ratchet_in_step_4(self):
+        text = read(GATE)
+        self.assertIn("\npython3 scripts/quality/debt_ratchet.py .\n", text)
+        self.assertLess(text.index('step "4/11'), text.index("debt_ratchet.py"))
+        self.assertLess(text.index("debt_ratchet.py"), text.index('step "5/11'))
+
 
 # 5c.3a: the UI's toolchain, pinned by digest, present only in CI and the image's build
 # (docs/build-records/2026-11-11-5c3a-ui-pipeline.md).
