@@ -182,7 +182,8 @@ class Image(unittest.TestCase):
         self.assertIn("bootc-generic-iso", lines)
         self.assertIn("--bootc-installer-payload-ref", lines)
         self.assertIn("image/drill/install_test.py", lines)
-        self.assertRegex(lines, r"apt-get install -y -q --no-install-recommends qemu-system-x86 ovmf ostree\n")
+        # swtpm: the software TPM of the S5 install test (owner, 2026-12-07: approved, test only).
+        self.assertRegex(lines, r"apt-get install -y -q --no-install-recommends qemu-system-x86 ovmf ostree swtpm\n")
         order = [lines.index(s) for s in ("podman build", "image/installer", '"$IMAGE_BUILDER" build',
                                           "install_test.py")]
         self.assertEqual(order, sorted(order))

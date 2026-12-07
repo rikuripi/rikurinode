@@ -3,9 +3,11 @@
 
     sudo install_test.py --iso <stick.iso> --target <name> --digest <sha256:…> --workdir <dir> --artifacts <dir>
 
-Runs only on an x86_64 Linux runner with KVM, QEMU, OVMF and ostree, as root
-(.github/workflows/image.yml, job install). It boots the ISO under UEFI as a
-removable, read-only USB stick, with no network, and types at the installer
+Runs only on an x86_64 Linux runner with KVM, QEMU, OVMF, swtpm and ostree, as root
+(.github/workflows/image.yml, job install). It boots the ISO under UEFI with
+Secure Boot on (Microsoft's keys enrolled, as a PC ships) as a removable,
+read-only USB stick, with no network, and with a software TPM 2.0 whose state
+is kept across that machine's boots (S5). It types at the installer
 through the VM's serial console (a socket it reads all the time, and logs), waiting
 for the installer's own words (imported from rikuri_install.py). It fails on
 any miss:
@@ -15,11 +17,15 @@ any miss:
               disk has a block written.
   no          one blank disk, answered `no`: "Nothing was erased"; Enter
               powers off; the disk has no block written.
-  erase       two blank disks, `2` picked: the second disk is named alone,
+  no TPM      one blank disk, Secure Boot on, no TPM: the installer says it
+              needs a TPM 2.0 and how to turn it on, names no disk and asks
+              nothing; Enter powers off; the disk has no block written.
+  erase       two blank disks, `2` picked (the stick's kernel said Secure
+              Boot was on): the second disk is named alone,
               then answered `ERASE`: installed, and the VM powers off by
               itself (a restart would boot the stick again); the first disk has no block written. Then the
               second disk alone, with the firmware
-              settings the install left (as on the machine once the stick is
+              settings and the TPM the install left (as on the machine once the stick is
               pulled): the firmware starts the node's own entry ("Fedora") and
               greenboot passes. Last, read from the disk: the origin names the
               target, and the deployment's manifest digest is the embedded
@@ -27,7 +33,8 @@ any miss:
 
 The stick is built with CONSOLE=ttyS0 for this test; the published one uses
 the screen. Evidence (the consoles' logs, what was read) goes to --artifacts.
-Record: docs/build-records/2026-10-29-install-media.md
+Records: docs/build-records/2026-10-29-install-media.md,
+docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md
 """
 from __future__ import annotations
 
@@ -40,6 +47,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -47,24 +55,41 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, "installer"))   # python3 -I leaves these out
 import rikuri_install as ri  # noqa: E402
 
-OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.fd"
-OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd"   # Secure Boot (S5); needs SMM
+OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"        # Microsoft's keys enrolled, Secure Boot on, as a PC ships
+SWTPM = "/usr/bin/swtpm"
+# Ubuntu's AppArmor profile for swtpm lets it write only under /tmp (and a few libvirt paths).
+SWTPM_ROOT = "/tmp"
 DISK_SIZE = 20 * 1024 ** 3
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 GREENBOOT_OK = re.compile(r"Reached target\s+greenboot-success\.t")
 GREENBOOT_FAILED = re.compile(r"Failed to start\s+greenboot-healthcheck|greenboot-healthcheck\.service: Failed")
 FEDORA_ENTRY = re.compile(r'BdsDxe: starting Boot[0-9A-F]{4} "Fedora" from HD\(')
+# The kernel's own line (arch/x86/kernel/setup.c); the stick's kernel line has no `quiet`.
+SECURE_BOOT_ENABLED = "Secure boot enabled"
+SECURE_BOOT_DISABLED = "Secure boot disabled"
 MARK = 40   # the first characters of an installer line; a kernel line may split the rest
 
 
-def _common(vars_fd: str) -> list:
-    return ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-smp", "2", "-m", "8192",
+def _common(vars_fd: str, tpm_sock) -> list:
+    argv = ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35,smm=on", "-cpu", "host", "-smp", "2",
+            "-m", "8192", "-global", "driver=cfi.pflash01,property=secure,value=on",
             "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + OVMF_CODE,
             "-drive", "if=pflash,format=raw,unit=1,file=" + vars_fd]
+    if tpm_sock:   # the machine's TPM 2.0: a software TPM (swtpm), its state kept between the machine's boots
+        argv += ["-chardev", "socket,id=chrtpm,path=" + tpm_sock, "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
+                 "-device", "tpm-tis,tpmdev=tpm0"]
+    return argv
 
 
-def stick_argv(iso: str, disks: list, vars_fd: str, sock: str) -> list:
-    argv = _common(vars_fd) + [
+def swtpm_argv(state: str, sock: str) -> list:
+    """One boot's software TPM 2.0: its state in `state` (kept across boots), ending when the VM does."""
+    return [SWTPM, "socket", "--tpm2", "--tpmstate", "dir=" + state, "--ctrl", "type=unixio,path=" + sock,
+            "--log", "file=%s,level=2" % os.path.join(state, "swtpm.log"), "--terminate"]
+
+
+def stick_argv(iso: str, disks: list, vars_fd: str, sock: str, tpm_sock=None) -> list:
+    argv = _common(vars_fd, tpm_sock) + [
         "-device", "qemu-xhci",
         "-drive", "if=none,id=stick,format=raw,readonly=on,file=" + iso,
         "-device", "usb-storage,drive=stick,removable=on"]
@@ -75,9 +100,15 @@ def stick_argv(iso: str, disks: list, vars_fd: str, sock: str) -> list:
                    "-serial", "chardev:con"]   # no -no-reboot: a restart would boot the stick again, and fail
 
 
-def disk_argv(disk: str, vars_fd: str, log: str) -> list:
-    return _common(vars_fd) + ["-drive", "if=virtio,format=raw,file=" + disk,
-                               "-nic", "none", "-display", "none", "-serial", "file:" + log, "-no-reboot"]
+def disk_argv(disk: str, vars_fd: str, log: str, tpm_sock=None) -> list:
+    return _common(vars_fd, tpm_sock) + ["-drive", "if=virtio,format=raw,file=" + disk,
+                                         "-nic", "none", "-display", "none", "-serial", "file:" + log, "-no-reboot"]
+
+
+def secure_boot_said(serial: str) -> bool:
+    """The kernel said Secure Boot was on, and never that it was off."""
+    text = clean(serial)
+    return SECURE_BOOT_ENABLED in text and SECURE_BOOT_DISABLED not in text
 
 
 def unchanged(blocks: int) -> bool:
@@ -207,7 +238,7 @@ class Test:
         self.a = a
         os.makedirs(a.workdir, exist_ok=True)
         os.makedirs(a.artifacts, exist_ok=True)
-        self.results = []
+        self.results, self.tpms = [], []
 
     def log(self, msg):
         print("[install-test] " + msg, flush=True)
@@ -223,11 +254,40 @@ class Test:
         shutil.copyfile(OVMF_VARS, path)
         return path
 
-    def boot_stick(self, name, disks, vars_fd):
+    def boot_stick(self, name, disks, vars_fd, tpm=None):
+        """The stick in a VM; `tpm` is the machine's software TPM state folder, or None for no TPM."""
         sock = os.path.join(self.a.workdir, name + ".sock")
         log = os.path.join(self.a.artifacts, name + "-console.log")
-        proc = subprocess.Popen(stick_argv(self.a.iso, disks, vars_fd, sock))
+        tpm_sock = self.start_tpm(tpm) if tpm else None
+        proc = subprocess.Popen(stick_argv(self.a.iso, disks, vars_fd, sock, tpm_sock))
         return proc, Console(sock, log, proc)
+
+    def tpm_state(self, name):
+        """A machine's TPM: its state folder, kept across that machine's boots."""
+        return tempfile.mkdtemp(prefix="rikuri-swtpm-%s-" % name, dir=SWTPM_ROOT)
+
+    def start_tpm(self, state):
+        """The software TPM for one boot of the machine whose TPM state is `state`; its socket."""
+        sock = os.path.join(state, "ctrl.sock")
+        if os.path.exists(sock):
+            os.unlink(sock)
+        self.tpms.append((state, subprocess.Popen(swtpm_argv(state, sock))))
+        deadline = time.time() + 30
+        while not os.path.exists(sock):
+            if time.time() > deadline:
+                raise Failed("the software TPM's socket did not open")
+            time.sleep(0.2)
+        return sock
+
+    def stop_tpms(self):
+        for state, proc in self.tpms:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            log = os.path.join(state, "swtpm.log")
+            if os.path.exists(log):
+                shutil.copyfile(log, os.path.join(self.a.artifacts, os.path.basename(state) + "-swtpm.log"))
+        self.tpms = []
 
     def screen_is_the_installers(self, con):
         """CI's stick uses ttyS0, so a login on tty1 does not stop it here; on the screen it would."""
@@ -258,10 +318,11 @@ class Test:
             self.log("case %s: FAIL: %s" % (name, e))
         finally:
             subprocess.call(["pkill", "-f", "qemu-system-x86_64"])
+            self.stop_tpms()
 
     def wrong_number(self):
         a, b = self.disk("wrong-a"), self.disk("wrong-b")
-        proc, con = self.boot_stick("wrong-number", [a, b], self.vars("wrong"))
+        proc, con = self.boot_stick("wrong-number", [a, b], self.vars("wrong"), self.tpm_state("wrong"))
         at = con.wait_for(ri.SEVERAL_DISKS, 900)
         at = con.wait_for(ri.PICK, 60, at)
         self.screen_is_the_installers(con)
@@ -279,7 +340,7 @@ class Test:
 
     def answered_no(self):
         a = self.disk("no")
-        proc, con = self.boot_stick("no", [a], self.vars("no"))
+        proc, con = self.boot_stick("no", [a], self.vars("no"), self.tpm_state("no"))
         at = con.wait_for(ri.PROMPT, 900)
         self.screen_is_the_installers(con)
         con.send("no")
@@ -289,11 +350,28 @@ class Test:
         self.ended(proc, 180)
         self.untouched(a)
 
+    def no_tpm(self):
+        a = self.disk("no-tpm")
+        proc, con = self.boot_stick("no-tpm", [a], self.vars("no-tpm"))   # Secure Boot on, no TPM at all
+        at = con.wait_for(ri.NO_TPM, 900)
+        self.screen_is_the_installers(con)
+        con.wait_for(ri.POWER_OFF, 60, at)
+        text = con.text()
+        for line in (ri.PROMPT, ri.PICK, ri.ERASE_THIS):
+            if line[:MARK] in text:
+                raise Failed("without a TPM it still named a disk or asked: %r" % line[:MARK])
+        con.send("")
+        self.ended(proc, 180)
+        self.untouched(a)
+
     def erase(self):
         a, b, v = self.disk("erase-a"), self.disk("erase-b"), self.vars("erase")
-        proc, con = self.boot_stick("erase", [a, b], v)
+        t = self.tpm_state("erase")
+        proc, con = self.boot_stick("erase", [a, b], v, t)
         at = con.wait_for(ri.PICK, 900)
         self.screen_is_the_installers(con)
+        if not secure_boot_said(con.text()):
+            raise Failed("the stick's kernel did not say Secure Boot was on")
         con.send("2")
         at = con.wait_for(ri.ERASE_THIS, 60, at)
         named = con.wait_for(ri.PROMPT, 60, at)
@@ -306,12 +384,13 @@ class Test:
         self.untouched(a)
         if unchanged(os.stat(b).st_blocks):
             raise Failed("the disk is empty after the install")
-        self.alone(b, v)
+        self.alone(b, v, t)
         self.read_disk(b)
 
-    def alone(self, disk, vars_fd):
+    def alone(self, disk, vars_fd, tpm):
+        """The disk alone, with the firmware settings and the TPM the install left."""
         log = os.path.join(self.a.artifacts, "erase-alone-console.log")
-        proc = subprocess.Popen(disk_argv(disk, vars_fd, log))
+        proc = subprocess.Popen(disk_argv(disk, vars_fd, log, self.start_tpm(tpm)))
         deadline = time.time() + 900
         text = ""
         while time.time() < deadline and proc.poll() is None:
@@ -361,6 +440,7 @@ class Test:
     def main(self):
         self.case("wrong number", self.wrong_number)
         self.case("no", self.answered_no)
+        self.case("no TPM", self.no_tpm)
         self.case("erase", self.erase)
         with open(os.path.join(self.a.artifacts, "results.json"), "w", encoding="utf-8") as f:
             json.dump(self.results, f, indent=2)

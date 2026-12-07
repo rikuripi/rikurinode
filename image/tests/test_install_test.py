@@ -27,6 +27,7 @@ import install_test as it  # noqa: E402
 
 DIGEST = "sha256:" + "c" * 64
 TARGET = "ghcr.io/rikuripi/rikurinode:install-test-1"
+SB = "[    0.000000] Secure boot enabled\n"   # the stick kernel's own line
 
 
 class StickArgv(unittest.TestCase):
@@ -258,15 +259,17 @@ class TheCases(unittest.TestCase):
         self.test = it.Test(a)
         self.test.vars = lambda name: os.path.join(self.dir, name + "-vars.fd")
         self.test.ended = lambda proc, timeout: None
+        self.test.tpm_state = lambda name: "state-" + name
 
     def boots(self, text):
         self.con = _Console(text)
-        self.test.boot_stick = lambda name, disks, vars_fd: (_Ended(), self.con)
+        self.tpms = []
+        self.test.boot_stick = lambda name, disks, vars_fd, tpm=None: self.tpms.append(tpm) or (_Ended(), self.con)
 
     def test_every_case_fails_if_a_login_took_the_screen(self):
         for case, text in (("wrong_number", self.LISTED + "3\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
                            ("answered_no", it.ri.PROMPT + "no\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
-                           ("erase", self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
+                           ("erase", SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
                             + "ERASE\n" + it.ri.INSTALLED + "\n")):
             with self.subTest(case=case):
                 self.boots(KMSCON + text)
@@ -320,10 +323,10 @@ class TheCases(unittest.TestCase):
             self.test.answered_no()
 
     def test_erase_picks_the_second_disk_and_installs_only_there(self):
-        self.boots(self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
+        self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
                    + it.ri.INSTALLED + "\n")
         calls = []
-        self.test.alone = lambda disk, vars_fd: calls.append(("alone", os.path.basename(disk)))
+        self.test.alone = lambda disk, vars_fd, tpm: calls.append(("alone", os.path.basename(disk), tpm))
         self.test.read_disk = lambda disk: calls.append(("read", os.path.basename(disk)))
         with self.assertRaisesRegex(it.Failed, "empty after the install"):
             self.test.erase()
@@ -331,10 +334,11 @@ class TheCases(unittest.TestCase):
         self.assertEqual(calls, [])
         self.test.disk = self.written_disk("erase-b")
         self.test.erase()
-        self.assertEqual(calls, [("alone", "erase-b.raw"), ("read", "erase-b.raw")])
+        self.assertEqual(calls, [("alone", "erase-b.raw", "state-erase"), ("read", "erase-b.raw")])
+        self.assertEqual(self.tpms, ["state-erase", "state-erase"])   # each stick boot (two runs) had the TPM
 
     def test_erase_with_the_first_disk_written_fails(self):
-        self.boots(self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
+        self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
                    + it.ri.INSTALLED + "\n")
         self.test.alone = self.test.read_disk = lambda *a: None
         disk = self.written_disk("erase-a")
@@ -344,12 +348,141 @@ class TheCases(unittest.TestCase):
             self.test.erase()
 
     def test_erase_that_names_the_wrong_disk_fails(self):
-        self.boots(self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vda" + it.ri.PROMPT + "ERASE\n"
+        self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vda" + it.ri.PROMPT + "ERASE\n"
                    + it.ri.INSTALLED + "\n")
         self.test.disk = self.written_disk("erase-b")
         self.test.alone = self.test.read_disk = lambda *a: None
         with self.assertRaisesRegex(it.Failed, "vdb"):
             self.test.erase()
+
+    def test_erase_fails_unless_the_kernel_said_secure_boot_was_on(self):
+        for said in ("", "[    0.000000] Secure boot disabled\n", SB + "[    0.000000] Secure boot disabled\n"):
+            with self.subTest(said=said):
+                self.boots(said + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
+                           + "ERASE\n" + it.ri.INSTALLED + "\n")
+                self.test.disk = self.written_disk("erase-b")
+                self.test.alone = self.test.read_disk = lambda *a: None
+                with self.assertRaisesRegex(it.Failed, "Secure Boot was on"):
+                    self.test.erase()
+                self.assertEqual(self.con.sent, [])   # it stops before it picks a disk
+
+    def test_the_other_cases_boot_with_a_tpm(self):
+        self.boots(self.LISTED + "3\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n")
+        self.test.wrong_number()
+        self.assertEqual(self.tpms, ["state-wrong"])
+        self.boots(it.ri.PROMPT + "no\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n")
+        self.test.answered_no()
+        self.assertEqual(self.tpms, ["state-no"])
+
+    NO_TPM = it.ri.TITLE + "\n" + it.ri.NO_TPM + "\n" + it.ri.POWER_OFF + "\n"
+
+    def test_no_tpm_boots_without_one_and_leaves_the_disk(self):
+        self.boots(self.NO_TPM)
+        self.test.no_tpm()
+        self.assertEqual(self.tpms, [None])
+        self.assertEqual(self.con.sent, [""])
+
+    def test_no_tpm_that_named_a_disk_or_asked_fails(self):
+        for extra in (it.ri.PROMPT, it.ri.PICK, it.ri.ERASE_THIS):
+            with self.subTest(extra=extra[:20]):
+                self.boots(self.NO_TPM + extra)
+                with self.assertRaisesRegex(it.Failed, "without a TPM"):
+                    self.test.no_tpm()
+
+    def test_no_tpm_with_the_disk_written_fails(self):
+        self.boots(self.NO_TPM)
+        self.test.disk = self.written_disk("no-tpm")
+        with self.assertRaisesRegex(it.Failed, "no-tpm.raw was written"):
+            self.test.no_tpm()
+
+    def test_no_tpm_fails_without_the_installers_words(self):
+        self.boots(it.ri.TITLE + "\n" + it.ri.NO_SECURE_BOOT + "\n" + it.ri.POWER_OFF + "\n")
+        with self.assertRaisesRegex(it.Failed, "no "):
+            self.test.no_tpm()
+
+    def test_the_disk_alone_boots_with_the_installs_tpm(self):
+        started, argvs = [], []
+
+        class Proc:
+            def poll(self):
+                return 0
+
+            def kill(self):
+                pass
+
+            def wait(self):
+                pass
+
+        self.test.start_tpm = lambda state: started.append(state) or "/tmp/%s/ctrl.sock" % state
+        with open(os.path.join(self.dir, "erase-alone-console.log"), "w", encoding="utf-8"):
+            pass
+        real = it.subprocess.Popen
+        it.subprocess.Popen = lambda argv: argvs.append(argv) or Proc()
+        try:
+            with self.assertRaisesRegex(it.Failed, "Fedora"):
+                self.test.alone("/w/b.raw", "/w/vars.fd", "state-erase")
+        finally:
+            it.subprocess.Popen = real
+        self.assertEqual(started, ["state-erase"])
+        self.assertEqual(argvs, [it.disk_argv("/w/b.raw", "/w/vars.fd",
+                                              os.path.join(self.dir, "erase-alone-console.log"),
+                                              "/tmp/state-erase/ctrl.sock")])
+
+    def test_every_case_runs_no_tpm_included(self):
+        names = []
+        self.test.case = lambda name, fn: names.append((name, fn.__name__))
+        self.assertEqual(self.test.main(), 0)
+        self.assertEqual(names, [("wrong number", "wrong_number"), ("no", "answered_no"), ("no TPM", "no_tpm"),
+                                 ("erase", "erase")])
+
+
+class SecureBootAndTpm(unittest.TestCase):
+    """S5: every VM boots with Secure Boot on (Microsoft's keys, as a PC ships); a machine's software
+    TPM 2.0 keeps its state across that machine's boots."""
+
+    def test_secure_boot_firmware_on_every_boot(self):
+        self.assertEqual(it.OVMF_CODE, "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd")
+        self.assertEqual(it.OVMF_VARS, "/usr/share/OVMF/OVMF_VARS_4M.ms.fd")
+        for a in (it.stick_argv("/w/node.iso", ["/w/a.raw"], "/w/vars.fd", "/w/con.sock"),
+                  it.disk_argv("/w/a.raw", "/w/vars.fd", "/w/boot.log", "/tmp/t/ctrl.sock")):
+            self.assertEqual(a[a.index("-machine") + 1], "q35,smm=on")
+            self.assertEqual(a[a.index("-global") + 1], "driver=cfi.pflash01,property=secure,value=on")
+            drives = [a[i + 1] for i, x in enumerate(a) if x == "-drive"]
+            self.assertIn("if=pflash,format=raw,unit=0,readonly=on,file=" + it.OVMF_CODE, drives)
+
+    def test_a_tpm_only_when_given(self):
+        for a in (it.stick_argv("/w/node.iso", ["/w/a.raw"], "/w/vars.fd", "/w/con.sock", "/tmp/t/ctrl.sock"),
+                  it.disk_argv("/w/a.raw", "/w/vars.fd", "/w/boot.log", "/tmp/t/ctrl.sock")):
+            chardevs = [a[i + 1] for i, x in enumerate(a) if x == "-chardev"]
+            self.assertIn("socket,id=chrtpm,path=/tmp/t/ctrl.sock", chardevs)
+            self.assertEqual(a[a.index("-tpmdev") + 1], "emulator,id=tpm0,chardev=chrtpm")
+            self.assertIn("tpm-tis,tpmdev=tpm0", [a[i + 1] for i, x in enumerate(a) if x == "-device"])
+        for a in (it.stick_argv("/w/node.iso", ["/w/a.raw"], "/w/vars.fd", "/w/con.sock"),
+                  it.disk_argv("/w/a.raw", "/w/vars.fd", "/w/boot.log")):
+            self.assertNotIn("-tpmdev", a)
+            self.assertNotIn("chrtpm", " ".join(a))
+
+    def test_the_console_is_still_the_serial_one_with_a_tpm(self):
+        a = it.stick_argv("/w/node.iso", ["/w/a.raw"], "/w/vars.fd", "/w/con.sock", "/tmp/t/ctrl.sock")
+        chardevs = [a[i + 1] for i, x in enumerate(a) if x == "-chardev"]
+        self.assertIn("socket,id=con,path=/w/con.sock,server=on,wait=off", chardevs)
+        self.assertEqual(a[a.index("-serial") + 1], "chardev:con")
+
+    def test_swtpm_a_tpm_2_with_its_state_kept_ending_with_the_vm(self):
+        a = it.swtpm_argv("/tmp/rikuri-swtpm-x", "/tmp/rikuri-swtpm-x/ctrl.sock")
+        self.assertEqual(a[:3], ["/usr/bin/swtpm", "socket", "--tpm2"])
+        self.assertEqual(a[a.index("--tpmstate") + 1], "dir=/tmp/rikuri-swtpm-x")
+        self.assertEqual(a[a.index("--ctrl") + 1], "type=unixio,path=/tmp/rikuri-swtpm-x/ctrl.sock")
+        self.assertEqual(a[a.index("--log") + 1], "file=/tmp/rikuri-swtpm-x/swtpm.log,level=2")
+        self.assertIn("--terminate", a)
+        self.assertEqual(it.SWTPM_ROOT, "/tmp")   # Ubuntu's AppArmor profile for swtpm writes only there
+
+    def test_the_kernel_said_secure_boot_was_on(self):
+        self.assertTrue(it.secure_boot_said("\x1b[0m[    0.000000] Secure boot enabled\r\n"))
+        for text in ("", "[    0.000000] Secure boot disabled\n",
+                     "Secure boot enabled\nSecure boot disabled\n", "secure boot enabled\n"):
+            with self.subTest(text=text):
+                self.assertFalse(it.secure_boot_said(text))
 
 
 class Prompts(unittest.TestCase):
