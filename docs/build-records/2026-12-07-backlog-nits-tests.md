@@ -5,8 +5,8 @@
 | **Date** | 2026-12-07 |
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `stage1/backlog-nits`, from `main` at `d14c9b8`; worktree `/home/hermes/wt/rikurinode-backlog-nits` |
-| **Commits** | see the PR |
-| **Status** | In progress |
+| **Commits** | `34470b7` (contract), `54565a1` (tests), `7298c0c` (evidence), this status line; draft PR #192 |
+| **Status** | In review: draft PR #192, waiting for CI and the verifier |
 | **Change type** | tests only (OS image checks' tests, the drill's tests, `greenboot-unapplied-update`'s tests) |
 
 ## Intent: the owner's words
