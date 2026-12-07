@@ -96,6 +96,8 @@ MARKER = "/var/drill-marker"
 # The first boot's passphrase prompt on the serial console: systemd's console agent says "Please
 # enter passphrase for disk …", Plymouth's text mode the same words.
 PASSPHRASE_PROMPT = re.compile(r"passphrase for disk", re.IGNORECASE)
+# systemd's line once the volume is set up: "Finished systemd-cryptsetup@luks\x2d….service".
+UNLOCKED = re.compile(r"Finished systemd-cryptsetup@")
 # D22's rollback rule (2026-11-20): greenboot's check held, by a drop-in after
 # the node's own pre-check, while a flag in /var exists; /etc carries the
 # drop-in into the new deployment, and /var the flag.
@@ -1215,6 +1217,7 @@ class Drill:
         self.passphrase = self.volume = None
         self.console = os.path.join(workdir, "console.sock")
         self.prompt_wait = 600  # seconds the first boot may take to ask for the passphrase
+        self.unlock_wait = 120  # seconds the volume may take to open once the passphrase is typed
 
     # --- plumbing ------------------------------------------------------------
     def log(self, message: str) -> None:
@@ -1283,7 +1286,20 @@ class Drill:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.connect(self.console)
             s.sendall((self.passphrase + "\r").encode())
-        self.log("typed the recovery passphrase at the first boot's prompt")
+            # QEMU reads the socket only as fast as the serial port takes it, and drops what it has
+            # not read when the connection closes (CI run 47777643583: 8 of 72 characters arrived).
+            # Stay connected, draining what the console sends, until the volume is set up.
+            s.settimeout(1)
+
+            def opened():
+                try:
+                    s.recv(65536)
+                except socket.timeout:
+                    pass
+                return UNLOCKED.search(self.serial_text())
+            wait_until(opened, timeout=self.unlock_wait, interval=1,
+                       what="the volume to open after the typed passphrase")
+        self.log("typed the recovery passphrase at the first boot's prompt; the volume opened")
 
     def seal(self) -> None:
         """Seals the drill disk's volume to the VM's TPM, with the installer's own step (seal_argv)
