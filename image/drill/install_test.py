@@ -202,6 +202,13 @@ def check_layout(table) -> None:
         raise Failed("the disk's partitions are %r (%r), not %r" % (got, label, want))
 
 
+def mount_argv(dev: str, mnt: str, volume: bool) -> list:
+    """Mounts one partition of the installed disk read-only. The root volume is opened read-only and
+    its ext4 journal may need replaying (the disk alone was killed after greenboot): `noload` reads
+    it as it is, where a plain `ro` mount would refuse a read-only device that needs a replay."""
+    return ["mount", "-o", "ro,noload" if volume else "ro", dev, mnt]
+
+
 def tpm2_seals(text):
     """The PCRs each TPM seal (a systemd-tpm2 token) of a LUKS2 volume is bound to, read from
     `cryptsetup luksDump --dump-json-metadata`; [[]] is one seal bound to no PCR. None if the
@@ -539,11 +546,15 @@ class Test:
             opened = subprocess.run(in_image(self.a.image, ["cryptsetup", "open", "--readonly", "--key-file", "-",
                                                             root, name]),
                                     input=key, text=True).returncode == 0
+            found["opened"] = opened   # evidence only: whether the read below saw inside the volume
             subprocess.call(["udevadm", "settle"])
             for p in sorted(glob.glob(loop + "p*")):
                 number = int(p[len(loop) + 1:])
-                dev = "/dev/mapper/" + name if number == 4 and opened else p
-                if subprocess.call(["mount", "-o", "ro", dev, mnt], stderr=subprocess.DEVNULL) != 0:
+                volume = number == 4 and opened
+                dev = "/dev/mapper/" + name if volume else p
+                mounted = subprocess.run(mount_argv(dev, mnt, volume), capture_output=True, text=True)
+                if mounted.returncode != 0:
+                    found.setdefault("mount_errors", []).append("%s: %s" % (dev, mounted.stderr.strip()[-300:]))
                     continue
                 try:
                     origins = glob.glob(os.path.join(mnt, "ostree/deploy/*/deploy/*.origin"))
