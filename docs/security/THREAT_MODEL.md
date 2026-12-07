@@ -11,7 +11,8 @@ stage row of the platform plan carries a security slice that §5 details, so a
 stage's Build Record takes its security "Done when" from here. §6 is how the
 node keeps up with vulnerabilities; §7 is AISecurity's place (ADR 0009). The
 owner's decisions S1 to S4 of 2026-10-18 are recorded in
-`docs/build-records/2026-10-18-security-plan.md`; S5 is open (§8). Facts
+`docs/build-records/2026-10-18-security-plan.md`; S5, decided 2026-12-06,
+in `docs/build-records/2026-12-07-s5-disk-encryption.md` (§8). Facts
 about other repositories carry the revision they were read at (§10).
 
 ## 1. Highest responsibility
@@ -83,7 +84,8 @@ host; hardware or firmware implants; a malicious owner; a compromise of
 Fedora's or GitHub's supply chain that yields correctly signed, pinned
 artefacts; theft of the box while it is powered on. Theft of the powered-off
 box is bounded by LND's encrypted wallet and the seed being off the node;
-disk encryption at rest is an open decision (S5, §8).
+disk encryption at rest is decided (S5, §8: LUKS sealed to the TPM) and
+not yet built.
 
 ## 4. Threats, controls, owning stage and proof
 
@@ -111,7 +113,7 @@ the few controls this repository already runs for its own development.
 | T16 | The backup destination is compromised or lost | The SCB is encrypted before it leaves; a UUID-identified destination; the last success shown; a missing backup alarms | 5 | The restore drill; a stale-backup alarm test | Not yet proven |
 | T17 | Tor's control port or onion keys are abused | Control-port authentication without a password file; onion keys in Tor's range only; LND reaches Tor on the private network | 3 | The stage 3 drill: unauthenticated control refused; keys unreadable from other containers | Not yet proven |
 | T18 | A detector or control stops working silently | Absence alarms: heartbeats and last-success times; security health in the status API; the assistant degraded when a detector is missing | 7, 8 | A test that a detector that stops firing is a health finding | Not yet proven |
-| T19 | Theft of the powered-off box | LND's wallet encrypted at rest; the seed off the node; the SCB off the node; disk encryption open | 1 | Decision S5 | Open decision |
+| T19 | Theft of the powered-off box | LND's wallet encrypted at rest; the seed off the node; the SCB off the node; the disk encrypted with LUKS, sealed to the TPM, with a recovery passphrase the owner keeps off the node (S5, §8; what the TPM checks is still the owner's choice) | 1 | A VM install test with a software TPM, then the N150: an unattended reboot opens the disk; the disk in another machine does not open without the recovery passphrase | Not yet proven |
 | T20 | A lobby-zone helper is compromised, or fed hostile data by a feed, a filing or a chat service | Helpers in their own ranges, read-only, no capabilities, off the core network; one egress proxy with a hostname allowlist and a request log; a typed ingest route behind a credential scoped to that route; strict schemas, size and time limits, real calendar dates; no free text into assistant-reachable stores (ADR 0010, accepted 2026-10-20; EVID-05, EXEC-07, AI-02) | 5, 8 | A test that a helper has no route to the core network; a valid credential refused on another route; a forced-stale feed shown stale; a hostile-feed test set | Not yet proven |
 | T21 | A chat channel leaks content or is used to command the node | Notify only; no balances, addresses or payment details in a message; buttons open the app, where the server's checks and step-up apply; an alert counts only when delivered; delivery through Tor by default (ADR 0010, accepted 2026-10-20; HEAL-09, EXEC-04) | 7, 8 | A test that no message template contains an amount or an address; a button action without a session refused; the delivery-confirmation test | Not yet proven |
 | T22 | The egress allowlist is widened or bypassed | The allowlist ships in a release set or changes only on the owner's step-up; host firewall rules per fixed address allow nothing but the proxy; every request is logged and the log is reviewed in the weekly audit (ADR 0010, accepted 2026-10-20) | 5, 8 | From a helper, a direct connection and a host not on the list are refused; a change without step-up is refused | Not yet proven |
@@ -305,8 +307,18 @@ each one through the real entry point or a focused test.
 
 ## 8. Open decisions
 
-- **S5, disk encryption at rest.** Not decided; needed before stage 1's
-  install media is final. **A. LUKS sealed to the TPM** (if the N150 has
+- **S5, disk encryption at rest.** **Decided 2026-12-06 (owner): A, LUKS
+  sealed to the TPM** ("unattended reboots; firmware change or moved disk
+  needs the recovery passphrase"), built in the installer and the image as a
+  high-risk task the owner merges; record
+  `docs/build-records/2026-12-07-s5-disk-encryption.md`. Still open there:
+  what the TPM checks (Secure Boot state only, or the boot chain too), Secure
+  Boot on the N150, how the owner receives the recovery passphrase, a machine
+  without a usable TPM, and the Raspberry Pi, which has none. Found
+  2026-12-07: bootc's own `--block-setup tpm2-luks` is not the way (bootc
+  recommends encryption set up outside it; a reported disk had no recovery
+  key and no PCR binding), and the TPM is enrolled at the node's first boot,
+  not on the stick (§10). The options as they were put: **A. LUKS sealed to the TPM** (if the N150 has
   TPM 2.0): unattended reboots keep working; cost: a firmware change or a
   moved disk needs the recovery passphrase, and the TPM path must be drilled.
   **B. LUKS with a passphrase typed at boot:** simplest; cost: no unattended
@@ -364,3 +376,18 @@ nothing here.
 
 Read 2026-10-20, for T20 to T26: ADRs 0010 to 0014 (accepted the same day) and the
 sources they list.
+
+Read 2026-12-07, for S5:
+
+- bootc, [Disk encryption (e.g. LUKS)](https://bootc.dev/bootc/bootc-filesystem-encryption.7.html)
+  ("Recommendation: handle root filesystem encryption independently of
+  bootc"; recovery keys, PCR choice and first-boot enrolment "better solved
+  by using systemd-cryptsetup/systemd-cryptenroll directly").
+- bootc issue [#421](https://github.com/bootc-dev/bootc/issues/421#issuecomment-4931195478),
+  a user's report of 2026-07-10 (Fedora 44, systemd 259.7, bootc 1.16.3):
+  "A single keyslot (the TPM2 enrollment); no recovery passphrase", no PCR
+  binding; and [#477](https://github.com/bootc-dev/bootc/issues/477) on TPM
+  enrolment inside the install container. Reports, not yet confirmed on the
+  node's image.
+- [systemd-cryptenroll(8)](https://freedesktop.org/software/systemd/man/latest/systemd-cryptenroll.html),
+  "TPM2 PCRs and policies" and recovery keys.
