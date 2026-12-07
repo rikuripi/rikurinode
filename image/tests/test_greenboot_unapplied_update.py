@@ -970,5 +970,36 @@ class RunOnTrial(unittest.TestCase):
         self.assertFalse(os.path.exists(given))
 
 
+class RecordsSurviveAPowerCut(unittest.TestCase):
+    """CI run 47781676575 (S5 step 3, the root in LUKS): the drill's case 1b cut the power a few
+    seconds after the first power cut's boot gave a boot back; boot_counter (on /boot, flushed)
+    showed the give-back, but its record in /var was gone. A record is written, then the file and
+    its folder are synced, before the check goes on."""
+
+    def test_append_record_syncs_the_file_and_its_folder(self):
+        folder = tempfile.mkdtemp(prefix="unapplied-record-")
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, "lib", "rikuri", "boot-count-given-back")
+        synced = []
+        real = m.os.fsync
+
+        def fsync(fd):
+            if os.fstat(fd).st_ino == os.stat(os.path.dirname(path)).st_ino:
+                synced.append("folder")
+            else:
+                with open(path, encoding="ascii") as f:
+                    synced.append(("file", f.read()))
+            real(fd)
+        m.os.fsync = fsync
+        try:
+            m.append_record(path, {"boot_counter": [1, 2]})
+        finally:
+            m.os.fsync = real
+        line = json.dumps({"boot_counter": [1, 2]}, sort_keys=True) + "\n"
+        self.assertEqual(synced, [("file", line), "folder"])   # the line on disk, then the folder
+        with open(path, encoding="ascii") as f:
+            self.assertEqual(f.read(), line)
+
+
 if __name__ == "__main__":
     unittest.main()
