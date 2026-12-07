@@ -68,17 +68,21 @@ def images(*ids):
 
 
 CONF = json.dumps({"target": TARGET, "kargs": []})
+# The SecureBoot variable as efivarfs gives it: attributes NV+BS+RT (0x06), then the value.
+SB_ON = bytes([6, 0, 0, 0, 1])
+SB_OFF = bytes([6, 0, 0, 0, 0])
 
 
 class Machine:
     """A stand-in for the live system: what it reports, what it is told to do."""
 
     def __init__(self, devices=(STICK, NVME, ZRAM, LOOP), live="/dev/sda1", answer="ERASE",
-                 imgs=(IMAGE_ID,), install_rc=0, conf=CONF):
+                 imgs=(IMAGE_ID,), install_rc=0, conf=CONF, tpm=("2\n", True), sb=SB_ON):
         self.devices, self.live, self.answer, self.imgs = devices, live, answer, imgs
         self.install_rc, self.conf_text = install_rc, conf
+        self.tpm, self.sb = tpm, sb
         self.said, self.installs, self.events, self.storage = [], [], [], None
-        self.asked, self.errors = [], []
+        self.asked, self.errors, self.checked = [], [], []
 
     def conf(self):
         return self.conf_text
@@ -94,6 +98,22 @@ class Machine:
 
     def live_source(self):
         return self.live
+
+    def _read(self, value):
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    def tpm_version(self):
+        self.checked.append("tpm")
+        return self._read(self.tpm[0])
+
+    def tpm_device(self):
+        return self._read(self.tpm[1])
+
+    def secure_boot(self):
+        self.checked.append("secure boot")
+        return self._read(self.sb)
 
     def say(self, text):
         self.said.append(text)
@@ -523,6 +543,102 @@ class Run(unittest.TestCase):
     def test_a_failed_install_says_so_and_waits(self):
         m = Machine(install_rc=1)
         self.refused(m, ri.FAILED, installs=1)
+
+
+class TpmAndSecureBoot(unittest.TestCase):
+    """S5 (owner, 2026-12-06 and 2026-12-07): the node's disk is to be locked with LUKS, sealed to the
+    TPM and the Secure Boot state, so the installer refuses a machine without a usable TPM 2.0
+    (answer 4a) or with Secure Boot off (answers 1a, 2), before it names any disk."""
+
+    def run_on(self, **kw):
+        m = Machine(**kw)
+        listed = []
+        lsblk = m.lsblk
+        m.lsblk = lambda: listed.append("lsblk") or lsblk()
+        return ri.run(m), m, listed
+
+    def assert_refused(self, rc, m, listed, code, line, checked):
+        self.assertEqual(rc, code)
+        self.assertEqual(m.said, [ri.TITLE, line, ri.POWER_OFF])
+        self.assertEqual(m.installs, [])
+        self.assertEqual(m.asked, [])          # nothing named, nothing asked
+        self.assertEqual(listed, [])           # not even the disks were read
+        self.assertEqual(m.events, ["enter", "poweroff"])
+        self.assertEqual(m.checked, checked)
+
+    def test_a_usable_tpm_and_secure_boot_on_install(self):
+        rc, m, listed = self.run_on()
+        self.assertEqual(rc, 0)
+        self.assertEqual(m.checked, ["tpm", "secure boot"])
+        self.assertEqual(listed, ["lsblk"])
+        self.assertEqual(len(m.installs), 1)
+
+    def test_no_tpm_2_is_refused_before_any_disk(self):
+        for tpm in (("1\n", True), ("2\n", False), ("20\n", True), ("", True), ("2\n", None),
+                    (FileNotFoundError(2, "No such file"), True), ("2\n", PermissionError(13, "denied"))):
+            with self.subTest(tpm=tpm):
+                rc, m, listed = self.run_on(tpm=tpm)
+                self.assert_refused(rc, m, listed, 9, ri.NO_TPM, ["tpm"])
+
+    def test_secure_boot_off_or_unreadable_is_refused_before_any_disk(self):
+        for sb in (SB_OFF, bytes([6, 0, 0, 0, 2]), b"\x01", bytes([6, 0, 0, 1]), SB_ON + b"\x00", b"",
+                   "\x06\x00\x00\x00\x01", None, FileNotFoundError(2, "No such file")):
+            with self.subTest(sb=sb):
+                rc, m, listed = self.run_on(sb=sb)
+                self.assert_refused(rc, m, listed, 10, ri.NO_SECURE_BOOT, ["tpm", "secure boot"])
+
+    def test_the_tpm_is_asked_first(self):
+        rc, m, listed = self.run_on(tpm=("1\n", True), sb=SB_OFF)
+        self.assert_refused(rc, m, listed, 9, ri.NO_TPM, ["tpm"])
+
+    def test_a_damaged_stick_is_said_before_either(self):
+        m = Machine(imgs=(), tpm=("1\n", True), sb=SB_OFF)
+        self.assertEqual(ri.run(m), 2)
+        self.assertEqual(m.checked, [])
+        self.assertIn(ri.DAMAGED, m.said)
+
+    def test_secure_boot_on(self):
+        self.assertTrue(ri.secure_boot_on(SB_ON))
+        self.assertTrue(ri.secure_boot_on(bytes([7, 0, 0, 0, 1])))   # the attributes do not matter
+        for data in (SB_OFF, bytes([6, 0, 0, 0, 2]), bytes([6, 0, 0, 0]), SB_ON + b"\x01", b"", None,
+                     "\x06\x00\x00\x00\x01", bytearray(SB_ON), [6, 0, 0, 0, 1]):
+            with self.subTest(data=data):
+                self.assertFalse(ri.secure_boot_on(data))
+
+    def test_tpm2_usable(self):
+        self.assertTrue(ri.tpm2_usable("2\n", True))
+        self.assertTrue(ri.tpm2_usable("2", True))
+        for version, device in (("2\n", False), ("2\n", 1), ("2\n", None), ("1\n", True), ("20", True),
+                                ("", True), (None, True), (2, True), (b"2", True)):
+            with self.subTest(version=version, device=device):
+                self.assertFalse(ri.tpm2_usable(version, device))
+
+    def test_the_messages_erase_nothing_and_say_how_to_turn_it_on(self):
+        for line in (ri.NO_TPM, ri.NO_SECURE_BOOT):
+            self.assertIn(ri.NOTHING_ERASED, line)
+            self.assertIn("firmware settings", line)
+            self.assertIn("start again from the stick", line)
+        for word in ("TPM 2.0", "PTT", "fTPM", "Enabled"):
+            self.assertIn(word, ri.NO_TPM)
+        for word in ("CSM", "Disabled", "Secure Boot to Enabled"):
+            self.assertIn(word, ri.NO_SECURE_BOOT)
+
+    def test_the_stick_reads_the_kernels_tpm_and_the_firmwares_variable(self):
+        self.assertEqual(ri.SECURE_BOOT_VAR,
+                         "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")
+        self.assertEqual(ri.TPM_VERSION, "/sys/class/tpm/tpm0/tpm_version_major")
+        self.assertEqual(ri.TPM_DEVICE, "/dev/tpmrm0")
+        s = ri.System()
+        with mock.patch("builtins.open", mock.mock_open(read_data=SB_ON)) as o:
+            self.assertEqual(s.secure_boot(), SB_ON)
+        o.assert_called_once_with(ri.SECURE_BOOT_VAR, "rb")
+        with mock.patch("builtins.open", mock.mock_open(read_data="2\n")) as o:
+            self.assertEqual(s.tpm_version(), "2\n")
+        self.assertEqual(o.call_args.args, (ri.TPM_VERSION,))
+        for there in (True, False):
+            with mock.patch("os.path.exists", return_value=there) as e:
+                self.assertIs(s.tpm_device(), there)
+            e.assert_called_once_with(ri.TPM_DEVICE)
 
 
 class LoadConf(unittest.TestCase):

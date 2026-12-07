@@ -85,7 +85,8 @@ If Fedora Media Writer will not install or open on the Mac (seen 2026-11-26), wr
 
 1. With the N150 off, plug in the stick, the screen and the keyboard.
 2. Power it on and press the boot-menu key straight away, several times. On N150 mini PCs it is usually **F7**, **F11** or **F12** (sometimes **Esc**). Choose the USB stick; if it is listed twice, choose the one that starts with **UEFI**.
-   - If the machine says the stick is not trusted, or shows a **Secure Boot** error: stop, note the exact words or take a photo, and report it. Do not change the firmware's settings: that is a decision still to make.
+   - If the machine says the stick is not trusted, or shows a **Secure Boot** error: stop, note the exact words or take a photo, and report it. Keep Secure Boot on: the node needs it (owner, 2026-12-07).
+   - Before this install, the N150's firmware must have **CSM** off, **Secure Boot** on and its **TPM 2.0** on (owner, 2026-12-07; on the owner's N150 all three are set). Keep them so afterwards: the node's disk is to be locked to them. If the installer says one is off, it erases nothing and says how to turn it on; see "When it stops".
 3. A menu shows **Install Rikuri Node** for one second, then text scrolls. After about a minute the installer starts.
    - **If the N150 has more than one internal disk,** it lists them first, numbered:
 
@@ -186,6 +187,8 @@ Every stop in the table erases nothing; press Enter to power off.
 | No internal disk was found to install on. | It found no disk it may use. Report the model of the N150. |
 | The installer cannot tell which disk is this USB stick … | It will not risk erasing the stick, or a disk it cannot tell apart from it. Write the stick again, or try another stick. |
 | This USB stick is damaged or incomplete. | Write the stick again from the checked file. |
+| This machine has no TPM 2.0 the installer can use, or it is switched off. … | The node locks its disk with the machine's TPM. Power off, open the firmware settings (**Delete**, on some machines **F2**, as it starts), set the setting named **TPM**, **PTT**, **fTPM** or **Security Device Support** to **Enabled**, save, and start again from the stick. If there is no such setting, report the machine's model. |
+| Secure Boot is off on this machine. … | Power off, open the firmware settings as above, set **CSM** (or **Legacy boot**) to **Disabled** and **Secure Boot** to **Enabled**, with its standard keys; save, and start again from the stick. |
 | Nothing was erased. | Something other than a listed number, or other than `ERASE` in capitals (`Erase` stops too), was typed. Start again to install. |
 
 **The installer stopped on an unexpected error.** It shows the error under that
