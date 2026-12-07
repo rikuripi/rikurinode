@@ -95,9 +95,18 @@ FINALIZE_HOLDS = ("[Service]\nExecStop=\nExecStop=/usr/bin/sleep 240\n"
 MARKER = "/var/drill-marker"
 # The first boot's passphrase prompt on the serial console: systemd's console agent says "Please
 # enter passphrase for disk …", Plymouth's text mode the same words.
-PASSPHRASE_PROMPT = re.compile(r"passphrase for disk", re.IGNORECASE)
-# systemd's line once the volume is set up: "Finished systemd-cryptsetup@luks\x2d….service".
-UNLOCKED = re.compile(r"Finished systemd-cryptsetup@")
+#
+# The console interleaves systemd's status lines with the kernel's copy of the journal and drops
+# characters, so a line can come out with spaces doubled or a colour code between its words (CI run
+# 47912483217: both copies of "Finished systemd-cryptsetup@" garbled, the volume open, the drill timed
+# out). These patterns are searched in the console's text without its escape sequences (it.clean, the
+# install test's own), with any run of whitespace between words.
+PASSPHRASE_PROMPT = re.compile(r"passphrase\s+for\s+disk", re.IGNORECASE)
+# The volume is open: systemd's line once it is set up ("Finished systemd-cryptsetup@luks\x2d….service"),
+# or the initrd finding its root device, which lives inside the volume. Each comes twice (status line
+# and kernel copy), so one garbled copy is not enough to miss it. Not signs: cryptsetup.target (reached
+# when the unit fails too) and the password agent's "finished successfully" (a wrong passphrase too).
+UNLOCKED = re.compile(r"Finished\s+systemd-cryptsetup@|Reached\s+target\s+initrd-root-device\.target")
 # D22's rollback rule (2026-11-20): greenboot's check held, by a drop-in after
 # the node's own pre-check, while a flag in /var exists; /etc carries the
 # drop-in into the new deployment, and /var the flag.
@@ -1281,8 +1290,8 @@ class Drill:
     def type_passphrase(self) -> None:
         """At the first boot's prompt, the recovery passphrase, as the owner would type it if the
         disk could not be sealed before its first boot; the drill types it nowhere else."""
-        wait_until(lambda: PASSPHRASE_PROMPT.search(self.serial_text()), timeout=self.prompt_wait,
-                   what="the first boot to ask for the disk's passphrase")
+        wait_until(lambda: PASSPHRASE_PROMPT.search(it.clean(self.serial_text())),
+                   timeout=self.prompt_wait, what="the first boot to ask for the disk's passphrase")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.connect(self.console)
             s.sendall((self.passphrase + "\r").encode())
@@ -1296,7 +1305,7 @@ class Drill:
                     s.recv(65536)
                 except socket.timeout:
                     pass
-                return UNLOCKED.search(self.serial_text())
+                return UNLOCKED.search(it.clean(self.serial_text()))
             wait_until(opened, timeout=self.unlock_wait, interval=1,
                        what="the volume to open after the typed passphrase")
         self.log("typed the recovery passphrase at the first boot's prompt; the volume opened")
