@@ -589,3 +589,9 @@ mod tests {
         assert_eq!(load(&dir).unwrap().unwrap(), counted);
     }
 }
+
+// Property tests (THREAT_MODEL.md §6). Record:
+// docs/build-records/2026-12-07-proptest-first-targets.md
+#[cfg(test)]
+#[path = "properties/claim.rs"]
+mod properties;

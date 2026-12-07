@@ -28,6 +28,8 @@ pub mod node_id;
 pub mod owner;
 pub mod pass;
 pub mod password;
+#[cfg(test)]
+mod prop;
 pub mod random;
 pub mod restart;
 pub mod serve;

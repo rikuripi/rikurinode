@@ -38,6 +38,11 @@ tracing = "=0.1.44"
 # Test-only: the UI's types from the Rust ones (D23). Record:
 # docs/build-records/2026-11-11-5c3a-ui-pipeline.md
 ts-rs = { version = "=12.0.1", features = ["serde-compat"] }
+# Test-only: seeded property tests of the parsers of untrusted input
+# (THREAT_MODEL.md §6; owner 2026-11-30, dependency approved 2026-12-06).
+# Default features off: no fork, timeout, bit-set or failure files.
+# Record: docs/build-records/2026-12-07-proptest-first-targets.md
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 
 [workspace.lints.rust]
