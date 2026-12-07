@@ -2154,6 +2154,10 @@ class Drill:
         self.write_in_vm(HOLD_FLAG, "")
         self.write_in_vm(HOLD_FIRST_DROPIN, GREENBOOT_HOLDS)
         self.vm("systemctl daemon-reload")
+        # Case 3b cuts the power moments later: on the LUKS root the unsynced hold was
+        # lost (CI run 47785956761). syncfs of the root only, never /boot's, whose
+        # durability case 3b tests through the node's own flush.
+        self.vm("sync -f %s %s" % (HOLD_FLAG, HOLD_FIRST_DROPIN))
 
     def counter_held_first(self, old_boot):
         """At the boot after old_boot, held before the node's pre-check: boot_counter
