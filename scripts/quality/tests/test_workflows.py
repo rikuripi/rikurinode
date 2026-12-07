@@ -163,13 +163,15 @@ class Image(unittest.TestCase):
         self.assertIn('--registry "$RUNNER_TEMP/sig-tools/registry"', lines)
         self.assertLess(lines.index("sha256sum --strict"), lines.index("vm_drill.py"))
 
-    def test_both_drills_install_the_forwards_nc(self):
+    def test_both_drills_install_the_forwards_nc_and_swtpm(self):
         # Repair 1 (CI run 40932208792): QEMU starts nc for each connection to the drill's registry.
+        # S5 step 3 (owner, 2026-12-07, option 1): the drill's VM has a software TPM (swtpm,
+        # approved for CI's VM tests, test only), to which the drill seals its disk.
         for path, name in ((IMAGE, "drill"), (PUBLISH, "build")):
             lines = "\n".join(job(read(path), name))
-            self.assertRegex(lines, r"apt-get install -y -q --no-install-recommends qemu-system-x86 ovmf netcat-openbsd\n",
-                             path)
-            self.assertRegex(lines, r"dpkg-query -W .* qemu-system-x86 ovmf netcat-openbsd\b", path)   # its version recorded
+            self.assertRegex(lines, r"apt-get install -y -q --no-install-recommends qemu-system-x86 ovmf netcat-openbsd"
+                             r" swtpm\n", path)
+            self.assertRegex(lines, r"dpkg-query -W .* qemu-system-x86 ovmf netcat-openbsd swtpm\b", path)   # versions recorded
 
 
     def test_the_install_job_builds_the_serial_stick_and_installs_it(self):
