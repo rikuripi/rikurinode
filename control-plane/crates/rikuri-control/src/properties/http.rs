@@ -35,6 +35,37 @@ fn jsonish() -> impl Strategy<Value = Vec<u8>> {
     .prop_map(|parts| parts.concat())
 }
 
+// A JSON object with the bodies' field names and hostile values (any text,
+// numbers, null, nesting), whole or cut anywhere: the bytes that reach each
+// field's own reading, which random bytes almost never do.
+fn objects() -> impl Strategy<Value = Vec<u8>> {
+    let value = prop_oneof![
+        "\\PC{0,12}".prop_map(serde_json::Value::from),
+        any::<i64>().prop_map(serde_json::Value::from),
+        any::<bool>().prop_map(serde_json::Value::from),
+        Just(serde_json::Value::Null),
+        prop::collection::vec("\\PC{0,6}", 0..3).prop_map(serde_json::Value::from),
+    ];
+    let key = prop::sample::select(vec![
+        "code", "password", "pass", "method", "path", "name", "x",
+    ]);
+    (
+        prop::collection::vec((key, value), 0..6),
+        any::<prop::sample::Index>(),
+        any::<bool>(),
+    )
+        .prop_map(|(pairs, cut, whole)| {
+            let map: serde_json::Map<String, serde_json::Value> =
+                pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+            let bytes = serde_json::to_vec(&map).unwrap();
+            if whole {
+                bytes
+            } else {
+                bytes[..cut.index(bytes.len() + 1)].to_vec()
+            }
+        })
+}
+
 fn each_body(bytes: &[u8]) -> Result<(), TestCaseError> {
     let (_, quick) = timed(|| {
         let _ = serde_json::from_slice::<ClaimRequest>(bytes);
@@ -50,13 +81,12 @@ fn each_body(bytes: &[u8]) -> Result<(), TestCaseError> {
 proptest! {
     #![proptest_config(config(CASES))]
 
+    // Random bytes alone never reach a field of ours (serde refuses them at the
+    // first byte), so they are mixed with JSON-like bytes and real objects.
     #[test]
-    fn any_bytes_are_read_or_refused_without_a_panic(bytes in prop::collection::vec(any::<u8>(), 0..200)) {
-        each_body(&bytes)?;
-    }
-
-    #[test]
-    fn any_jsonish_bytes_are_read_or_refused_without_a_panic(bytes in jsonish()) {
+    fn any_bytes_are_read_or_refused_without_a_panic(
+        bytes in prop_oneof![prop::collection::vec(any::<u8>(), 0..200), jsonish(), objects()],
+    ) {
         each_body(&bytes)?;
     }
 

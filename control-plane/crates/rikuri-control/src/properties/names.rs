@@ -10,18 +10,22 @@ use crate::prop::{CASES, config, timed};
 proptest! {
     #![proptest_config(config(CASES))]
 
+    // A random list is almost never valid, so the header is judged against a
+    // fixed list then: every case reaches the host and origin checks.
     #[test]
     fn any_list_and_header_are_judged_without_a_panic(list in "\\PC{0,60}", header in "\\PC{0,60}") {
-        if let Ok(names) = Names::from_list(&list) {
-            let (_, quick) = timed(|| (names.host_allowed(&header), names.origin_allowed(&header)));
-            prop_assert!(quick);
-        }
+        let names = Names::from_list(&list).unwrap_or_else(|_| Names::from_list("node.local").unwrap());
+        let (_, quick) = timed(|| (names.host_allowed(&header), names.origin_allowed(&header)));
+        prop_assert!(quick);
     }
 
     // An origin is admitted only as `https://` and an admitted host, nothing
-    // after it.
+    // after it. Random text is almost never an admitted host, so it often
+    // starts with one.
     #[test]
-    fn an_admitted_origin_is_https_and_an_admitted_host(origin in "(https?://)?[a-z0-9.:\\[\\]/-]{0,30}") {
+    fn an_admitted_origin_is_https_and_an_admitted_host(
+        origin in "(https?://)?(node\\.local|localhost|127\\.0\\.0\\.1|\\[::1\\])?[a-z0-9.:\\[\\]/-]{0,12}",
+    ) {
         let names = Names::from_list("node.local").unwrap();
         if names.origin_allowed(&origin) {
             let host = origin.strip_prefix("https://").expect("https");
