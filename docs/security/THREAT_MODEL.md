@@ -113,7 +113,7 @@ the few controls this repository already runs for its own development.
 | T16 | The backup destination is compromised or lost | The SCB is encrypted before it leaves; a UUID-identified destination; the last success shown; a missing backup alarms | 5 | The restore drill; a stale-backup alarm test | Not yet proven |
 | T17 | Tor's control port or onion keys are abused | Control-port authentication without a password file; onion keys in Tor's range only; LND reaches Tor on the private network | 3 | The stage 3 drill: unauthenticated control refused; keys unreadable from other containers | Not yet proven |
 | T18 | A detector or control stops working silently | Absence alarms: heartbeats and last-success times; security health in the status API; the assistant degraded when a detector is missing | 7, 8 | A test that a detector that stops firing is a health finding | Not yet proven |
-| T19 | Theft of the powered-off box | LND's wallet encrypted at rest; the seed off the node; the SCB off the node; the disk encrypted with LUKS, sealed to the TPM, with a recovery passphrase the owner keeps off the node (S5, §8; what the TPM checks is still the owner's choice) | 1 | A VM install test with a software TPM, then the N150: an unattended reboot opens the disk; the disk in another machine does not open without the recovery passphrase | Not yet proven |
+| T19 | Theft of the powered-off box | LND's wallet encrypted at rest; the seed off the node; the SCB off the node; the disk encrypted with LUKS, sealed to the TPM, with a recovery passphrase the owner keeps off the node (S5, §8; sealed to the Secure Boot state, PCR 7, owner 2026-12-07) | 1 | A VM install test with a software TPM, then the N150: an unattended reboot opens the disk; the disk in another machine does not open without the recovery passphrase | Not yet proven |
 | T20 | A lobby-zone helper is compromised, or fed hostile data by a feed, a filing or a chat service | Helpers in their own ranges, read-only, no capabilities, off the core network; one egress proxy with a hostname allowlist and a request log; a typed ingest route behind a credential scoped to that route; strict schemas, size and time limits, real calendar dates; no free text into assistant-reachable stores (ADR 0010, accepted 2026-10-20; EVID-05, EXEC-07, AI-02) | 5, 8 | A test that a helper has no route to the core network; a valid credential refused on another route; a forced-stale feed shown stale; a hostile-feed test set | Not yet proven |
 | T21 | A chat channel leaks content or is used to command the node | Notify only; no balances, addresses or payment details in a message; buttons open the app, where the server's checks and step-up apply; an alert counts only when delivered; delivery through Tor by default (ADR 0010, accepted 2026-10-20; HEAL-09, EXEC-04) | 7, 8 | A test that no message template contains an amount or an address; a button action without a session refused; the delivery-confirmation test | Not yet proven |
 | T22 | The egress allowlist is widened or bypassed | The allowlist ships in a release set or changes only on the owner's step-up; host firewall rules per fixed address allow nothing but the proxy; every request is logged and the log is reviewed in the weekly audit (ADR 0010, accepted 2026-10-20) | 5, 8 | From a helper, a direct connection and a host not on the list are refused; a change without step-up is refused | Not yet proven |
@@ -311,7 +311,23 @@ each one through the real entry point or a focused test.
   sealed to the TPM** ("unattended reboots; firmware change or moved disk
   needs the recovery passphrase"), built in the installer and the image as a
   high-risk task the owner merges; record
-  `docs/build-records/2026-12-07-s5-disk-encryption.md`. Still open there:
+  `docs/build-records/2026-12-07-s5-disk-encryption.md`. **The owner's
+  answers, 2026-12-07:** (1a) Secure Boot on, the disk sealed to the Secure
+  Boot state (PCR 7), GRUB's editor locked; (2) Secure Boot on for the N150
+  (the owner turned CSM off to enable it; the runbook says keep CSM off and
+  Secure Boot on); (3a) the installer shows the recovery passphrase once,
+  after ERASE, and the owner types it back before the install continues;
+  (4a) no usable TPM: the installer refuses and says how to turn the TPM on;
+  (5a) the Raspberry Pi is decided when the Pi image is built (options then:
+  a TPM module on GPIO, a passphrase at every boot, a key fetched from
+  another node, none); no Pi encryption now. The owner's N150 firmware
+  shows TPM 2.0, on. `swtpm` (Ubuntu's package) approved for CI's VM test,
+  test only. Built in steps, each high-risk, the owner merging: first the
+  installer's refusal without a TPM 2.0 or with Secure Boot off, and CI's
+  install test under Secure Boot with a software TPM
+  (`docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md`); then
+  the LUKS volume, the recovery passphrase and the first-boot TPM
+  enrolment. Before the answers, still open there were:
   what the TPM checks (Secure Boot state only, or the boot chain too), Secure
   Boot on the N150, how the owner receives the recovery passphrase, a machine
   without a usable TPM, and the Raspberry Pi, which has none. Found

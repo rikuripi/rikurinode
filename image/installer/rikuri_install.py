@@ -9,8 +9,11 @@
 On the live system of the USB stick, on its one console, with no network: it
 finds the machine's internal disks and names each (model, size, serial). With
 several, the person types the number of one; with one, there is nothing to
-pick. It erases that disk only when the person then types ERASE and presses
-Enter. Then it installs
+pick. Before it names any disk, it refuses a machine without a usable TPM
+2.0 or with Secure Boot off: the node's disk is to be locked with LUKS,
+sealed to the TPM and the Secure Boot state (S5; owner, 2026-12-06 and
+2026-12-07). It erases that disk only when the person then types ERASE and
+presses Enter. Then it installs
 the node image the stick carries, read-only, with the image's own `bootc
 install to-disk`, under the fixed name `TARGET` the node updates from, and
 writes the node's entry into the firmware. Every refusal, and a failed
@@ -25,7 +28,8 @@ stick it cannot find, end the same way.
 the console (tty1, the screen, for the published stick; ttyS0 for CI's test),
 the kernel line image-builder puts on the stick, and the target name.
 Tests: image/tests/test_installer.py; in a VM: image/drill/install_test.py.
-Record: docs/build-records/2026-10-29-install-media.md
+Records: docs/build-records/2026-10-29-install-media.md,
+docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md
 """
 from __future__ import annotations
 
@@ -52,6 +56,10 @@ LABEL = "RIKURI-NODE"
 REPO = "ghcr.io/rikuripi/rikurinode"
 CONSOLES = {"tty1": ("console=tty0 quiet", []), "ttyS0": ("console=ttyS0", ["console=ttyS0"])}
 CONFIRM = "ERASE"
+# The firmware's Secure Boot variable (the EFI global variable GUID): 4 bytes of attributes, then 1 when on.
+SECURE_BOOT_VAR = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+TPM_VERSION = "/sys/class/tpm/tpm0/tpm_version_major"
+TPM_DEVICE = "/dev/tpmrm0"   # the kernel's TPM resource manager, which systemd-cryptenroll uses
 POWER_OFF_AFTER_S = 15   # time to read INSTALLED; then it powers off, so it never starts the stick again
 
 TITLE = "Rikuri Node installer"
@@ -63,6 +71,14 @@ SEVERAL_DISKS = "This machine has more than one internal disk. Pick the one for 
 PICK = "Type the number of the disk to erase and press Enter. Anything else stops: "
 NO_STICK = "The installer cannot tell which disk is this USB stick, so it erases none. Nothing was erased."
 DAMAGED = "This USB stick is damaged or incomplete. Nothing was erased. Write the stick again from the downloaded file."
+NO_TPM = ("This machine has no TPM 2.0 the installer can use, or it is switched off. Rikuri Node needs it "
+          "to lock its disk. Nothing was erased. To turn it on: power off, then start the machine and press "
+          "Delete (on some machines F2) to open its firmware settings. Find the setting named TPM, PTT, fTPM "
+          "or Security Device Support, set it to Enabled, save, and start again from the stick.")
+NO_SECURE_BOOT = ("Secure Boot is off on this machine. Rikuri Node needs it on to keep its disk locked. "
+                  "Nothing was erased. To turn it on: power off, then start the machine and press Delete "
+                  "(on some machines F2) to open its firmware settings. Set CSM (or Legacy boot) to Disabled "
+                  "and Secure Boot to Enabled, with its standard keys; save, and start again from the stick.")
 INSTALLING = "Installing. This takes a few minutes; do not power off."
 FAILED = ("The install failed. The disk may be partly erased; nothing else was changed. "
           "Power off, then start again from the stick.")
@@ -129,6 +145,16 @@ def picked(answer, count: int):
 
 def confirmed(answer) -> bool:
     return isinstance(answer, str) and answer.strip() == CONFIRM
+
+
+def secure_boot_on(data) -> bool:
+    """The SecureBoot variable's content: 4 bytes of attributes, then the value, 1 when on."""
+    return isinstance(data, bytes) and len(data) == 5 and data[4] == 1
+
+
+def tpm2_usable(version, device) -> bool:
+    """A TPM 2.0 (sysfs tpm_version_major "2") with the kernel's resource manager device."""
+    return device is True and isinstance(version, str) and version.strip() == "2"
 
 
 def _check_target(target):
@@ -202,6 +228,22 @@ def run(m) -> int:
     if not ids or len(ids) != 1:
         _stop(m, DAMAGED)
         return 2
+    # Before any disk is named: the node's disk is to be locked to this TPM and the Secure Boot
+    # state (S5). An answer it cannot read is a refusal, never a guess.
+    try:
+        tpm = tpm2_usable(m.tpm_version(), m.tpm_device())
+    except OSError:
+        tpm = False
+    if not tpm:
+        _stop(m, NO_TPM)
+        return 9
+    try:
+        secure = secure_boot_on(m.secure_boot())
+    except OSError:
+        secure = False
+    if not secure:
+        _stop(m, NO_SECURE_BOOT)
+        return 10
     try:
         tree = json.loads(m.lsblk())
         boot = boot_disk(tree, m.live_source())
@@ -306,6 +348,17 @@ class System:
     def live_source(self):
         r = subprocess.run(["findmnt", "-n", "-o", "SOURCE", LIVE], capture_output=True, text=True)
         return r.stdout.strip() if r.returncode == 0 else ""
+
+    def tpm_version(self):
+        with open(TPM_VERSION, encoding="ascii", errors="replace") as f:
+            return f.read()
+
+    def tpm_device(self):
+        return os.path.exists(TPM_DEVICE)
+
+    def secure_boot(self):
+        with open(SECURE_BOOT_VAR, "rb") as f:
+            return f.read()
 
     def say(self, text):
         print(text, flush=True)
