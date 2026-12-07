@@ -1209,6 +1209,72 @@ class TypePassphrase(unittest.TestCase):
                 drill.type_passphrase()
         self.assertIn("open", str(e.exception))
 
+    # CI run 47912483217 (PR #197 at d51cfee), its serial-1.log, lines 786, 811, 812, 829 and 830
+    # byte for byte: the console interleaves systemd's status lines with the kernel's copy of the
+    # journal and drops characters, so systemd's "Finished systemd-cryptsetup@" came out with two
+    # spaces in one copy and a colour code in the other, and the drill timed out though the volume
+    # opened four seconds after the typing.
+    RUN_47912483217 = (
+        "\x1b[0;1;39mPlease enter passphrase for disk root (luks-2f9d5042-f208-4aea-9[    3.713398]"
+        " systemd-tty-ask-password-agent[475]: Starting password query on /dev/ttyS0.\n"
+        "\x1b[K[\x1b[0;32m  OK  \x1b[0m] Finish[   11.297718] systemd[1]: Finished  systemd-cryptsetup@luks"
+        "\\x2d2f9d5042\\x2df208\\x2d4aea\\x2d94b4\\x2df8627c8b1a7f.service - Cryptography Setup for"
+        " luks-2f9d5042-f208-4aea-94b4-f8627c8b1a7f.\n"
+        "ed \x1b[0;1;39msystemd-cryptsetup@luks\\x…\x1b[0m9d5042-f208-4aea-94b4-f8627c8b1a7f.\n"
+        "[\x1b[0;32m  OK  \x1b[[   15.368740] systemd[1]: Reached target initrd-root-device.target"
+        " - Initrd Root Device.\n"
+        "0m] Reached target \x1b[0;1;39minitrd-root-device.target\x1b[0m - Initrd Root Device.\n")
+    PROMPT = RUN_47912483217.splitlines()[0] + "\n"
+
+    def typed_into(self, text):
+        """type_passphrase against a console log that reads `text` from the start; DrillFailure
+        when it does not see the volume open."""
+        drill = d.Drill("localhost/rikuri-os:ci", self.work, self.work)
+        drill.log = lambda message: None
+        drill.passphrase = KEY
+        drill.serial_text = lambda: text
+        drill.prompt_wait = drill.unlock_wait = 0
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(drill.console)
+            try:
+                server.listen(1)
+                drill.type_passphrase()
+            finally:
+                os.unlink(drill.console)   # the next subtest binds the same path
+
+    def test_the_volume_opened_in_ci_run_47912483217(self):
+        try:
+            self.typed_into(self.RUN_47912483217)
+        except d.DrillFailure as e:
+            self.fail("run 47912483217's volume opened, the drill said: %s" % e)
+
+    def test_each_sign_of_the_open_volume_is_enough_alone(self):
+        lines = self.RUN_47912483217.splitlines()
+        for line in (lines[1], lines[3], lines[4]):   # the kernel's copies, and a status line
+            with self.subTest(line=line):
+                try:
+                    self.typed_into(self.PROMPT + line + "\n")
+                except d.DrillFailure as e:
+                    self.fail("%r says the volume opened; the drill said: %s" % (line, e))
+
+    def test_lines_that_do_not_say_the_volume_opened(self):
+        for line in (
+            # CI run 47777643583 (8 of 72 characters arrived; the volume never opened):
+            "[    3.754072] systemd[1]: Starting systemd-cryptsetup@luks\\x2d824a3339.service",
+            "g \x1b[0;1;39msystemd-cryptsetup@luks\\x…\x1b[0m3339-9c3e-4b1d-bab1-9f968703e",
+            "dracut-initqueue[472]: Failed to start systemd-cryptsetup@luks\\\\x2d824a3339.service",
+            # reached even when the unit fails; printed for a wrong passphrase too:
+            "[  OK  ] Reached target cryptsetup.target - Local Encrypted Volumes.",
+            "systemd-tty-ask-password-agent[475]: Password query on /dev/ttyS0 finished successfully.",
+            # at the switch to the real root, and the same line with characters lost (run 47912483217):
+            "[  OK  ] Stopped target initrd-root-device.target - Initrd Root Device.",
+            "[   42.549033] systeeed target initrd-root-device.target - Initrd Root Device.",
+        ):
+            with self.subTest(line=line):
+                with self.assertRaises(d.DrillFailure) as e:
+                    self.typed_into(self.PROMPT + line + "\n")
+                self.assertIn("open", str(e.exception))
+
     def test_no_prompt_no_typing(self):
         drill = self.drill(["Booting\n"] * 1000)
         drill.prompt_wait = 0
@@ -1219,6 +1285,14 @@ class TypePassphrase(unittest.TestCase):
     def test_the_prompt(self):
         for line in ("Please enter passphrase for disk luks-x:", "🔐 Please enter passphrase for disk root (luks-x):"):
             self.assertTrue(d.PASSPHRASE_PROMPT.search(line), line)
+        # The same console as the unlock lines (run 47912483217): spaces doubled, colour codes inside.
+        for line in ("Please enter passphrase  for disk luks-x:",
+                     "Please enter passphrase \x1b[0;1;39mfor disk\x1b[0m luks-x:"):
+            with self.subTest(line=line):
+                try:
+                    self.typed_into(line + "\n" + self.RUN_47912483217.splitlines()[4])
+                except d.DrillFailure as e:
+                    self.fail("%r is the prompt; the drill said: %s" % (line, e))
         for line in ("Reached target cryptsetup.target", "passphrase", ""):
             self.assertFalse(d.PASSPHRASE_PROMPT.search(line), line)
 
