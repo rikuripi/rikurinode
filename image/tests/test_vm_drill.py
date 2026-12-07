@@ -596,8 +596,9 @@ class RollbackRule(unittest.TestCase):
         calls = {n.func.attr for n in ast.walk(ast.parse(words[3]))
                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
         self.assertIn("edit_grubenv", calls)
-        source = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "rootfs", "usr", "libexec",
-                                   "rikuri", "greenboot-unapplied-update"), encoding="utf-8").read()
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "rootfs", "usr", "libexec",
+                               "rikuri", "greenboot-unapplied-update"), encoding="utf-8") as f:
+            source = f.read()
         self.assertIn("def edit_grubenv(run, mountinfo, args, what: str, otherwise: str) -> int:", source)
         self.assertIn("def read_mountinfo()", source)
         self.assertIn("def default_run(argv)", source)
@@ -3004,6 +3005,14 @@ class Case3b(unittest.TestCase):
         self.assertIn("no FAILED line from the node's write: False", detail)
         self.assertIn("no FAILED line from the node's write: True", self.ok()[1])
 
+    def test_a_failed_line_after_another_line_fails(self):
+        # The own-flush-failure verifier, Minor 1 (docs/build-records/2026-11-22-case3b-own-flush-failure.md):
+        # a check of the first line of `said` alone survived; here another line comes first.
+        said = "rikuri-unapplied-update: something\nrikuri-unapplied-update: FAILED to write grubenv's journal home\nrc=0\n"
+        ok, detail = self.ok(said=said)
+        self.assertFalse(ok, detail)
+        self.assertIn("no FAILED line from the node's write: False", detail)
+
     def test_the_flush_must_have_run(self):
         for state in ("", "ActiveState=inactive\nResult=success\n", "ActiveState=failed\nResult=exit-code\n",
                       "ActiveState=active\nResult=exit-code\n"):
@@ -3044,8 +3053,9 @@ class Case3b(unittest.TestCase):
 
     def test_the_case_s_journal_search_holds_both(self):
         self.assertEqual(d.CASE3B_JOURNAL.split("|"), d.FLUSH_FAILED.split("|") + [d.LEFT_WRITABLE])
-        source = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "rootfs", "usr", "libexec",
-                                   "rikuri", "greenboot-unapplied-update"), encoding="utf-8").read()
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "rootfs", "usr", "libexec",
+                               "rikuri", "greenboot-unapplied-update"), encoding="utf-8") as f:
+            source = f.read()
         self.assertIn('log("%s in this unit' % d.LEFT_WRITABLE, source)
 
     NOT_SEARCHED = ("rc=2\n", "rc=1\nstderr: Failed to compile pattern\n", "a line\n", "", None)

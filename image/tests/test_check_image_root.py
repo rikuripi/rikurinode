@@ -1853,10 +1853,20 @@ class SshdOff(unittest.TestCase):
 
     def test_an_earlier_preset_that_disables_or_ignores_it_still_needs_the_image_s(self):
         # Only the image's own line counts as the decision: another file may be removed by an update.
-        self.root.write("usr/lib/systemd/system-preset/05-early.preset", "disable sshd.service\n")
-        found = self.sshd()
-        self.assertTrue(any("sshd.service: the first preset for it is disable, in "
-                            "usr/lib/systemd/system-preset/05-early.preset" in f for f in found), found)
+        # The `ignore` case: the sshd check's verifier, nit 2 (docs/build-records/2026-11-24-sshd-off-by-default.md).
+        for verb in ("disable", "ignore"):
+            with self.subTest(verb=verb):
+                self.root.write("usr/lib/systemd/system-preset/05-early.preset", verb + " sshd.service\n")
+                found = self.sshd()
+                self.assertTrue(any("sshd.service: the first preset for it is %s, in "
+                                    "usr/lib/systemd/system-preset/05-early.preset" % verb in f for f in found), found)
+
+    def test_a_linked_preset_file_is_a_finding(self):
+        # The sshd check's verifier, nit 2: systemd would read a linked preset file, this check cannot.
+        rel = "etc/systemd/system-preset/05-early.preset"
+        self.root.link(rel, "/usr/lib/systemd/system-preset/" + os.path.basename(self.FEDORA))
+        self.assertIn(rel + ": a link, or not a regular file: systemd would read it, this check cannot",
+                      cir.check_sshd_off(self.root.path))
 
     def test_a_later_line_does_not_count(self):
         self.root.write(SSHD_PRESET, "disable sshd.service\ndisable sshd.socket\n")
@@ -1880,6 +1890,11 @@ class SshdOff(unittest.TestCase):
                  ("c", "enable sshd.service\n")]
         self.assertEqual(cir.preset_decisions(files, ("sshd.service", "sshd.socket", "none.service")),
                          {"sshd.service": ("disable", "b"), "sshd.socket": ("disable", "b")})
+
+    def test_a_line_of_one_word_is_skipped(self):
+        # The sshd check's verifier, nit 2: `len(words) < 2` as `< 1` survived.
+        self.assertEqual(cir.preset_decisions([("a", "enable\ndisable sshd.service\n")], ("sshd.service",)),
+                         {"sshd.service": ("disable", "a")})
 
 
 class BootCounter(unittest.TestCase):
@@ -2002,6 +2017,15 @@ class GrubenvFlush(unittest.TestCase):
         self.finds(GRUBENV_FLUSH_WANTS + ": points to ../rikuri-boot-cause.service")
         self.root.link(GRUBENV_FLUSH_WANTS, "/" + GRUBENV_FLUSH_UNIT)
         self.assertEqual(cir.check_grubenv_flush(self.root.path), [])
+
+    def test_a_linked_wants_folder(self):
+        # The grubenv flush's verifier, Minor 1 (docs/build-records/2026-11-21-grubenv-flush.md):
+        # `hit is None or` survived, as BootCounter's test of the same shape kills it there.
+        wants = os.path.dirname(GRUBENV_FLUSH_WANTS)
+        elsewhere = os.path.join(os.path.dirname(wants), "elsewhere.wants")
+        os.rename(os.path.join(self.root.path, wants), os.path.join(self.root.path, elsewhere))
+        self.root.link(wants, os.path.basename(elsewhere))
+        self.finds(GRUBENV_FLUSH_WANTS + ": not a link")
 
     def test_the_unit_is_a_closed_world(self):
         good = shipped_file(GRUBENV_FLUSH_UNIT).decode("ascii")
