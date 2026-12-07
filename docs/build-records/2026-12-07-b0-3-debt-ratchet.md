@@ -35,7 +35,7 @@
 - [x] Targeted tests: `python3 -m unittest scripts/quality/tests/test_debt_ratchet.py scripts/quality/tests/test_workflows.py` → `Ran 78 tests ... OK`.
 - [x] Real entry point, on a clone at ce7c5ff with the change's files: clean passes; one new `#[allow]` fails and lists all 12 hits; one `# noqa` removed fails asking to lower the floor to 35. Output: `evidence/2026-12-07-b0-3-debt-ratchet/real-entry-point.out`.
 - [x] Hand mutants of the checks (10, all killed after one repair below): `evidence/2026-12-07-b0-3-debt-ratchet/hand-mutants.out`. The first run left two survivors: "symlinks followed" (the test's link pointed at a file with no debt; now it points at one with a `# noqa`) and "basename globs dropped" (that branch was dead: fnmatch's `*` crosses `/`, so it was removed).
-- [ ] Local full gate on the committed tree: see the evidence log.
+- [x] Local full gate on 3b5c0e3 (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server): `full-gate: all 11 steps passed`, exit 0, step 4 printing `debt-ratchet: ok, 10 counters at their floors`. Output (passing render-test lines dropped): `evidence/2026-12-07-b0-3-debt-ratchet/full-gate-3b5c0e3.out`. CI stays the reference run.
 - [ ] `Full gate (Ubuntu)` on the PR head: to come (CI).
 - [ ] Verifier pass: to come (the conductor).
 

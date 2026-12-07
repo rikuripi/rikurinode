@@ -1,0 +1,1221 @@
+
+== 1/11 pinned tools
+
+== 2/11 AI-session guard: wired to the tools in its matcher, hooks on; policy as generated; every example and failure mode
+...fix-lock ENGAGED for docs/build-records/a.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/a.md)
+fix-lock ENGAGED for docs/build-records/b.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/b.md)
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/x.md)
+usage: guard.py fix-lock on <build-record> | off [--session <id> | --global] | status
+.fix-lock NOT engaged — cannot read /home/hermes/.hermes/cache/scratch/tmpkyiza1a3/guard-config.json: guard-config.json: 'fix_lock_preflight' must be a list of argv lists, e.g. [["node", "scripts/quality-ratchet.mjs"]]
+Nothing was changed. Fix it first, then engage.
+.fix-lock NOT engaged — preflight /home/hermes/.hermes/installs/019d0d114d22b7e6/environments/1ec14a1d7ab9451483e633e7a11269cc/venv/bin/python3 -c import sys; sys.exit(3) failed (exit 3):
+
+Nothing was changed. Fix it first, then engage.
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+..............................................................fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+..fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/a.md)
+...fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/b.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/owner.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/b.md)
+fix-lock released (docs/build-records/a.md)
+fix-lock released (docs/build-records/owner.md)
+...fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/b.md (this session) — test files, inline tests and baselines are now read-only
+.fix-lock ENGAGED for docs/build-records/owner.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+.......profile: stable
+profile: stable -> development
+profile: development -> stable
+usage: guard.py profile [stable | development]
+.....
+----------------------------------------------------------------------
+Ran 91 tests in 28.872s
+
+OK
+
+== 3/11 the quality tools' own tests (hygiene, guard wiring, guard policy, test-safety layer), and the OS image check's
+........................................claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions must be an object
+.claude/settings.local.json: permissions.allow must be a list of rules
+.claude/settings.local.json: env must be an object
+.claude/settings.local.json: hooks must be an object
+.claude/settings.local.json: hooks.PreToolUse must be a list
+.claude/settings.local.json: permissions.defaultMode ["default"] is not one this check allows (allowed: acceptEdits, default, manual, plan)
+.claude/settings.local.json: permissions.defaultMode {"default": true} is not one this check allows (allowed: acceptEdits, default, manual, plan)
+..claude/settings.local.json: apiKeyHelper is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: statusLine is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: fileSuggestion is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: enabledPlugins is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: extraKnownMarketplaces is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: enableAllProjectMcpServers is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: otelHeadersHelper is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: newKey is not a settings key this check knows to leave the guard and the sandbox alone
+.....claude/settings.local.json: the local settings may not add a PreToolUse hook
+.claude/settings.local.json: the local settings may not add a PreToolUse hook
+.claude/settings.local.json: a PermissionRequest hook could answer the guard's ask
+.claude/settings.local.json: a Stop hook is refused: only the guard's PreToolUse hook is wired here (a hook may run a command, a prompt, an agent, an HTTP request or an MCP tool)
+....claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions.allow Edit(//home/junc/rikuri/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch(domain:*): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+...claude/settings.local.json: env.CLAUDE_CODE_DISABLE_SANDBOX names the sandbox or hooks
+.claude/settings.local.json: env.SANDBOX_RUNTIME names the sandbox or hooks
+.claude/settings.local.json: env.CLAUDE_CODE_HOOKS names the sandbox or hooks
+...claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions.additionalDirectories is refused: it adds directories to the permission scope
+.....claude/settings.local.json: permissions.allow Edit: no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Edit(//home/junc/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Write(/tmp/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow MultiEdit(**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow NotebookEdit(**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch: no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch(domain:*): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Read(//home/junc/rikuri/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+...claude/settings.local.json: disableAllHooks is set — no hook runs, the guard included
+.....claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+./dev/null: cannot read the settings (Expecting value: line 1 column 1 (char 0))
+................................................................................................................................/home/hermes/.hermes/tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 503: 'down'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.................................
+----------------------------------------------------------------------
+Ran 223 tests in 28.759s
+
+OK
+rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 1790050000); no clean shutdown after the last heartbeat at 1790050000
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-jkeo6xug/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: this boot's cause could not be written to /home/hermes/.hermes/cache/scratch/boot-cause-jkeo6xug/run/rikuri-boot-cause/this-boot.json ([Errno 17] File exists: '/home/hermes/.hermes/cache/scratch/boot-cause-jkeo6xug/run/rikuri-boot-cause'); the owner will be told it is unknown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; the heartbeat cannot be read: Too many levels of symbolic links
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: this boot (11111111-1111-4111-8111-111111111111) is already recorded
+.rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-51mua62u/var/lib/rikuri/boot-cause/history.jsonl cannot be read (not a regular file); nothing recorded
+rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-51mua62u/var/lib/rikuri/boot-cause/history.jsonl cannot be read (longer than 4194304 bytes); nothing recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-s8vsa5zq/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: update-applied (last alive at 2000); the deployment changed from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-_npsr7lp/var/lib/rikuri/boot-cause/shutdown
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-pypvr49h/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 2600); no clean shutdown after the last heartbeat at 2600
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+.rikuri-boot-cause: the boot id cannot be read; nothing recorded
+rikuri-boot-cause: the boot id cannot be read; no shutdown mark written
+.rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-p9huvp5k/var/lib/rikuri/boot-cause/history.jsonl cannot be read (not a regular file); nothing recorded
+rikuri-boot-cause: the boot id cannot be read; nothing recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 2600); no clean shutdown after the last heartbeat at 2600
+.rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-yaulms3m/var/lib/rikuri/boot-cause/shutdown
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-uuxd_f85/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-156dy863/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: this boot (11111111-1111-4111-8111-111111111111) is already recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat; 1 history line(s) did not read
+............................rikuri-boot-cause: FAILED to write the shutdown mark: [Errno 30] Read-only file system
+.rikuri-boot-cause: FAILED to record why the last boot ended: RuntimeError('boom')
+.usage: boot-cause boot|shutdown
+usage: boot-cause boot|shutdown
+usage: boot-cause boot|shutdown
+....................................................................................................................................................................................................................................................rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmp1ij3kkpr/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmp1ij3kkpr/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmp1ij3kkpr/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmp1ij3kkpr/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmp1ij3kkpr/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmp1ij3kkpr/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmp1ij3kkpr/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpt3ptw9um/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpt3ptw9um/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpt3ptw9um/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+.rikuri-unapplied-update: FAILED to arm boot_counter (exit 1); boots counted as greenboot counts them
+.rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: no update noted at this shutdown; nothing to arm
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp9gx0rre7/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+.rikuri-unapplied-update: the trigger 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' no longer names the noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing armed
+.rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmplj48y8ow/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=failed Result=exit-code ActiveEnterTimestampMonotonic=1500000 InactiveEnterTimestampMonotonic=9000000); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=inactive Result=success ActiveEnterTimestampMonotonic=0 InactiveEnterTimestampMonotonic=0); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=active Result=success ActiveEnterTimestampMonotonic=1500000 InactiveEnterTimestampMonotonic=9000000); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (kept staged: locked for finalization, downloaded only); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmp0yx217qv/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmp0yx217qv/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: the trigger '' no longer names the noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing armed
+.rikuri-unapplied-update: no update noted at this shutdown; nothing to arm
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (systemctl exit 1); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); boots counted as greenboot counts them
+..............................rikuri-unapplied-update: FAILED to note update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in /home/hermes/.hermes/cache/scratch/tmp4u_0l2rn/run/rikuri-boot-counter/staged: [Errno 20] Not a directory: '/home/hermes/.hermes/cache/scratch/tmp4u_0l2rn/run/rikuri-boot-counter'; nothing will be armed
+.rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+.rikuri-unapplied-update: the trigger sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc does not name the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted
+.rikuri-unapplied-update: bootc status names no deployment for the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted, so nothing will be armed
+rikuri-unapplied-update: bootc status names no deployment for the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted, so nothing will be armed
+.rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmp5txv95nj/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmp5txv95nj/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmp5txv95nj/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmp5txv95nj/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+.rikuri-unapplied-update: no rollback trigger set; nothing to note
+.rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+...rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); nothing noted, so nothing will be armed
+.rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+.....rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+..rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpwr93zekh/lib/rikuri/update-not-applied
+rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpwr93zekh/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpkvl7ee15/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to remount /boot writable (exit 32); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); greenboot decides
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); greenboot decides
+.rikuri-unapplied-update: unknown: no deployments listed
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: no rollback trigger set; nothing to do
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+rikuri-unapplied-update: no rollback trigger set; nothing to do
+rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to remount /boot writable (exit 32); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpms_64n0v/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp84z6c7zn/lib/rikuri/update-not-applied
+..rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpk68f0s6v/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: unknown: no deployments listed
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp45lnkjiw/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: this boot followed a clean; it counts
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: FAILED to give back a boot (exit 1); this boot counts against update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 1 -> 2 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmp96e7aaxp/lib/rikuri/boot-count-given-back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: given back, but the record /home/hermes/.hermes/cache/scratch/tmpbufrahhb/lib/rikuri/boot-count-given-back could not be written: [Errno 21] Is a directory: '/home/hermes/.hermes/cache/scratch/tmpbufrahhb/lib/rikuri/boot-count-given-back'
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp5am8gn5k/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 0 -> 1 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmp5sdn_kb2/lib/rikuri/boot-count-given-back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 1 -> 2 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmp1vijdkju/lib/rikuri/boot-count-given-back
+.......................................................### Install test
+....................................................................................................................................................................................................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 867 tests in 36.338s
+
+OK
+
+== 4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors
+debt-ratchet: rust_lint_allows: 11 (floor 11) in 51 files
+debt-ratchet: rust_ignored_tests: 0 (floor 0) in 51 files
+debt-ratchet: python_test_skips: 4 (floor 4) in 38 files
+debt-ratchet: python_noqa: 36 (floor 36) in 38 files
+debt-ratchet: python_shell_calls: 2 (floor 2) in 38 files
+debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+debt-ratchet: ts_any: 0 (floor 0) in 38 files
+debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+debt-ratchet: todo_markers: 0 (floor 0) in 139 files
+debt-ratchet: ok, 10 counters at their floors
+
+== 5/11 shell lint
+
+== 6/11 whitespace errors in every tracked file, committed or not
+
+== 7/11 secret scan of history
+[90m10:33PM[0m [32mINF[0m [1m898 commits scanned.[0m
+[90m10:33PM[0m [32mINF[0m [1mscanned ~21043179 bytes (21.04 MB) in 1.4s[0m
+[90m10:33PM[0m [32mINF[0m [1mno leaks found[0m
+
+== 8/11 the setup pages: locked packages, type check and build, then the render tests at phone, tablet and desktop widths (pinned images, no network after the install)
+
+added 53 packages in 2s
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm_audit: npm audit: 0 advisories, all recorded exceptions
+
+> rikuri-ui@0.0.0 check
+> svelte-check --fail-on-warnings
+
+Loading svelte-check in workspace: /ui
+Getting Svelte diagnostics...
+
+svelte-check found 0 errors and 0 warnings
+
+> rikuri-ui@0.0.0 build
+> vite build
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./src/csp" without a file extension (vite.config.ts:7:21). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+vite v8.3.5 building client environment for production...
+transforming...
+rendering chunks...
+computing gzip size...
+dist/index.html                                       0.65 kB │ gzip:  0.35 kB
+dist/cert.html                                        0.68 kB │ gzip:  0.37 kB
+dist/assets/fredoka-latin-600-normal-C4zohCW5.woff2  16.46 kB
+dist/assets/inter-latin-400-normal-C38fXH4l.woff2    23.66 kB
+dist/assets/inter-latin-600-normal-LgqL8muc.woff2    24.45 kB
+dist/assets/cert-D_X7HbnA.css                         2.07 kB │ gzip:  0.67 kB
+dist/assets/Header-B4NU95sj.css                       3.90 kB │ gzip:  1.29 kB
+dist/assets/index-B0k95Qy3.css                        5.49 kB │ gzip:  1.08 kB
+dist/assets/cert-DUF3nrbJ.js                          2.44 kB │ gzip:  1.20 kB
+dist/assets/index-DkZf2fqs.js                        23.05 kB │ gzip:  7.35 kB
+dist/assets/Header-Djs2dTo7.js                       50.79 kB │ gzip: 19.47 kB
+
+
+> rikuri-ui@0.0.0 test:render
+> playwright test
+
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./src/csp" without a file extension (vite.config.ts:7:21). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+Running 607 tests using 2 workers
+
+
+  607 passed (2.1m)
+
+== 9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded thread_local v1.1.10
+  Downloaded cfg-if v1.0.5
+  Downloaded lazy_static v1.5.1
+  Downloaded quote v1.0.47
+  Downloaded tracing-log v0.2.0
+  Downloaded valuable v0.1.1
+  Downloaded tracing-attributes v0.1.31
+  Downloaded unicode-ident v1.0.27
+  Downloaded pin-project-lite v0.2.19
+  Downloaded smallvec v1.16.3
+  Downloaded sharded-slab v0.1.7
+  Downloaded tower-layer v0.3.3
+  Downloaded futures-task v0.3.34
+  Downloaded getrandom v0.2.17
+  Downloaded minimal-lexical v0.2.1
+  Downloaded tracing-core v0.1.36
+  Downloaded once_cell v1.21.4
+  Downloaded log v0.4.34
+  Downloaded proc-macro2 v1.0.107
+  Downloaded memchr v2.8.3
+  Downloaded thiserror v2.0.21
+  Downloaded slab v0.4.12
+  Downloaded tracing-subscriber v0.3.23
+  Downloaded pem v4.0.0
+  Downloaded syn v2.0.119
+  Downloaded signal-hook-registry v1.4.8
+  Downloaded sync_wrapper v1.0.2
+  Downloaded untrusted v0.9.0
+  Downloaded windows-targets v0.52.6
+  Downloaded syn v3.0.9
+  Downloaded winapi-util v0.1.11
+  Downloaded rand_xorshift v0.5.0
+  Downloaded nu-ansi-term v0.50.3
+  Downloaded futures-core v0.3.34
+  Downloaded asn1-rs-impl v0.2.0
+  Downloaded windows-link v0.2.1
+  Downloaded tower-service v0.3.3
+  Downloaded subtle v2.6.1
+  Downloaded asn1-rs-derive v0.6.0
+  Downloaded rusticata-macros v4.1.0
+  Downloaded rustls-webpki v0.103.16
+  Downloaded powerfmt v0.2.1
+  Downloaded zeroize v1.9.1
+  Downloaded rustls-pki-types v1.15.1
+  Downloaded itoa v1.0.18
+  Downloaded secrecy v0.10.3
+  Downloaded rand_core v0.10.1
+  Downloaded wasi v0.11.1+wasi-snapshot-preview1
+  Downloaded ts-rs-macros v12.0.1
+  Downloaded tokio-rustls v0.26.6
+  Downloaded deranged v0.5.9
+  Downloaded der-parser v10.0.0
+  Downloaded unarray v0.1.4
+  Downloaded httpdate v1.0.3
+  Downloaded num-conv v0.2.2
+  Downloaded core_detect v1.0.0
+  Downloaded tokio-macros v2.7.2
+  Downloaded matchers v0.2.0
+  Downloaded time-core v0.1.9
+  Downloaded find-msvc-tools v0.1.15
+  Downloaded ctutils v0.4.4
+  Downloaded ts-rs v12.0.1
+  Downloaded thiserror-impl v2.0.21
+  Downloaded shlex v2.0.1
+  Downloaded autocfg v1.5.1
+  Downloaded errno v0.3.14
+  Downloaded synstructure v0.13.2
+  Downloaded num-integer v0.1.47
+  Downloaded cpufeatures v0.3.1
+  Downloaded termcolor v1.4.1
+  Downloaded oid-registry v0.8.1
+  Downloaded displaydoc v0.2.7
+  Downloaded data-encoding v2.11.1
+  Downloaded http-body v1.1.0
+  Downloaded bit-vec v0.9.1
+  Downloaded bytes v1.12.1
+  Downloaded zmij v1.0.23
+  Downloaded yasna v0.6.0
+  Downloaded time-macros v0.2.32
+  Downloaded serde_derive v1.0.229
+  Downloaded rcgen v0.14.10
+  Downloaded percent-encoding v2.3.2
+  Downloaded serde_core v1.0.229
+  Downloaded socket2 v0.6.5
+  Downloaded num-traits v0.2.19
+  Downloaded tracing v0.1.44
+  Downloaded tower v0.5.3
+  Downloaded asn1-rs v0.7.2
+  Downloaded crypto-common v0.2.2
+  Downloaded serde v1.0.229
+  Downloaded x509-parser v0.18.1
+  Downloaded password-hash v0.6.1
+  Downloaded block-buffer v0.12.1
+  Downloaded atomic-waker v1.1.2
+  Downloaded mime v0.3.17
+  Downloaded nom v7.1.3
+  Downloaded mio v1.2.4
+  Downloaded num-bigint v0.4.8
+  Downloaded aho-corasick v1.1.5
+  Downloaded getrandom v0.4.3
+  Downloaded serde_json v1.0.157
+  Downloaded futures-util v0.3.34
+  Downloaded cc v1.9.0
+  Downloaded http-body-util v0.1.5
+  Downloaded cmov v0.5.4
+  Downloaded serde_path_to_error v0.1.20
+  Downloaded digest v0.11.3
+  Downloaded axum-core v0.5.6
+  Downloaded phc v0.6.1
+  Downloaded r-efi v6.0.0
+  Downloaded blake2 v0.11.0
+  Downloaded time v0.3.55
+  Downloaded argon2 v0.6.0
+  Downloaded hybrid-array v0.4.15
+  Downloaded chacha20 v0.10.2
+  Downloaded matchit v0.8.4
+  Downloaded base64ct v1.8.3
+  Downloaded regex-syntax v0.8.11
+  Downloaded rustls v0.23.46
+  Downloaded bitflags v2.13.2
+  Downloaded windows_x86_64_gnullvm v0.52.6
+  Downloaded rand v0.10.4
+  Downloaded httparse v1.10.1
+  Downloaded windows_aarch64_gnullvm v0.52.6
+  Downloaded windows_i686_gnullvm v0.52.6
+  Downloaded base64 v0.23.1
+  Downloaded typenum v1.20.1
+  Downloaded hyper-util v0.1.21
+  Downloaded http v1.5.0
+  Downloaded regex-automata v0.4.18
+  Downloaded hyper v1.12.0
+  Downloaded axum v0.8.9
+  Downloaded proptest v1.12.0
+  Downloaded windows_x86_64_msvc v0.52.6
+  Downloaded windows_x86_64_gnu v0.52.6
+  Downloaded windows_i686_gnu v0.52.6
+  Downloaded libc v0.2.190
+  Downloaded windows_aarch64_msvc v0.52.6
+  Downloaded tokio v1.53.3
+  Downloaded windows_i686_msvc v0.52.6
+  Downloaded ring v0.17.14
+  Downloaded windows-sys v0.61.2
+  Downloaded windows-sys v0.52.0
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.190
+    Checking cfg-if v1.0.5
+    Checking pin-project-lite v0.2.19
+   Compiling find-msvc-tools v0.1.15
+   Compiling shlex v2.0.1
+    Checking bytes v1.12.1
+   Compiling cc v1.9.0
+   Compiling syn v3.0.9
+    Checking itoa v1.0.18
+    Checking futures-core v0.3.34
+   Compiling serde_core v1.0.229
+    Checking errno v0.3.14
+    Checking mio v1.2.4
+    Checking signal-hook-registry v1.4.8
+    Checking socket2 v0.6.5
+    Checking http v1.5.0
+    Checking typenum v1.20.1
+   Compiling ring v0.17.14
+    Checking cmov v0.5.4
+    Checking once_cell v1.21.4
+    Checking zeroize v1.9.1
+    Checking hybrid-array v0.4.15
+    Checking ctutils v0.4.4
+    Checking http-body v1.1.0
+    Checking getrandom v0.2.17
+   Compiling syn v2.0.119
+   Compiling tokio-macros v2.7.2
+    Checking untrusted v0.9.0
+   Compiling httparse v1.10.1
+    Checking tokio v1.53.3
+    Checking rustls-pki-types v1.15.1
+    Checking tower-service v0.3.3
+    Checking smallvec v1.16.3
+   Compiling zmij v1.0.23
+    Checking block-buffer v0.12.1
+    Checking crypto-common v0.2.2
+    Checking tracing-core v0.1.36
+    Checking futures-task v0.3.34
+    Checking regex-syntax v0.8.11
+    Checking cpufeatures v0.3.1
+    Checking sync_wrapper v1.0.2
+   Compiling rustls v0.23.46
+    Checking base64ct v1.8.3
+    Checking num-conv v0.2.2
+    Checking deranged v0.5.9
+    Checking time-core v0.1.9
+    Checking slab v0.4.12
+   Compiling serde v1.0.229
+    Checking powerfmt v0.2.1
+    Checking tower-layer v0.3.3
+    Checking atomic-waker v1.1.2
+    Checking httpdate v1.0.3
+   Compiling serde_json v1.0.157
+    Checking time v0.3.55
+    Checking futures-util v0.3.34
+   Compiling tracing-attributes v0.1.31
+    Checking hyper v1.12.0
+    Checking phc v0.6.1
+    Checking digest v0.11.3
+    Checking rustls-webpki v0.103.16
+   Compiling serde_derive v1.0.229
+    Checking http-body-util v0.1.5
+    Checking base64 v0.23.1
+    Checking mime v0.3.17
+    Checking memchr v2.8.3
+    Checking subtle v2.6.1
+    Checking rand_core v0.10.1
+    Checking tower v0.5.3
+    Checking axum-core v0.5.6
+    Checking pem v4.0.0
+    Checking tracing v0.1.44
+    Checking blake2 v0.11.0
+    Checking hyper-util v0.1.21
+    Checking password-hash v0.6.1
+    Checking yasna v0.6.0
+    Checking regex-automata v0.4.18
+    Checking serde_path_to_error v0.1.20
+   Compiling autocfg v1.5.1
+    Checking percent-encoding v2.3.2
+    Checking lazy_static v1.5.1
+    Checking log v0.4.34
+   Compiling getrandom v0.4.3
+    Checking matchit v0.8.4
+    Checking tracing-log v0.2.0
+    Checking sharded-slab v0.1.7
+    Checking axum v0.8.9
+    Checking secrecy v0.10.3
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet/control-plane/crates/rikuri-control)
+   Compiling num-traits v0.2.19
+    Checking tokio-rustls v0.26.6
+    Checking matchers v0.2.0
+    Checking rcgen v0.14.10
+    Checking argon2 v0.6.0
+    Checking thread_local v1.1.10
+    Checking nu-ansi-term v0.50.3
+   Compiling thiserror v2.0.21
+    Checking tracing-subscriber v0.3.23
+   Compiling thiserror-impl v2.0.21
+   Compiling termcolor v1.4.1
+   Compiling ts-rs-macros v12.0.1
+    Checking rand v0.10.4
+    Checking rand_xorshift v0.5.0
+    Checking chacha20 v0.10.2
+    Checking core_detect v1.0.0
+    Checking unarray v0.1.4
+    Checking bitflags v2.13.2
+    Checking ts-rs v12.0.1
+    Checking proptest v1.12.0
+    Checking rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet/control-plane/apps/rikuri-control-plane)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.41s
+   Compiling cfg-if v1.0.5
+   Compiling libc v0.2.190
+   Compiling pin-project-lite v0.2.19
+   Compiling bytes v1.12.1
+   Compiling itoa v1.0.18
+   Compiling futures-core v0.3.34
+   Compiling once_cell v1.21.4
+   Compiling zeroize v1.9.1
+   Compiling cmov v0.5.4
+   Compiling typenum v1.20.1
+   Compiling http v1.5.0
+   Compiling ctutils v0.4.4
+   Compiling serde_core v1.0.229
+   Compiling errno v0.3.14
+   Compiling signal-hook-registry v1.4.8
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.4
+   Compiling http-body v1.1.0
+   Compiling tokio v1.53.3
+   Compiling hybrid-array v0.4.15
+   Compiling getrandom v0.2.17
+   Compiling untrusted v0.9.0
+   Compiling ring v0.17.14
+   Compiling rustls-pki-types v1.15.1
+   Compiling smallvec v1.16.3
+   Compiling tower-service v0.3.3
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling httparse v1.10.1
+   Compiling tracing-core v0.1.36
+   Compiling base64ct v1.8.3
+   Compiling powerfmt v0.2.1
+   Compiling sync_wrapper v1.0.2
+   Compiling tower-layer v0.3.3
+   Compiling time-core v0.1.9
+   Compiling deranged v0.5.9
+   Compiling httpdate v1.0.3
+   Compiling slab v0.4.12
+   Compiling futures-task v0.3.34
+   Compiling rand_core v0.10.1
+   Compiling atomic-waker v1.1.2
+   Compiling num-conv v0.2.2
+   Compiling regex-syntax v0.8.11
+   Compiling cpufeatures v0.3.1
+   Compiling futures-util v0.3.34
+   Compiling time v0.3.55
+   Compiling hyper v1.12.0
+   Compiling phc v0.6.1
+   Compiling digest v0.11.3
+   Compiling rustls-webpki v0.103.16
+   Compiling zmij v1.0.23
+   Compiling http-body-util v0.1.5
+   Compiling subtle v2.6.1
+   Compiling base64 v0.23.1
+   Compiling memchr v2.8.3
+   Compiling mime v0.3.17
+   Compiling axum-core v0.5.6
+   Compiling pem v4.0.0
+   Compiling rustls v0.23.46
+   Compiling serde_json v1.0.157
+   Compiling serde v1.0.229
+   Compiling tracing v0.1.44
+   Compiling blake2 v0.11.0
+   Compiling password-hash v0.6.1
+   Compiling hyper-util v0.1.21
+   Compiling tower v0.5.3
+   Compiling regex-automata v0.4.18
+   Compiling yasna v0.6.0
+   Compiling serde_path_to_error v0.1.20
+   Compiling matchit v0.8.4
+   Compiling lazy_static v1.5.1
+   Compiling log v0.4.34
+   Compiling percent-encoding v2.3.2
+   Compiling axum v0.8.9
+   Compiling tracing-log v0.2.0
+   Compiling sharded-slab v0.1.7
+   Compiling matchers v0.2.0
+   Compiling tokio-rustls v0.26.6
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet/control-plane/crates/rikuri-control)
+   Compiling rcgen v0.14.10
+   Compiling argon2 v0.6.0
+   Compiling secrecy v0.10.3
+   Compiling getrandom v0.4.3
+   Compiling thread_local v1.1.10
+   Compiling nu-ansi-term v0.50.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling thiserror v2.0.21
+   Compiling rand v0.10.4
+   Compiling num-traits v0.2.19
+   Compiling chacha20 v0.10.2
+   Compiling rand_xorshift v0.5.0
+   Compiling bitflags v2.13.2
+   Compiling unarray v0.1.4
+   Compiling core_detect v1.0.0
+   Compiling ts-rs v12.0.1
+   Compiling proptest v1.12.0
+   Compiling rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet/control-plane/apps/rikuri-control-plane)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.70s
+     Running unittests src/lib.rs (control-plane/target/debug/deps/rikuri_control-efc9a53a96155dc2)
+
+running 274 tests
+test boot::tests::a_later_start_keeps_the_instance_and_arms_nothing ... ok
+test boot::tests::a_claimed_node_arms_nothing_even_without_a_claim_file ... ok
+test boot::tests::identity_lost_names_what_is_missing_and_nothing_else_is_lost ... ok
+test boot::tests::a_first_start_cut_short_after_its_first_ca_file_starts_again_whole ... ok
+test boot::tests::after_the_owners_new_ca_the_node_boots_and_the_mark_goes ... ok
+test boot::tests::a_restart_with_half_or_none_of_the_ca_is_refused_and_touches_nothing ... ok
+test boot::tests::the_first_start_makes_the_instance_the_identity_and_arms_a_claim ... ok
+test boot::tests::leftovers_of_a_first_boot_cut_mid_write_keep_it_a_first_start ... ok
+test boot::tests::node_json_lost_with_half_the_ca_is_still_a_lost_identity ... ok
+test claim::tests::a_claim_read_before_its_creation_is_expired ... ok
+test claim::tests::a_code_is_ten_symbols_of_the_alphabet_shown_in_groups ... ok
+test claim::properties::dashes_and_spaces_anywhere_do_not_change_a_code ... ok
+test claim::tests::a_wrong_try_after_the_claim_was_finished_writes_nothing_back ... ok
+test claim::tests::a_wrong_try_against_the_code_still_armed_counts ... ok
+test claim::properties::normalize_strips_dashes_and_spaces_and_is_idempotent ... ok
+test claim::tests::an_expired_claim_refuses_the_right_code_without_counting ... ok
+test claim::tests::a_wrong_try_judged_against_a_code_rearmed_meanwhile_leaves_the_new_code_armed ... ok
+test claim::tests::arming_writes_a_hash_and_the_right_code_is_accepted_in_any_typed_form ... ok
+test claim::properties::any_other_input_against_an_armed_claim_is_refused_and_counted ... ok
+test claim::tests::every_byte_maps_to_one_symbol_without_bias_or_to_none ... ok
+test claim::tests::every_symbol_of_the_alphabet_is_drawn ... ok
+test claim::tests::a_wrong_code_counts_on_disk_and_the_twentieth_retires_the_claim ... ok
+test claim::tests::no_claim_file_refuses_without_counting_and_finish_removes_it ... ok
+test claim::tests::re_arming_replaces_the_code_and_resets_the_count ... ok
+test claim::tests::the_claim_page_checks_the_same_alphabet_and_length ... ok
+test claim::tests::the_debug_form_never_shows_the_code ... ok
+test claim::tests::typed_forms_normalize_to_the_same_code ... ok
+test clock::tests::a_file_that_is_not_a_time_gives_no_floor ... ok
+test clock::tests::a_reading_at_or_above_the_floor_raises_it ... ok
+test clock::tests::a_reading_beyond_the_slack_moved_back_until_rebased ... ok
+test clock::tests::a_reading_within_the_slack_is_a_time_and_leaves_the_floor ... ok
+test clock::tests::no_reading_is_unreadable_never_zero ... ok
+test clock::tests::the_floor_is_saved_and_loaded_without_the_heartbeat ... ok
+test clock::tests::the_later_of_the_floor_and_a_heartbeat_left_on_disk_counts ... ok
+test config::tests::a_blank_plain_listener_means_none ... ok
+test config::tests::a_value_that_is_not_utf8_is_refused_by_name ... ok
+test config::tests::each_bad_value_names_its_variable ... ok
+test config::tests::every_variable_is_read ... ok
+test config::tests::the_defaults_are_loopback_https_no_plain_listener_localhost_and_var_lib ... ok
+test console::tests::a_claimed_node_offers_a_sign_in_pass_and_no_code ... ok
+test console::tests::a_code_is_shown_with_its_lifetime_and_what_enter_does_next ... ok
+test console::tests::a_code_that_cannot_be_armed_is_shown_as_a_problem_not_a_code ... ok
+test console::tests::a_fingerprint_that_cannot_be_read_says_so ... ok
+test console::tests::a_lost_identity_is_the_first_thing_shown_claimed_or_not ... ok
+test console::tests::a_missing_or_unreadable_fingerprint_says_why ... ok
+test console::tests::a_pass_is_shown_with_how_long_and_how_often_it_works ... ok
+test console::tests::a_problem_is_shown_in_full ... ok
+test console::tests::anything_but_new_makes_nothing ... ok
+test console::tests::enter_again_retires_the_code_on_the_screen_for_a_new_one ... ok
+test console::tests::enter_on_a_claimed_node_shows_a_sign_in_pass_and_arms_no_claim ... ok
+test console::tests::enter_on_an_unclaimed_node_arms_a_code_that_the_api_accepts ... ok
+test console::tests::enter_on_an_unclaimed_node_arms_no_sign_in_pass ... ok
+test console::tests::every_screen_is_plain_ascii_that_fits_eighty_columns_and_says_how_to_go_back ... ok
+test console::tests::every_screen_says_the_fingerprint_is_not_the_claim_code ... ok
+test console::tests::only_an_address_another_machine_could_use_is_shown ... ok
+test console::tests::the_fingerprint_is_the_ca_certificates_once_it_exists ... ok
+test console::tests::the_first_screen_arms_nothing ... ok
+test console::tests::the_lost_screen_says_what_happened_and_what_new_costs ... ok
+test console::tests::the_mark_alone_shows_nothing_once_the_ca_is_whole ... ok
+test console::tests::the_new_ca_is_shown_with_its_fingerprint_and_what_to_do ... ok
+test console::tests::the_prompt_offers_a_code_and_shows_none ... ok
+test console::tests::the_screen_shows_the_address_as_a_browser_would_open_it ... ok
+test console::tests::the_whole_fingerprint_is_shown_on_two_lines_that_fit ... ok
+test console::tests::typing_new_makes_a_new_ca_and_shows_its_fingerprint ... ok
+test console::tests::with_no_address_the_screen_says_to_connect_the_cable ... ok
+test heartbeat::tests::a_beat_into_a_missing_folder_fails ... ok
+test heartbeat::tests::a_beat_is_the_time_in_decimal_and_a_newline ... ok
+test heartbeat::tests::a_clock_before_1970_writes_nothing_and_it_carries_on ... ok
+test heartbeat::tests::a_failed_beat_does_not_end_it ... ok
+test heartbeat::tests::it_beats_at_once_then_on_each_tick_until_stopped ... ok
+test heartbeat::tests::the_first_beat_is_not_a_tick_late ... ok
+test heartbeat::tests::the_names_the_boot_service_relies_on ... ok
+test hostname::properties::a_message_over_the_limit_is_refused_at_once ... ok
+test hostname::properties::a_name_is_accepted_exactly_by_its_rule ... ok
+test hostname::properties::a_name_round_trips_through_a_hostname_file ... ok
+test hostname::properties::a_string_field_without_its_nul_is_refused ... ok
+test hostname::properties::any_bytes_are_judged_without_a_panic ... ok
+test hostname::properties::any_header_fields_are_judged_without_a_panic ... ok
+test hostname::properties::any_plausible_header_is_judged_without_a_panic ... ok
+test hostname::properties::the_calls_this_client_writes_read_back ... ok
+test hostname::tests::a_message_over_the_limit_is_refused_before_it_is_read ... ok
+test hostname::tests::a_name_is_one_label_lower_cased ... ok
+test hostname::tests::a_return_and_an_error_are_read ... ok
+test hostname::tests::an_error_name_that_is_a_u32_is_refused ... ok
+test hostname::tests::an_incomplete_message_waits_for_more ... ok
+test hostname::tests::an_unknown_answer_stops_the_suggestion ... ok
+test hostname::tests::anything_else_is_not_a_name ... ok
+test hostname::tests::each_error_says_what_happened ... ok
+test hostname::tests::every_name_taken_is_no_suggestion ... ok
+test hostname::tests::hello_is_byte_for_byte_the_buses_own_call ... ok
+test hostname::tests::only_resolveds_not_found_is_free_and_only_an_answer_taken ... ok
+test hostname::tests::resolve_hostname_is_byte_for_byte_and_mdns_only ... ok
+test hostname::tests::set_static_hostname_is_byte_for_byte_and_never_interactive ... ok
+test hostname::tests::the_auth_line_is_external_with_the_uids_digits_in_hex ... ok
+test hostname::tests::the_bodys_padding_follows_the_names_length ... ok
+test hostname::tests::the_candidates_are_rikuri01_to_rikuri99 ... ok
+test hostname::tests::the_files_name_is_its_first_line_neither_blank_nor_a_comment ... ok
+test hostname::tests::the_limit_ends_the_suggestion_unchecked ... ok
+test hostname::tests::the_limits_are_what_the_design_says ... ok
+test hostname::tests::the_lookup_asks_mdns_only_never_synthesized_or_cached ... ok
+test hostname::tests::the_suggestion_is_the_first_free_name_asked_in_order ... ok
+test hostname::tests::the_suggestions_limit_is_what_the_design_says ... ok
+test hostname::tests::the_uid_is_this_processes ... ok
+test hostname::tests::what_this_client_does_not_read_is_refused ... ok
+test http::properties::a_body_missing_its_password_is_refused ... ok
+test http::properties::a_well_formed_body_reads_back ... ok
+test http::properties::any_bytes_are_read_or_refused_without_a_panic ... ok
+test http::tests::a_request_body_never_shows_its_secrets_in_debug_form ... ok
+test http::tests::every_refusal_is_an_error_reply_as_before ... ok
+test http::tests::the_authority_keeps_the_host_and_drops_the_port ... ok
+test http::tests::the_ui_types_are_the_rust_types ... ok
+test hub::tests::every_step_in_order_with_its_state_from_the_node ... ok
+test hub::tests::the_json_is_the_api_the_page_reads ... ok
+test hub::tests::the_name_is_done_only_when_the_kernel_has_another_name ... ok
+test hub::tests::the_power_step_is_manual_whatever_the_node_s_state ... ok
+test limiter::tests::a_success_clears_the_count_and_the_block ... ok
+test limiter::tests::from_the_threshold_on_delays_double_and_block_the_next_try ... ok
+test limiter::tests::retry_after_rounds_up_and_is_at_least_one_second ... ok
+test limiter::tests::syncing_a_lower_count_lifts_the_block_and_a_higher_one_does_not ... ok
+test limiter::tests::the_delay_never_passes_the_cap ... ok
+test limiter::tests::under_the_threshold_nothing_is_delayed ... ok
+test listen::properties::any_text_is_judged_without_a_panic ... ok
+test listen::properties::every_address_reads_back ... ok
+test listen::tests::any_ip_and_port_is_accepted ... ok
+test listen::tests::names_and_fragments_are_refused_with_the_variables_name ... ok
+test listen::tests::the_default_is_loopback_8443 ... ok
+test names::properties::an_admitted_origin_is_https_and_an_admitted_host ... ok
+test claim::tests::arming_waits_for_the_claim_lock ... ok
+test names::properties::an_allowed_name_with_any_port_is_admitted ... ok
+test names::properties::an_allowed_name_with_more_after_it_is_refused ... ok
+test names::tests::a_capture_hears_a_line_another_thread_reached_first ... ok
+test names::tests::a_configured_name_does_not_hide_the_files ... ok
+test names::tests::a_lost_name_is_lost_though_the_names_stay ... ok
+test names::tests::a_name_found_again_is_found ... ok
+test names::tests::a_name_with_a_port_a_path_a_space_or_an_odd_character_is_refused ... ok
+test names::tests::a_reload_follows_the_file_and_the_old_name_leaves ... ok
+test names::tests::a_reload_logs_what_the_file_did ... ok
+test names::tests::a_reload_that_loses_the_name_is_a_loss ... ok
+test names::tests::a_reload_that_loses_the_name_refuses_it ... ok
+test names::tests::hosts_that_are_not_the_node ... ok
+test names::tests::hosts_that_are_the_node ... ok
+test names::tests::localhost_is_always_there_and_names_are_lower_cased ... ok
+test names::tests::no_file_or_no_node_name_leaves_the_configured_names ... ok
+test names::tests::origins_that_are_not ... ok
+test names::tests::origins_that_are_the_nodes_own_page ... ok
+test names::tests::the_environment_list_is_split_on_commas_and_blanks_ignored ... ok
+test names::tests::the_node_answers_as_its_hostnames_local_name_beside_the_configured_ones ... ok
+test names::tests::the_start_warns_only_when_the_file_names_no_name ... ok
+test node_id::tests::a_file_that_is_not_a_uuid_is_refused_and_never_replaced ... ok
+test node_id::tests::each_error_says_what_went_wrong ... ok
+test node_id::tests::it_is_made_once_and_kept ... ok
+test node_id::tests::the_form_is_rfc_9562_version_4 ... ok
+test owner::tests::a_password_against_the_policy_is_refused_and_nothing_is_written ... ok
+test owner::tests::an_unreadable_owner_file_is_an_error_not_a_pass ... ok
+test owner::tests::no_owner_verifies_nothing ... ok
+test claim::tests::counting_a_wrong_try_waits_for_the_claim_lock ... ok
+test owner::tests::replacing_the_password_retires_the_old_one ... ok
+test pass::tests::a_file_counted_to_retirement_refuses_even_if_left_on_disk ... ok
+test pass::tests::a_pass_finishes_once_and_a_stale_try_touches_a_newer_pass_not ... ok
+test pass::tests::a_pass_is_live_for_its_lifetime_in_any_typed_form ... ok
+test pass::tests::a_pass_lives_fifteen_minutes ... ok
+test pass::tests::a_wrong_pass_begins_nothing_and_counts_nothing ... ok
+test pass::tests::an_error_says_it_is_the_sign_in_pass ... ok
+test owner::tests::the_password_is_kept_only_as_argon2id_and_verifies ... ok
+test pass::tests::no_pass_armed_refuses_everything ... ok
+test pass::tests::the_file_keeps_only_the_hash ... ok
+test pass::tests::each_try_is_counted_as_it_begins_and_the_fifth_is_the_last ... ok
+test password::tests::a_malformed_or_foreign_hash_verifies_nothing ... ok
+test password::tests::policy_messages_say_the_rule ... ok
+test claim::tests::finishing_waits_for_the_claim_lock ... ok
+test password::tests::the_policy_is_length_only ... ok
+test prop::tests::the_configuration_is_seeded_and_writes_nothing ... ok
+test prop::tests::two_runs_draw_the_same_inputs ... ok
+test random::tests::a_fingerprint_is_colon_separated_upper_case_pairs ... ok
+test random::tests::bytes_fills_the_whole_array ... ok
+test random::tests::hex_is_lower_case_and_two_characters_per_byte ... ok
+test random::tests::sha256_matches_the_known_vector ... ok
+test random::tests::tokens_are_64_hex_characters_and_differ ... ok
+test names::properties::any_list_and_header_are_judged_without_a_panic ... ok
+test password::tests::the_hash_is_argon2id_with_a_fresh_salt_and_verifies ... ok
+test restart::properties::any_bytes_are_refused_without_a_panic ... ok
+test restart::tests::a_clock_behind_at_boot_is_not_a_reason_to_refuse ... ok
+test restart::tests::a_link_a_folder_or_a_long_file_is_refused ... ok
+test restart::tests::anything_else_is_refused ... ok
+test restart::tests::every_cause_the_boot_service_writes_reads ... ok
+test restart::tests::the_file_is_read_as_the_boot_service_writes_it ... ok
+test restart::tests::the_json_is_the_api_the_page_reads ... ok
+test restart::tests::the_path_the_boot_service_writes ... ok
+test restart::properties::a_boot_id_of_another_form_is_refused ... ok
+test session::properties::a_record_is_admitted_exactly_by_its_rule ... ok
+test session::properties::a_record_near_its_edges ... ok
+test restart::properties::an_entry_reads_back_as_written ... ok
+test session::properties::a_longer_cookie_name_is_not_the_session ... ok
+test session::tests::a_record_from_another_issuer_is_refused ... ok
+test session::tests::a_record_of_this_node_before_expiry_verifies ... ok
+test session::tests::a_record_read_before_its_issue_time_is_refused ... ok
+test session::tests::a_record_without_issuer_or_expiry_does_not_parse ... ok
+test session::tests::a_session_expired_then_read_with_the_clock_moved_back_stays_refused ... ok
+test session::tests::a_session_id_is_exactly_64_lower_case_hex_characters ... ok
+test session::tests::a_session_we_opened_verifies_and_is_stored_only_as_a_hash ... ok
+test session::tests::an_expired_record_is_refused_at_the_second_it_expires ... ok
+test session::tests::an_unreadable_file_admits_nobody_and_is_replaced_by_the_next_sign_in ... ok
+test session::tests::concurrent_writers_lose_no_revocation ... ok
+test session::tests::expired_sessions_are_pruned_when_a_new_one_opens ... ok
+test session::tests::revocation_is_server_side_and_the_cookie_is_dead_afterwards ... ok
+test session::tests::revoking_the_others_keeps_only_the_named_session ... ok
+test session::tests::sessions_survive_a_restart_of_the_store ... ok
+test session::tests::the_cookie_is_found_among_others_and_carries_every_flag ... ok
+test session::tests::verification_refuses_an_unknown_malformed_expired_or_foreign_session ... ok
+test state::tests::a_leftover_temporary_file_with_a_loose_mode_is_tightened ... ok
+test state::tests::a_lock_is_a_0600_file_held_by_one_holder_until_dropped ... ok
+test state::tests::a_name_that_cannot_be_read_is_an_error_never_an_absent_file ... ok
+test state::tests::an_existing_folder_is_tightened_to_0700 ... ok
+test state::tests::an_unreadable_folder_is_an_io_error_that_names_the_path ... ok
+test state::tests::files_are_written_0600_atomically_and_read_back ... ok
+test state::tests::json_round_trips_and_a_broken_file_is_an_error_not_an_empty_value ... ok
+test state::tests::opening_creates_a_private_folder ... ok
+test state::tests::remove_reports_whether_the_file_existed ... ok
+test status::tests::all_healthy_is_healthy ... ok
+test status::tests::components_serialize_by_name ... ok
+test status::tests::degraded_outranks_unknown_and_healthy ... ok
+test status::tests::down_outranks_everything ... ok
+test status::tests::every_state_serializes_in_lowercase ... ok
+test status::tests::no_components_is_unknown_not_healthy ... ok
+test status::tests::one_unknown_among_healthy_is_unknown ... ok
+test status::tests::the_report_before_any_probe_is_unknown_throughout ... ok
+test status::tests::the_restart_is_reported_as_read ... ok
+test status::tests::unknown_serializes_as_the_word_with_a_null_time ... ok
+test session::properties::the_session_cookie_is_found_among_others ... ok
+test session::properties::any_cookie_header_is_read_without_a_panic ... ok
+test stepup::properties::different_paths_are_different_actions ... ok
+test stepup::tests::authorizes_the_exact_action_it_was_minted_for ... ok
+test stepup::tests::expired_grants_are_pruned_when_a_new_one_is_issued ... ok
+test stepup::tests::expires_after_its_lifetime ... ok
+test stepup::tests::matching_ignores_case_trailing_slashes_query_and_fragment ... ok
+test stepup::tests::normalizes_consistently ... ok
+test stepup::tests::refuses_an_unknown_or_empty_token ... ok
+test stepup::tests::refuses_another_session_and_burns_the_token ... ok
+test stepup::tests::refuses_the_same_path_with_a_different_method ... ok
+test stepup::tests::refuses_the_same_token_at_a_different_route_and_burns_it ... ok
+test stepup::tests::stays_single_use_for_its_own_action ... ok
+test stepup::tests::tokens_are_64_hex_characters_and_counted ... ok
+test tls::tests::a_first_start_with_half_a_ca_left_makes_a_whole_new_one ... ok
+test tls::tests::a_key_and_a_certificate_that_do_not_match_are_no_ca ... ok
+test stepup::properties::a_query_or_trailing_slashes_keep_the_action ... ok
+test tls::tests::a_missing_server_file_is_re_issued_even_with_matching_metadata ... ok
+test tls::tests::a_refused_refresh_says_why_in_the_log ... ok
+test tls::tests::a_new_ca_is_valid_from_now_for_ten_years ... ok
+test tls::tests::a_second_start_reuses_both_certificates ... ok
+test tls::tests::a_server_certificate_near_its_end_is_re_issued ... ok
+test tls::tests::changed_names_re_issue_the_server_certificate_and_keep_the_ca ... ok
+test tls::tests::load_uses_a_whole_ca ... ok
+test tls::tests::pem_wraps_at_64_columns ... ok
+test tls::tests::load_refuses_a_half_or_absent_ca_and_writes_nothing ... ok
+test tls::tests::recreate_refuses_a_whole_ca ... ok
+test tls::tests::refresh_follows_the_address_and_keeps_the_ca ... ok
+test stepup::properties::normalize_is_idempotent_and_canonical ... ok
+test tls::tests::recreate_makes_a_new_ca_and_drops_the_leftover_and_the_server_certificate ... ok
+test tls::tests::the_first_start_makes_a_ca_and_a_server_certificate_for_the_names ... ok
+test tls::tests::refresh_renews_a_certificate_near_its_end ... ok
+test tls::tests::the_lan_address_is_a_name_a_browser_accepts ... ok
+test tls::tests::the_served_certificate_prints_no_key ... ok
+test tls::tests::refresh_never_makes_or_uses_another_ca ... ok
+test trust::tests::ipv4_carried_in_ipv6_is_classified_as_the_ipv4 ... ok
+test trust::tests::only_loopback_is_loopback ... ok
+test trust::tests::the_class_serializes_in_kebab_case ... ok
+test trust::tests::the_shared_range_is_public_until_a_remote_path_exists ... ok
+test trust::tests::the_table_of_the_previous_nodes_incidents ... ok
+test trust::tests::unspecified_and_deprecated_site_local_are_public ... ok
+test ui::tests::every_file_has_a_type_and_a_body ... ok
+test ui::tests::the_policy_allows_nothing_but_the_node ... ok
+test ui::tests::the_table_is_sorted_and_holds_both_pages ... ok
+test tls::tests::without_an_address_the_certificate_names_none ... ok
+test password::properties::a_password_is_admitted_exactly_by_its_rule ... ok
+
+test result: ok. 274 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.49s
+
+     Running tests/address_change.rs (control-plane/target/debug/deps/address_change-ca5863647086a72b)
+
+running 2 tests
+test a_new_address_is_served_without_a_restart_and_the_old_one_leaves ... ok
+test the_same_address_issues_nothing_new ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/hub_route.rs (control-plane/target/debug/deps/hub_route-f7ad31f733e1df33)
+
+running 6 tests
+test the_claim_gives_the_node_its_uuid_once ... ok
+test a_uuid_file_that_cannot_be_read_is_an_error_and_is_never_replaced ... ok
+test a_claimed_node_without_its_uuid_gets_one_on_the_next_read ... ok
+test the_hub_is_for_the_signed_in_owner_only ... ok
+test the_hub_says_why_the_node_restarted_as_the_boot_service_wrote_it ... ok
+test the_hub_lists_every_step_from_the_nodes_real_state ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests/identity.rs (control-plane/target/debug/deps/identity-50b13d16b665d2a7)
+
+running 2 tests
+test while_the_identity_is_lost_every_answer_says_so_and_nothing_else ... ok
+test the_wait_ends_once_the_owner_has_made_a_new_ca ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/plain_listener.rs (control-plane/target/debug/deps/plain_listener-34129bb7dd5779da)
+
+running 3 tests
+test a_host_that_is_not_this_node_is_refused_in_the_clear_too ... ok
+test the_ca_certificate_is_served_as_a_download ... ok
+test everything_else_is_a_redirect_to_https_never_an_api_response ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/rename.rs (control-plane/target/debug/deps/rename-7b05ead27e0eb749)
+
+running 22 tests
+test a_lookup_is_the_one_call_to_resolved ... ok
+test a_bus_that_never_stops_talking_is_cut_off ... ok
+test a_name_resolved_cannot_vouch_for_is_refused_and_hostnamed_never_asked ... ok
+test a_name_in_use_is_refused_and_hostnamed_never_asked ... ok
+test a_rename_authenticates_says_hello_and_makes_the_one_call ... ok
+test a_refusal_is_denied_and_another_error_refused ... ok
+test a_name_that_is_not_one_is_refused_before_the_bus_is_asked ... ok
+test a_rename_made_elsewhere_is_taken_on_the_next_look ... ok
+test a_rename_needs_a_session_and_its_csrf_token ... ok
+test a_suggestion_needs_a_session ... ok
+test a_named_node_is_not_renamed_again ... ok
+test an_error_to_hello_is_never_a_free_name ... ok
+test an_error_to_hello_is_refused ... ok
+test an_unreadable_hostname_file_is_no_rename ... ok
+test a_suggestion_resolved_cannot_give_is_refused ... ok
+test a_rename_that_fails_changes_nothing ... ok
+test anything_but_an_answer_is_an_error ... ok
+test every_name_taken_suggests_none ... ok
+test the_owner_renames_the_node_and_the_old_name_leaves_at_once ... ok
+test the_suggestion_is_the_first_name_nothing_answers ... ok
+test the_rename_asks_whether_the_name_is_free_first ... ok
+test a_second_suggestion_while_one_runs_is_refused ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.33s
+
+     Running tests/sign_in.rs (control-plane/target/debug/deps/sign_in-a3d5658ad51029bc)
+
+running 20 tests
+test a_clock_moved_back_expires_the_armed_claim_code ... ok
+test a_clock_a_few_minutes_back_keeps_the_session ... ok
+test a_clock_moved_back_revokes_every_session_and_sign_in_still_works ... ok
+test a_pass_from_the_screen_lets_the_owner_past_a_peers_lockout_once ... ok
+test a_pass_needs_the_password_and_five_wrong_ones_retire_it ... ok
+test a_step_up_is_bound_to_one_action_and_the_password_change_needs_it ... ok
+test an_expired_pass_is_refused ... ok
+test a_peers_lockout_never_holds_the_owners_step_up ... ok
+test an_unreadable_clock_admits_nothing_and_says_nothing_about_the_password ... ok
+test every_request_needs_the_nodes_host_and_every_mutation_its_origin ... ok
+test oversized_bodies_unknown_paths_and_wrong_methods_are_refused ... ok
+test one_pass_sent_twice_at_once_opens_one_session ... ok
+test a_wrong_pass_is_refused_and_touches_neither_the_wait_nor_the_pass ... ok
+test setup_is_readable_by_a_client_that_trusts_the_ca_and_by_no_other ... ok
+test five_guesses_sent_at_once_end_the_pass_before_any_more ... ok
+test sessions_and_the_claim_survive_a_restart ... ok
+test sign_in_opens_a_session_and_sign_out_revokes_it_server_side ... ok
+test the_claim_makes_the_first_person_with_the_code_the_owner ... ok
+test wrong_codes_are_counted_on_disk_delayed_and_lifted_by_a_console_re_arm ... ok
+test wrong_passwords_are_delayed_globally ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.31s
+
+     Running tests/status_route.rs (control-plane/target/debug/deps/status_route-3f237e9009f9da07)
+
+running 4 tests
+test the_status_says_why_the_node_restarted ... ok
+test a_loopback_peer_reads_the_status_without_a_session ... ok
+test any_other_peer_needs_a_session ... ok
+test an_unknown_path_is_not_found_and_status_answers_only_get ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests/ui_pages.rs (control-plane/target/debug/deps/ui_pages-526fa4940d9ea8a6)
+
+running 9 tests
+test the_certificate_screen_is_not_the_secure_page_and_the_api_stays_json ... ok
+test the_naming_page_is_the_secure_app_over_tls_only ... ok
+test the_icon_is_served_on_both_listeners ... ok
+test only_the_embedded_files_are_served_never_a_path_on_disk ... ok
+test the_plain_root_is_the_certificate_screen ... ok
+test the_pages_are_read_only ... ok
+test the_owners_pages_are_the_secure_app_over_tls_only ... ok
+test the_shipped_fonts_carry_their_licence ... ok
+test the_secure_page_is_served_only_over_tls ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running unittests src/main.rs (control-plane/target/debug/deps/rikuri_control_plane-6f8baef25dfd5f91)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests rikuri_control
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+safe-run: no live node containers found here; the start-time check had nothing to compare
+
+== 10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)
+advisories ok, bans ok, licenses ok, sources ok
+
+== 11/11 the weekly advisory audit's last run on main (TEST-05: warns when older than eight days, failed or unreadable; never fails the gate)
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+
+full-gate: all 11 steps passed
+exit=0
