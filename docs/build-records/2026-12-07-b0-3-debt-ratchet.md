@@ -39,6 +39,7 @@
 - [x] Local full gate on 3b5c0e3 (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server): `full-gate: all 11 steps passed`, exit 0, step 4 printing `debt-ratchet: ok, 10 counters at their floors`. Output (passing render-test lines dropped): `evidence/2026-12-07-b0-3-debt-ratchet/full-gate-3b5c0e3.out`. CI stays the reference run.
 - [x] `Full gate (Ubuntu)` on PR #200's head `90fec1f`: pass, https://github.com/rikuripi/rikurinode/actions/runs/47936107223/job/147037043321 (observed by the conductor and in the verifier's report).
 - [x] Verifier round 1 (openai-codex/gpt-5.6-sol, `~/reviews/rikurinode/pr200-90fec1f87-r1.md`): **FAIL**, one Important finding (I1) and one nit (N1). Dispositions below.
+- [x] Repair 1, local full gate at `68282d9` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server): `full-gate: all 11 steps passed`, exit 0; step 4 against `origin/main` = `2f3a35a`: `debt-ratchet: ok, 10 counters at their floors`. `evidence/2026-12-07-b0-3-debt-ratchet/full-gate-68282d9.out`.
 - [ ] Repair 1's follow-up PR: `Full gate (Ubuntu)` on its head and verifier round 2: to come.
 
 ## Verifier round 1 and repair 1
