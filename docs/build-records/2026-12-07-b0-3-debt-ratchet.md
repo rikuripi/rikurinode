@@ -6,7 +6,7 @@
 | **Author / session** | Hermes builder (Claude), unattended under the conductor |
 | **Branch** | `b0.3/debt-ratchet` (worktree `/home/hermes/wt/rikurinode-debt-ratchet`) |
 | **Commits** | see the PR |
-| **Status** | IN PROGRESS: PR #200 merged by the owner (2026-12-07T23:09:33Z, `2f3a35a`) 24 s after the verifier's round-1 FAIL; repair 1 (I1) is in a follow-up PR from `b0.3/debt-ratchet-one-way` (worktree `/home/hermes/wt/rikurinode-debt-ratchet-one-way`); `main` lacks the repair until it merges. Round 2 to come (the conductor); the owner merges (control change) |
+| **Status** | IN PROGRESS: PR #200 merged by the owner (2026-12-07T23:09:33Z, `2f3a35a`) 24 s after the verifier's round-1 FAIL; repair 1 (I1) is in a follow-up PR from `b0.3/debt-ratchet-one-way` (worktree `/home/hermes/wt/rikurinode-debt-ratchet-one-way`); `main` lacks the repair until it merges. Follow-up PR #201: `Full gate (Ubuntu)` green and verifier round 2 PASS at `af2beeb`; READY, waiting for the owner's merge (high-risk control change) |
 | **Change type** | feature (quality control) |
 
 ## Task Contract
@@ -40,7 +40,8 @@
 - [x] `Full gate (Ubuntu)` on PR #200's head `90fec1f`: pass, https://github.com/rikuripi/rikurinode/actions/runs/47936107223/job/147037043321 (observed by the conductor and in the verifier's report).
 - [x] Verifier round 1 (openai-codex/gpt-5.6-sol, `~/reviews/rikurinode/pr200-90fec1f87-r1.md`): **FAIL**, one Important finding (I1) and one nit (N1). Dispositions below.
 - [x] Repair 1, local full gate at `68282d9` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server): `full-gate: all 11 steps passed`, exit 0; step 4 against `origin/main` = `2f3a35a`: `debt-ratchet: ok, 10 counters at their floors`. `evidence/2026-12-07-b0-3-debt-ratchet/full-gate-68282d9.out`.
-- [ ] Repair 1's follow-up PR: `Full gate (Ubuntu)` on its head and verifier round 2: to come.
+- [x] Repair 1's follow-up PR #201: `Full gate (Ubuntu)` on its head `af2beeb`: pass, https://github.com/rikuripi/rikurinode/actions/runs/47943569660/job/147063072411 (observed by the conductor and in the verifier's report).
+- [x] Verifier round 2 on PR #201 at `af2beebd36add53f7464000ece36c52bb0e58e17` (openai-codex/gpt-5.6-sol, `--prior ~/reviews/rikurinode/pr200-90fec1f87-r1.md`, report `~/reviews/rikurinode/pr201-af2beebd3-r2.md`): **PASS**. I1 confirmed fixed; round 1's five hand mutants re-run and caught; no new Important finding. One nit, N1 again (disposition unchanged, below). Rounds used: 2 of 2; repairs used: 1 of 2.
 
 ## Verifier round 1 and repair 1
 
@@ -49,7 +50,7 @@
   - Test change after the red commit (reason, AGENTS.md §5): `test_the_command_line_takes_the_base` now captures stdout as well as stderr, to keep the test run quiet; `main()` now passes `sys.stdout`/`sys.stderr` to `check()` at call time, since the defaults are bound when the module loads and would bypass any capture. No assertion changed.
   - Real entry point, on a clone with `origin/main` = `2f3a35a`: the verifier's exact scenario now fails both uncommitted and committed (`FAIL todo_markers: floor 1 is above the base's floor 0 at 2f3a35ab361d (origin/main) ...`, exit 1); a real fix (one `# noqa` removed, floor 36 → 35) passes; an unknown base fails. Hand mutants of the base comparison: 9, all caught (`>`→`>=`, comparison off, base ignored, base tip instead of merge-base, unknown base passes, bad base floors pass, missing base floors as error, `--base` dropped in `main`, gate without `--base`). `evidence/2026-12-07-b0-3-debt-ratchet/repair1-entry-point-and-mutants.out`.
   - Deterministic check that would catch it again: the new tests in `test_debt_ratchet.py` and the gate test pinning `--base origin/main` in step 4 (`test_workflows.py`).
-- **N1 (nit), not fixed here.** `AGENTS.md` still lists the debt ratchet under "Not yet part of it". Writing `AGENTS.md` (a protected agent-instruction file) needs the owner; the proposed wording is under "Please confirm" and now says the floors are held to the base's.
+- **N1 (nit), not fixed here.** `AGENTS.md` still lists the debt ratchet under "Not yet part of it". Writing `AGENTS.md` (a protected agent-instruction file) needs the owner; the proposed wording is under "Please confirm" and now says the floors are held to the base's. Round 2 repeated N1; same disposition, left for the owner.
 
 ## Evidence log
 
