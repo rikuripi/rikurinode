@@ -343,6 +343,15 @@ class Run(unittest.TestCase):
         self.assertIn("FAILED to write grubenv's journal home (exit 1)", out.getvalue())
         self.assertIn("power cut", out.getvalue())
 
+    def test_a_flush_killed_by_a_signal_is_logged(self):
+        # The grubenv flush's verifier, Minor 1 (docs/build-records/2026-11-21-grubenv-flush.md):
+        # subprocess gives a negative exit for a signal, so `flushed > 0` would leave it unlogged.
+        run = self.runner("greenboot_next_deployment_id=%s\n" % NEW, self.status(dep(OLD, booted=True)), flush_rc=-9)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.main(run, mountinfo=MI_RW), 0)
+        self.assertIn("FAILED to write grubenv's journal home (exit -9)", out.getvalue())
+
     def test_no_write_no_flush(self):
         for why, run, mi in (
                 ("on trial", self.runner("greenboot_next_deployment_id=%s\n" % NEW,
@@ -742,23 +751,33 @@ class Arm(unittest.TestCase):
         # Verifier Minor 2 (docs/build-records/2026-11-21-boot-counter-deployment-tests.md):
         # a re-staged image has a serial of 1 or more, and a stateroot may hold
         # capitals and '_'; note's note must arm, read back as note wrote it.
-        entry = dict(STAGED_OSTREE, stateroot="Fedora_IoT-2.x", deploySerial=12)
-        rel = "ostree/deploy/Fedora_IoT-2.x/deploy/" + "d" * 64 + ".12"
-        note_path = os.path.join(self.tmp.name, "run", "rikuri-boot-counter", "staged")
-        state = make_staged_state(self.tmp.name, "file")
-        run = self.runner("greenboot_next_deployment_id=%s\n" % NEW, bootc_json=bootc(NEW, entry))
-        self.assertEqual(m.note(run=run, note_path=note_path, staged_state=state), 0)
-        with open(note_path) as f:
-            self.assertEqual(f.read(), NEW + " " + rel + "\n")
-        # ostree's finalize applies it: the staged state gone, the deployment kept.
-        os.remove(state)
-        sysroot = os.path.join(self.tmp.name, "sysroot")
-        os.makedirs(os.path.join(sysroot, rel))
-        with open(os.path.join(sysroot, rel + ".origin"), "w") as f:
-            f.write("[origin]\n")
-        self.assertEqual(m.arm(run=run, mountinfo=lambda: MI_RW, note_path=note_path, staged_state=state,
-                               sysroot=sysroot), 0)
-        self.assertEqual(self.sets(), [[m.GRUB2_EDITENV, m.GRUBENV, "set", "boot_counter=3", "boot_success=0"]])
+        # Its Minor 1 (docs/build-records/2026-11-21-boot-counter-pattern-suffix.md): a
+        # checksum of digits and letters, and a stateroot starting with a digit, so the
+        # checksum's or the stateroot's first class without digits fails too.
+        for stateroot, checksum, serial in (("Fedora_IoT-2.x", "d" * 64, 12),
+                                            ("9fedora", "0123456789abcdef" * 4, 0)):
+            with self.subTest(stateroot=stateroot, checksum=checksum):
+                shutil.rmtree(self.tmp.name)
+                os.makedirs(self.tmp.name)
+                self.calls.clear()
+                entry = dict(STAGED_OSTREE, stateroot=stateroot, checksum=checksum, deploySerial=serial)
+                rel = "ostree/deploy/%s/deploy/%s.%d" % (stateroot, checksum, serial)
+                note_path = os.path.join(self.tmp.name, "run", "rikuri-boot-counter", "staged")
+                state = make_staged_state(self.tmp.name, "file")
+                run = self.runner("greenboot_next_deployment_id=%s\n" % NEW, bootc_json=bootc(NEW, entry))
+                self.assertEqual(m.note(run=run, note_path=note_path, staged_state=state), 0)
+                with open(note_path) as f:
+                    self.assertEqual(f.read(), NEW + " " + rel + "\n")
+                # ostree's finalize applies it: the staged state gone, the deployment kept.
+                os.remove(state)
+                sysroot = os.path.join(self.tmp.name, "sysroot")
+                os.makedirs(os.path.join(sysroot, rel))
+                with open(os.path.join(sysroot, rel + ".origin"), "w") as f:
+                    f.write("[origin]\n")
+                self.assertEqual(m.arm(run=run, mountinfo=lambda: MI_RW, note_path=note_path, staged_state=state,
+                                       sysroot=sysroot), 0)
+                self.assertEqual(self.sets(),
+                                 [[m.GRUB2_EDITENV, m.GRUBENV, "set", "boot_counter=3", "boot_success=0"]])
 
     def test_a_deployment_the_pattern_alone_refuses(self):
         # Verifier Minor 1: each note names a deployment that is there, so only
