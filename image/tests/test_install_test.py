@@ -28,6 +28,62 @@ import install_test as it  # noqa: E402
 DIGEST = "sha256:" + "c" * 64
 TARGET = "ghcr.io/rikuripi/rikurinode:install-test-1"
 SB = "[    0.000000] Secure boot enabled\n"   # the stick kernel's own line
+KEY = it.ri.recovery_key(bytes(range(32)))   # a recovery passphrase as the installer shows it
+
+
+class RecoveryOnTheScreen(unittest.TestCase):
+    """S5 step 3: the install test reads the passphrase the installer shows, mistypes it once, and
+    opens the installed disk with it, using the node image's own cryptsetup."""
+
+    def test_the_one_passphrase_shown_is_read(self):
+        self.assertEqual(it.shown_key(it.ri.RECOVERY + "\n  " + KEY + "\n"), KEY)
+        self.assertEqual(it.shown_key("\r\n  " + KEY + "\r\n"), KEY)
+
+    def test_none_unless_exactly_one(self):
+        other = it.ri.recovery_key(bytes([7] * 32))
+        for text in ("", it.ri.RECOVERY, "  " + KEY + "\n  " + other + "\n", "  " + KEY[:-1] + "\n",
+                     "  " + KEY + "c\n", "  c-" + KEY + "\n", "  " + KEY.replace("-", "") + "\n",
+                     "  " + KEY.upper() + "\n", "  " + KEY.replace("c", "a") + "\n"):
+            with self.subTest(text=text[:30]):
+                self.assertIsNone(it.shown_key(text))
+
+    def test_the_mistake_differs_in_one_letter_and_stays_a_key(self):
+        for key in (KEY, it.ri.recovery_key(bytes(32)), it.ri.recovery_key(bytes([255] * 32))):
+            wrong = it.wrong_key(key)
+            self.assertNotEqual(wrong, key)
+            self.assertEqual(wrong[:-1], key[:-1])
+            self.assertEqual(it.shown_key("  " + wrong + "\n"), wrong)
+
+    def test_cryptsetup_runs_in_the_node_image_with_the_hosts_ipc(self):
+        argv = it.in_image("localhost/rikuri-os:ci", ["cryptsetup", "close", "x"])
+        i = argv.index("localhost/rikuri-os:ci")
+        self.assertEqual(argv[:4], ["podman", "run", "--rm", "--privileged"])
+        for flag in ("--network=none", "--ipc=host"):
+            self.assertIn(flag, argv[:i])
+        self.assertIn("/dev:/dev", argv[:i])
+        self.assertEqual(argv[i + 1:], ["cryptsetup", "close", "x"])
+
+    def test_the_passphrases_are_tried_on_the_root_partition_through_standard_input(self):
+        seen = []
+
+        def run(argv, input=None, **kw):
+            seen.append((argv, input))
+            opens = (argv[-2:] == ["-", "/dev/loop0p4"] and input == KEY) or argv[-2] == "/dev/null"
+            return it.subprocess.CompletedProcess(argv, 0 if opens else 2, "", "")
+        t = it.Test.__new__(it.Test)
+        t.a = argparse.Namespace(image="localhost/rikuri-os:ci")
+        orig = it.subprocess.run
+        it.subprocess.run = run
+        try:
+            got = t.luks("/dev/loop0p4", KEY)
+        finally:
+            it.subprocess.run = orig
+        self.assertEqual(got, {"recovery": True, "wrong": False, "empty": True})
+        self.assertEqual([i for _, i in seen], [KEY, it.wrong_key(KEY), ""])
+        for argv, _ in seen:
+            self.assertEqual(argv[argv.index("localhost/rikuri-os:ci") + 1:][:3], ["cryptsetup", "open", "--test-passphrase"])
+            self.assertEqual(argv[-1], "/dev/loop0p4")
+            self.assertFalse(any(KEY in a for a in argv))
 
 
 class StickArgv(unittest.TestCase):
@@ -190,8 +246,11 @@ class WhatTheDiskHolds(unittest.TestCase):
         {"node": "/dev/loop0p4", "start": 2097152, "size": 39845855,
          "type": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "name": "root"}]}}
 
+    LUKS = {"recovery": True, "wrong": False, "empty": True}
+
     def found(self, **kw):
-        found = {"table": self.TABLE, "origin_partition": 4, "origin": self.ORIGIN, "digest": self.SHOWN}
+        found = {"table": self.TABLE, "luks": self.LUKS, "origin_partition": 4, "origin": self.ORIGIN,
+                 "digest": self.SHOWN}
         found.update(kw)
         return found
 
@@ -204,6 +263,19 @@ class WhatTheDiskHolds(unittest.TestCase):
 
     def test_the_one_deployment_of_the_target_and_the_embedded_digest(self):
         self.check(self.found())
+
+    def test_the_root_is_a_luks_volume_the_recovery_passphrase_opens(self):
+        # S5 step 3: the passphrase shown opens it, a mistyped one does not, and the empty one-time
+        # keyslot does until step 4 wipes it; anything else, or nothing read, fails.
+        for luks in ({"recovery": False, "wrong": False, "empty": True},
+                     {"recovery": True, "wrong": True, "empty": True},
+                     {"recovery": True, "wrong": False, "empty": False},
+                     {"recovery": True, "wrong": False}, {}, None, "yes"):
+            with self.subTest(luks=luks):
+                self.refused(self.found(luks=luks))
+        found = self.found()
+        del found["luks"]
+        self.refused(found)
 
     def test_nothing_or_several_deployments(self):
         self.refused({})
@@ -290,6 +362,9 @@ class TheCases(unittest.TestCase):
     """The checks each case makes on what the installer said, and on the disks."""
     NAMED = "unknown model, 21 GB, no serial (/dev/%s)\n"
     LISTED = (it.ri.SEVERAL_DISKS + "\n  1) " + NAMED % "vda" + "  2) " + NAMED % "vdb" + it.ri.PICK)
+    # S5 step 3: the passphrase shown, a mistyped one refused, then the one shown typed back.
+    RECOVERED = (it.ri.RECOVERY + "\n  " + KEY + "\n" + it.ri.TYPE_BACK + it.wrong_key(KEY) + "\n" + it.ri.NO_MATCH
+                 + "\n" + it.ri.TYPE_BACK + KEY + "\n" + it.ri.INSTALLING + "\n")
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="cases")
@@ -309,7 +384,7 @@ class TheCases(unittest.TestCase):
         for case, text in (("wrong_number", self.LISTED + "3\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
                            ("answered_no", it.ri.PROMPT + "no\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
                            ("erase", SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
-                            + "ERASE\n" + it.ri.INSTALLED + "\n")):
+                            + "ERASE\n" + TheCases.RECOVERED + it.ri.INSTALLED + "\n")):
             with self.subTest(case=case):
                 self.boots(KMSCON + text)
                 self.test.alone = self.test.read_disk = lambda *a: None
@@ -363,22 +438,35 @@ class TheCases(unittest.TestCase):
 
     def test_erase_picks_the_second_disk_and_installs_only_there(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
-                   + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + it.ri.INSTALLED + "\n")
         calls = []
         self.test.alone = lambda disk, vars_fd, tpm: calls.append(("alone", os.path.basename(disk), tpm))
-        self.test.read_disk = lambda disk: calls.append(("read", os.path.basename(disk)))
+        self.test.read_disk = lambda disk, key: calls.append(("read", os.path.basename(disk), key))
         with self.assertRaisesRegex(it.Failed, "empty after the install"):
             self.test.erase()
-        self.assertEqual(self.con.sent, ["2", it.ri.CONFIRM])
+        self.assertEqual(self.con.sent, ["2", it.ri.CONFIRM, it.wrong_key(KEY), KEY])
         self.assertEqual(calls, [])
         self.test.disk = self.written_disk("erase-b")
         self.test.erase()
-        self.assertEqual(calls, [("alone", "erase-b.raw", "state-erase"), ("read", "erase-b.raw")])
+        self.assertEqual(calls, [("alone", "erase-b.raw", "state-erase"), ("read", "erase-b.raw", KEY)])
         self.assertEqual(self.tpms, ["state-erase", "state-erase"])   # each stick boot (two runs) had the TPM
+
+    def test_erase_fails_unless_one_passphrase_is_shown_or_if_a_wrong_one_goes_on(self):
+        start = SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
+        no_key = self.RECOVERED.replace("\n  " + KEY + "\n", "\n\n", 1)
+        on_after_wrong = self.RECOVERED.replace(it.ri.NO_MATCH + "\n", it.ri.NO_MATCH + "\n" + it.ri.INSTALLING + "\n")
+        for recovered, message in ((no_key, "one recovery passphrase"),
+                                   (on_after_wrong, "went on after a wrong passphrase")):
+            with self.subTest(message=message):
+                self.boots(start + recovered + it.ri.INSTALLED + "\n")
+                self.test.disk = self.written_disk("erase-b")
+                self.test.alone = self.test.read_disk = lambda *a: None
+                with self.assertRaisesRegex(it.Failed, message):
+                    self.test.erase()
 
     def test_erase_with_the_first_disk_written_fails(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
-                   + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + it.ri.INSTALLED + "\n")
         self.test.alone = self.test.read_disk = lambda *a: None
         disk = self.written_disk("erase-a")
         both = self.written_disk("erase-b")
@@ -388,7 +476,7 @@ class TheCases(unittest.TestCase):
 
     def test_erase_that_names_the_wrong_disk_fails(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vda" + it.ri.PROMPT + "ERASE\n"
-                   + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + it.ri.INSTALLED + "\n")
         self.test.disk = self.written_disk("erase-b")
         self.test.alone = self.test.read_disk = lambda *a: None
         with self.assertRaisesRegex(it.Failed, "vdb"):
@@ -398,7 +486,7 @@ class TheCases(unittest.TestCase):
         for said in ("", "[    0.000000] Secure boot disabled\n", SB + "[    0.000000] Secure boot disabled\n"):
             with self.subTest(said=said):
                 self.boots(said + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
-                           + "ERASE\n" + it.ri.INSTALLED + "\n")
+                           + "ERASE\n" + self.RECOVERED + it.ri.INSTALLED + "\n")
                 self.test.disk = self.written_disk("erase-b")
                 self.test.alone = self.test.read_disk = lambda *a: None
                 with self.assertRaisesRegex(it.Failed, "Secure Boot was on"):

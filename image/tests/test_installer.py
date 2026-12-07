@@ -68,6 +68,16 @@ def images(*ids):
 
 
 CONF = json.dumps({"target": TARGET, "kargs": []})
+# The stand-in's random bytes: the recovery passphrase's 32, then the LUKS volume's UUID's 16.
+KEY_RAW = bytes(range(32))
+UUID_RAW = bytes(range(200, 216))
+KEY = ri.recovery_key(KEY_RAW)
+VOLUME = ri.luks_uuid(UUID_RAW)
+
+
+def steps_on(disk, kargs=()):
+    """The install's steps on `disk` with the stand-in's passphrase and volume."""
+    return ri.install_steps(IMAGE_ID, TARGET, list(kargs), disk, VOLUME, KEY)
 # The SecureBoot variable as efivarfs gives it: attributes NV+BS+RT (0x06), then the value.
 SB_ON = bytes([6, 0, 0, 0, 1])
 SB_OFF = bytes([6, 0, 0, 0, 0])
@@ -77,12 +87,12 @@ class Machine:
     """A stand-in for the live system: what it reports, what it is told to do."""
 
     def __init__(self, devices=(STICK, NVME, ZRAM, LOOP), live="/dev/sda1", answer="ERASE",
-                 imgs=(IMAGE_ID,), install_rc=0, conf=CONF, tpm=("2\n", True), sb=SB_ON):
+                 imgs=(IMAGE_ID,), install_rc=0, conf=CONF, tpm=("2\n", True), sb=SB_ON, typed=(KEY,)):
         self.devices, self.live, self.answer, self.imgs = devices, live, answer, imgs
         self.install_rc, self.conf_text = install_rc, conf
-        self.tpm, self.sb = tpm, sb
+        self.tpm, self.sb, self.typed = tpm, sb, typed
         self.said, self.installs, self.events, self.storage = [], [], [], None
-        self.asked, self.errors, self.checked = [], [], []
+        self.asked, self.errors, self.checked, self.randoms = [], [], [], []
 
     def conf(self):
         return self.conf_text
@@ -120,9 +130,15 @@ class Machine:
 
     def ask(self, prompt):
         self.asked.append(prompt)
+        if prompt == ri.TYPE_BACK:   # the recovery passphrase typed back: the answers in turn
+            return self.typed[self.asked.count(ri.TYPE_BACK) - 1]
         if isinstance(self.answer, tuple):   # several questions: the answers in turn
             return self.answer[len(self.asked) - 1]
         return self.answer
+
+    def random_bytes(self, n):
+        self.randoms.append(n)
+        return {32: KEY_RAW, 16: UUID_RAW}[n]
 
     def wait_enter(self):
         self.events.append("enter")
@@ -403,31 +419,153 @@ class Partitions(unittest.TestCase):
 
     def test_the_steps_erase_make_and_mount_in_order(self):
         t = ri.TARGET_DIR
-        self.assertEqual(ri.prepare_steps("/dev/nvme0n1"), [
+        root = "/dev/mapper/luks-" + VOLUME
+        self.assertEqual(ri.prepare_steps("/dev/nvme0n1", VOLUME, KEY), [
             (["wipefs", "--all", "/dev/nvme0n1"], None),
             (["sfdisk", "--wipe", "always", "--wipe-partitions", "always", "/dev/nvme0n1"], ri.layout()),
             (["udevadm", "settle"], None),
+            (["cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--uuid", VOLUME,
+              "--key-file", "-", "/dev/nvme0n1p4"], KEY),
+            (["cryptsetup", "luksAddKey", "--key-file", "-", "/dev/nvme0n1p4", "/dev/null"], KEY),
+            (["cryptsetup", "open", "--type", "luks2", "--key-file", "-", "/dev/nvme0n1p4", "luks-" + VOLUME], KEY),
             (["mkfs.fat", "-n", "EFI-SYSTEM", "/dev/nvme0n1p2"], None),
             (["mkfs.ext4", "-q", "-F", "-L", "boot", "/dev/nvme0n1p3"], None),
-            (["mkfs.ext4", "-q", "-F", "-O", "verity", "-L", "root", "/dev/nvme0n1p4"], None),
+            (["mkfs.ext4", "-q", "-F", "-O", "verity", "-L", "root", root], None),
             (["mkdir", "-p", t], None),
-            (["mount", "/dev/nvme0n1p4", t], None),
+            (["mount", root, t], None),
             (["mkdir", t + "/boot"], None),
             (["mount", "/dev/nvme0n1p3", t + "/boot"], None),
             (["mkdir", t + "/boot/efi"], None),
         ])
 
-    def test_the_install_is_the_steps_then_bootc_then_unmount(self):
-        steps = ri.install_steps(IMAGE_ID, TARGET, [], "/dev/vdb")
-        self.assertEqual(steps[:-2], ri.prepare_steps("/dev/vdb"))
-        self.assertEqual(steps[-2], (ri.install_argv(IMAGE_ID, TARGET, []), None))
-        self.assertEqual(steps[-1], (["umount", "--recursive", ri.TARGET_DIR], None))
+    def test_the_install_is_the_steps_then_bootc_then_unmount_and_close(self):
+        steps = steps_on("/dev/vdb", ["console=ttyS0"])
+        self.assertEqual(steps[:-3], ri.prepare_steps("/dev/vdb", VOLUME, KEY))
+        self.assertEqual(steps[-3], (ri.install_argv(IMAGE_ID, TARGET, [
+            "console=ttyS0", "rd.luks.uuid=" + VOLUME, "rd.luks.options=%s=try-empty-password=yes" % VOLUME]), None))
+        self.assertEqual(steps[-2], (["umount", "--recursive", ri.TARGET_DIR], None))
+        self.assertEqual(steps[-1], (["cryptsetup", "close", "luks-" + VOLUME], None))
 
-    def test_only_the_picked_disk_is_named(self):
-        for argv, _ in ri.install_steps(IMAGE_ID, TARGET, [], "/dev/vdb"):
+    def test_only_the_picked_disk_and_its_volume_are_named(self):
+        for argv, _ in steps_on("/dev/vdb"):
             for word in argv:
-                if word.startswith("/dev/") and word != "/dev:/dev":
-                    self.assertTrue(word.startswith("/dev/vdb"), argv)
+                if word.startswith("/dev/") and word not in ("/dev:/dev", "/dev/null"):
+                    self.assertTrue(word.startswith(("/dev/vdb", "/dev/mapper/luks-" + VOLUME)), argv)
+
+
+class RecoveryPassphrase(unittest.TestCase):
+    """S5 step 3 (the owner's answer 3a, 2026-12-07): the root partition is a LUKS2 volume; its
+    recovery passphrase is shown once after ERASE, before anything is erased, and the install goes
+    on only once it is typed back."""
+
+    def test_systemds_recovery_key_form(self):
+        self.assertEqual(ri.recovery_key(bytes(32)), "-".join(["cccccccc"] * 8))
+        self.assertEqual(ri.recovery_key(bytes([255] * 32)), "-".join(["vvvvvvvv"] * 8))
+        self.assertEqual(ri.recovery_key(bytes([0x01, 0x23, 0x45, 0x67] + [0x89, 0xab, 0xcd, 0xef] + [0] * 24)),
+                         "cbdefghi-jklnrtuv-" + "-".join(["cccccccc"] * 6))
+        key = ri.recovery_key(KEY_RAW)
+        self.assertEqual(len(key), 71)
+        self.assertEqual([len(g) for g in key.split("-")], [8] * 8)
+        self.assertTrue(set(key) <= set("cbdefghijklnrtuv-"))
+
+    def test_every_byte_counts(self):
+        # 256 bits: each of the 32 bytes changes the key, in its own two letters
+        base = ri.recovery_key(bytes(32))
+        for i in range(32):
+            raw = bytearray(32)
+            raw[i] = 0x5a
+            self.assertNotEqual(ri.recovery_key(bytes(raw)), base, i)
+
+    def test_it_needs_exactly_32_bytes(self):
+        for n in (0, 16, 31, 33):
+            with self.assertRaises(ValueError):
+                ri.recovery_key(bytes(n))
+
+    def test_the_system_draws_from_secrets(self):
+        with mock.patch.object(ri.secrets, "token_bytes", return_value=b"x" * 32) as drawn:
+            self.assertEqual(ri.System().random_bytes(32), b"x" * 32)
+        drawn.assert_called_once_with(32)
+
+    def test_the_volume_is_a_fresh_version_4_uuid(self):
+        self.assertEqual(ri.luks_uuid(UUID_RAW), str(ri.uuid.UUID(bytes=UUID_RAW, version=4)))
+        self.assertEqual(ri.uuid.UUID(VOLUME).version, 4)
+        self.assertNotEqual(ri.luks_uuid(bytes(16)), ri.luks_uuid(bytes([1] * 16)))
+
+    def test_typed_back(self):
+        self.assertTrue(ri.typed_back(KEY, KEY))
+        self.assertTrue(ri.typed_back("  " + KEY.upper() + "\n", KEY))
+        for answer in ("", "\n", KEY[:-1], KEY + "c", KEY.replace("-", ""), KEY.replace("-", " "),
+                       KEY[1:] + KEY[0], None, b"x"):
+            self.assertFalse(ri.typed_back(answer, KEY), repr(answer))
+
+    def test_shown_once_after_erase_before_anything_is_erased(self):
+        m = Machine()
+        self.assertEqual(ri.run(m), 0)
+        self.assertEqual(m.asked, [ri.PROMPT, ri.TYPE_BACK])
+        shown = m.said.index("  " + KEY)
+        self.assertEqual(m.said[shown - 1], ri.RECOVERY)
+        self.assertLess(m.said.index(ri.ERASE_THIS), shown)
+        self.assertLess(shown, m.said.index(ri.INSTALLING))
+        self.assertEqual(sum(KEY in s for s in m.said), 1)       # once
+        self.assertEqual(m.randoms, [32, 16])
+        self.assertEqual(m.installs, [steps_on("/dev/nvme0n1")])
+
+    def test_a_wrong_answer_asks_again(self):
+        m = Machine(typed=(KEY[:-1] + "d", "no", KEY))
+        self.assertEqual(ri.run(m), 0)
+        self.assertEqual(m.asked, [ri.PROMPT, ri.TYPE_BACK, ri.TYPE_BACK, ri.TYPE_BACK])
+        self.assertEqual(m.said.count(ri.NO_MATCH), 2)
+        self.assertEqual(sum(KEY in s for s in m.said), 1)       # never shown again
+        self.assertEqual(len(m.installs), 1)
+
+    def test_enter_alone_stops_with_nothing_erased(self):
+        for typed in (("",), ("\n",), ("  ",), ("wrong", ""), (None,)):
+            with self.subTest(typed=typed):
+                m = Machine(typed=typed)
+                self.assertEqual(ri.run(m), 11)
+                self.assertEqual(m.installs, [])
+                self.assertIn(ri.NOTHING_ERASED, m.said)
+                self.assertNotIn(ri.INSTALLING, m.said)
+                self.assertEqual(m.events, ["enter", "poweroff"])
+
+    def test_no_passphrase_unless_erase(self):
+        m = Machine(answer="no")
+        ri.run(m)
+        self.assertEqual(m.randoms, [])
+        self.assertNotIn(ri.RECOVERY, m.said)
+        self.assertNotIn(ri.TYPE_BACK, m.asked)
+
+    def test_the_passphrase_is_only_ever_a_steps_input(self):
+        steps = steps_on("/dev/nvme0n1")
+        given = [argv for argv, stdin in steps if stdin == KEY]
+        self.assertEqual([argv[:2] for argv in given],
+                         [["cryptsetup", "luksFormat"], ["cryptsetup", "luksAddKey"], ["cryptsetup", "open"]])
+        for argv, stdin in steps:
+            self.assertFalse(any(KEY in word or KEY.replace("-", "") in word for word in argv), argv)
+            self.assertNotEqual(stdin, KEY + "\n")   # cryptsetup's --key-file - would keep the newline
+
+    def test_the_failure_paths_never_keep_it(self):
+        m = Machine(install_rc=1)
+        self.assertEqual(ri.run(m), 7)
+        self.assertEqual(m.errors, [])
+        m = Machine()
+        def boom(_steps):
+            raise RuntimeError("the install broke")
+        m.install = boom
+        self.assertEqual(ri.guarded(m), 8)
+        self.assertEqual(len(m.errors), 1)
+        self.assertNotIn(KEY, m.errors[0])
+
+    def test_the_kargs_open_the_volume_through_the_one_time_slot(self):
+        self.assertEqual(ri.luks_kargs(VOLUME), ["rd.luks.uuid=" + VOLUME,
+                                                 "rd.luks.options=" + VOLUME + "=try-empty-password=yes"])
+
+    def test_the_words(self):
+        for words in ("recovery passphrase", "Write it down", "only this once", "firmware", "moved",
+                      "Nothing has been erased yet"):
+            self.assertIn(words, ri.RECOVERY)
+        self.assertIn("Enter alone to stop", ri.TYPE_BACK)
+        self.assertIn("type it again", ri.NO_MATCH)
 
 
 class SystemInstall(unittest.TestCase):
@@ -524,7 +662,7 @@ class Run(unittest.TestCase):
         m = Machine()
         self.assertEqual(ri.run(m), 0)
         self.assertEqual(len(m.installs), 1)
-        self.assertEqual(m.installs[0], ri.install_steps(IMAGE_ID, TARGET, [], "/dev/nvme0n1"))
+        self.assertEqual(m.installs[0], steps_on("/dev/nvme0n1"))
         self.assertIn(ri.describe(NVME), m.text())
         self.assertEqual(m.said[-1], ri.INSTALLED)
         self.assertEqual(m.events, ["sleep 15", "poweroff"])   # never a restart, so never into the stick again
@@ -541,7 +679,7 @@ class Run(unittest.TestCase):
     def test_it_asks_once_after_naming_the_disk(self):
         m = Machine()
         ri.run(m)
-        self.assertEqual(m.asked, [ri.PROMPT])
+        self.assertEqual(m.asked, [ri.PROMPT, ri.TYPE_BACK])
         self.assertLess(m.said.index(next(s for s in m.said if ri.describe(NVME) in s)), len(m.said))
 
     def refused(self, m, message, installs=0):
@@ -576,14 +714,14 @@ class Run(unittest.TestCase):
     def test_the_picked_disk_alone_is_named_then_erase_is_asked(self):
         m = Machine(devices=(STICK, EMMC, NVME), answer=("2", "ERASE"))
         self.assertEqual(ri.run(m), 0)
-        self.assertEqual(m.asked, [ri.PICK, ri.PROMPT])
-        self.assertEqual(m.installs, [ri.install_steps(IMAGE_ID, TARGET, [], "/dev/nvme0n1")])
+        self.assertEqual(m.asked, [ri.PICK, ri.PROMPT, ri.TYPE_BACK])
+        self.assertEqual(m.installs, [steps_on("/dev/nvme0n1")])
         after = m.said[m.said.index(ri.ERASE_THIS):]
         self.assertIn("  " + ri.describe(NVME), after)
         self.assertNotIn(ri.describe(EMMC), "\n".join(after))
         m = Machine(devices=(STICK, EMMC, NVME), answer=("1", "ERASE"))
         ri.run(m)
-        self.assertEqual(m.installs[0], ri.install_steps(IMAGE_ID, TARGET, [], "/dev/mmcblk0"))
+        self.assertEqual(m.installs[0], steps_on("/dev/mmcblk0"))
 
     def test_a_pick_still_needs_erase(self):
         for word in ("", "no", "erase", "2"):

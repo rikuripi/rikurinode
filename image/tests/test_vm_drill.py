@@ -71,7 +71,7 @@ class QemuArgv(unittest.TestCase):
 
 class InstallArgv(unittest.TestCase):
     def setUp(self):
-        self.argv = d.install_argv(image="localhost/rikuri-os:ci", workdir="/w", target="/w/target")
+        self.argv = d.install_argv(image="localhost/rikuri-os:ci", workdir="/w", target="/w/target", volume=VOL)
 
     def test_installs_the_image_with_its_own_bootc(self):
         i = self.argv.index("localhost/rikuri-os:ci")
@@ -84,30 +84,38 @@ class InstallArgv(unittest.TestCase):
     def test_the_test_key_and_kernel_arguments_go_onto_the_disk_only(self):
         self.assertEqual(self.argv[self.argv.index("--root-ssh-authorized-keys") + 1], "/output/key.pub")
         kargs = [self.argv[i + 1] for i, a in enumerate(self.argv) if a == "--karg"]
-        self.assertEqual(sorted(kargs), ["console=ttyS0", "systemd.wants=sshd.service"])
+        # the drill's two, and the two that open the LUKS volume, as the installer gives them
+        self.assertEqual(kargs, ["console=ttyS0", "systemd.wants=sshd.service"] + d.ri.luks_kargs(VOL))
         self.assertIn("/w:/output", self.argv)
 
 
+VOL = "0f8fad5b-d9cb-469f-a165-70867728950e"
+KEY = d.ri.recovery_key(bytes(range(32)))
+
+
 class DrillLayout(unittest.TestCase):
-    """S5 step 2: the drill's node is partitioned by the installer's own steps, so the rollback
-    drill proves the layout an installed node has (a separate /boot)."""
+    """S5 steps 2 and 3: the drill's node is partitioned and encrypted by the installer's own
+    steps, so the rollback drill proves the layout an installed node has (a separate /boot, the
+    root filesystem in LUKS)."""
 
     def test_the_installers_steps_on_the_loop_device(self):
-        steps = d.prepare_steps("localhost/rikuri-os:ci", "/dev/loop3", "/w/target")
-        mine = d.ri.prepare_steps("/dev/loop3", "/w/target")
+        steps = d.prepare_steps("localhost/rikuri-os:ci", "/dev/loop3", "/w/target", VOL, KEY)
+        mine = d.ri.prepare_steps("/dev/loop3", VOL, KEY, "/w/target")
         self.assertEqual(len(steps), len(mine))
         for (argv, stdin), (theirs, their_stdin) in zip(steps, mine):
             self.assertEqual(stdin, their_stdin)
-            if theirs[0] in ("mkfs.fat", "mkfs.ext4"):
+            if theirs[0] in ("mkfs.fat", "mkfs.ext4", "cryptsetup"):
                 # made by the node image's own tools, never the runner's
                 i = argv.index("localhost/rikuri-os:ci")
                 self.assertEqual(argv[:3], ["podman", "run", "--rm"])
                 self.assertIn("/dev:/dev", argv)
                 self.assertIn("--network=none", argv)
+                self.assertIn("--ipc=host", argv)
                 self.assertEqual(argv[i + 1:], theirs)
             else:
                 self.assertEqual(argv, theirs)
-        self.assertIn((["mount", "/dev/loop3p4", "/w/target"], None), steps)
+        self.assertEqual(sum(1 for argv, _ in steps if "cryptsetup" in argv), 3)
+        self.assertIn((["mount", "/dev/mapper/luks-" + VOL, "/w/target"], None), steps)
         self.assertIn((["mount", "/dev/loop3p3", "/w/target/boot"], None), steps)
 
     def test_layout_read_back(self):
@@ -177,6 +185,13 @@ class InstallLayoutCheck(unittest.TestCase):
         detach = drill.calls.index(["losetup", "-d", "/dev/loop3"])
         self.assertLess(bootc, sfdisk)
         self.assertLess(sfdisk, detach)
+        # the LUKS volume is closed, by the node image's cryptsetup, after the unmount and before the detach
+        umount = next(i for i, a in enumerate(drill.calls) if a[:2] == ["umount", "--recursive"])
+        close = next(i for i, a in enumerate(drill.calls) if a[-2:-1] == ["close"])
+        self.assertEqual(drill.calls[close][:3], ["podman", "run", "--rm"])
+        self.assertTrue(drill.calls[close][-1].startswith("luks-"))
+        self.assertLess(umount, close)
+        self.assertLess(close, detach)
 
     def test_any_other_table_fails(self):
         parts = list(d.ri.PARTITIONS)

@@ -226,7 +226,7 @@ jobs:
           [ "$(echo "$iso" | wc -l)" = 1 ] || { echo "not one ISO: $iso" >&2; exit 1; }
           digest="$(sudo podman image inspect --format '{{.Digest}}' "$IMAGE")"
           sudo python3 -I image/drill/install_test.py --iso "$iso" --target ghcr.io/rikuripi/rikurinode:install-test-1 \
-            --digest "$digest" --workdir /mnt/install --artifacts "$RUNNER_TEMP/install-evidence"
+            --digest "$digest" --image "$IMAGE" --workdir /mnt/install --artifacts "$RUNNER_TEMP/install-evidence"
       - name: Keep the evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -109,7 +109,10 @@ If Fedora Media Writer will not install or open on the Mac (seen 2026-11-26), wr
    ```
 
 4. Check that the model and size are the disk you mean. If they are not, or you are unsure, press Enter: nothing is erased, and the next line asks you to press Enter again to power off.
-5. Type `ERASE` in capitals and press Enter. It says **Installing** and takes a few minutes. Do not power off.
+5. Type `ERASE` in capitals and press Enter. Nothing is erased yet: the installer first shows the disk's **recovery passphrase**, once, as eight groups of eight small letters joined by dashes, for example `cbdefghi-jklnrtuv-…`.
+   - Write it down on paper, exactly, dashes included, and keep the paper somewhere safe, away from the node (not taped to it). It is shown only this once and is never stored anywhere you can read it later. You need it if the machine's firmware settings are changed, or the disk is moved to another machine: without it, nothing on the disk can be read. (Until the node's first start locks the disk to its TPM, a later step not built yet, the disk also opens without it; no node is installed for real before that step.)
+   - It then asks you to type it back. Type it as you wrote it, from the paper, and press Enter. If it does not match, it says so and asks again; check the paper against the screen. Pressing Enter alone stops, with nothing erased.
+   - Once it matches, it says **Installing** and takes a few minutes. Do not power off.
 6. When it says **Rikuri Node is installed. This machine powers off in 15 seconds.**, wait: the N150 powers off by itself, and the screen goes dark.
 7. Take the USB stick out, then press the N150's power button.
    - If you power it on with the stick still in, many machines start from it again and the installer appears again, as if nothing happened. The node is installed: press Enter at the installer's question (nothing is erased), then Enter again to power off; take the stick out, and power on.
@@ -189,7 +192,8 @@ Every stop in the table erases nothing; press Enter to power off.
 | This USB stick is damaged or incomplete. | Write the stick again from the checked file. |
 | This machine has no TPM 2.0 the installer can use, or it is switched off. … | The node locks its disk with the machine's TPM. Power off, open the firmware settings (**Delete**, on some machines **F2**, as it starts), set the setting named **TPM**, **PTT**, **fTPM** or **Security Device Support** to **Enabled**, save, and start again from the stick. If there is no such setting, report the machine's model. |
 | Secure Boot is off on this machine. … | Power off, open the firmware settings as above, set **CSM** (or **Legacy boot**) to **Disabled** and **Secure Boot** to **Enabled**, with its standard keys; save, and start again from the stick. |
-| Nothing was erased. | Something other than a listed number, or other than `ERASE` in capitals (`Erase` stops too), was typed. Start again to install. |
+| Nothing was erased. | Something other than a listed number, or other than `ERASE` in capitals (`Erase` stops too), was typed; or Enter alone was pressed when it asked for the recovery passphrase. Start again to install: a new recovery passphrase is shown, and the one written before is no longer needed. |
+| That is not the recovery passphrase. … | What was typed differs from the passphrase on the screen. Compare the paper with the screen letter by letter, correct the paper if needed, and type it again. Nothing has been erased. |
 
 **The installer stopped on an unexpected error.** It shows the error under that
 line. If it had not yet said **Installing**, nothing was erased; if it had, the

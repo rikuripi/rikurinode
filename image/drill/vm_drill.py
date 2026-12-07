@@ -325,19 +325,26 @@ def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str)
             "-daemonize", "-pidfile", pidfile]
 
 
-# The node's filesystems are made by the node image's own tools, as on the stick (the runner may
-# lack mkfs.fat, and its mkfs.ext4 is not the node's); the table and the mounts by the runner's.
-IN_IMAGE = ("mkfs.fat", "mkfs.ext4")
+# The node's filesystems and its LUKS volume are made by the node image's own tools, as on the
+# stick (the runner may lack mkfs.fat and cryptsetup, and its mkfs.ext4 is not the node's); the
+# table and the mounts by the runner's. --ipc=host: device-mapper's udev handshake needs the host's
+# IPC namespace (bootc #2089: it deadlocks in a container's own).
+IN_IMAGE = ("mkfs.fat", "mkfs.ext4", "cryptsetup")
 
 
-def prepare_steps(image: str, loop: str, target: str) -> list:
+def in_image(image: str, argv: list) -> list:
+    return ["podman", "run", "--rm", "--privileged", "--network=none", "--ipc=host",
+            "--security-opt", "label=type:unconfined_t", "-v", "/dev:/dev", image] + argv
+
+
+def prepare_steps(image: str, loop: str, target: str, volume: str, key: str) -> list:
     """The installer's own steps (rikuri_install.prepare_steps) on the drill's loop device, so the
-    drill's node has the layout an installed node has: a separate /boot (S5 step 2)."""
+    drill's node has the layout an installed node has: a separate /boot (S5 step 2) and the root
+    filesystem in a LUKS2 volume with an empty one-time keyslot (S5 step 3)."""
     steps = []
-    for argv, stdin in ri.prepare_steps(loop, target):
+    for argv, stdin in ri.prepare_steps(loop, volume, key, target):
         if argv[0] in IN_IMAGE:
-            argv = ["podman", "run", "--rm", "--privileged", "--network=none",
-                    "--security-opt", "label=type:unconfined_t", "-v", "/dev:/dev", image] + argv
+            argv = in_image(image, argv)
         steps.append((argv, stdin))
     return steps
 
@@ -354,7 +361,7 @@ def layout_of(text: str):
         return None
 
 
-def install_argv(image: str, workdir: str, target: str) -> list:
+def install_argv(image: str, workdir: str, target: str, volume: str) -> list:
     return ["podman", "run", "--rm", "--privileged", "--pid=host",
             "--security-opt", "label=type:unconfined_t",
             "-v", "/var/lib/containers:/var/lib/containers", "-v", "/dev:/dev",
@@ -362,8 +369,8 @@ def install_argv(image: str, workdir: str, target: str) -> list:
             image, "bootc", "install", "to-filesystem", "--generic-image",
             "--skip-fetch-check",
             "--root-ssh-authorized-keys", "/output/key.pub",
-            "--karg", "console=ttyS0", "--karg", "systemd.wants=sshd.service",
-            "/target"]
+            "--karg", "console=ttyS0", "--karg", "systemd.wants=sshd.service"] + [
+        word for karg in ri.luks_kargs(volume) for word in ("--karg", karg)] + ["/target"]
 
 
 def ssh_argv(key: str, port: int, command: str) -> list:
@@ -1257,13 +1264,16 @@ class Drill:
         self.run(["truncate", "-s", DISK_SIZE, self.disk], sudo=True)
         self.log("installing %s with the installer's layout and bootc install to-filesystem" % self.image)
         target = os.path.join(self.workdir, "target")
+        # A throwaway passphrase and volume for this run's disk, made as the installer makes them.
+        key = ri.recovery_key(secrets.token_bytes(ri.RECOVERY_BYTES))
+        volume = ri.luks_uuid(secrets.token_bytes(16))
         loop = self.run(["losetup", "-fP", "--show", self.disk], sudo=True).stdout.strip()
         out = []
         try:
-            for argv, text_in in prepare_steps(self.image, loop, target):
+            for argv, text_in in prepare_steps(self.image, loop, target, volume, key):
                 p = self.run(argv, sudo=True, timeout=600, text_in=text_in)
                 out.append("$ %s\n%s%s" % (" ".join(argv), p.stdout, p.stderr))
-            p = self.run(install_argv(self.image, self.workdir, target), sudo=True, timeout=1800)
+            p = self.run(install_argv(self.image, self.workdir, target, volume), sudo=True, timeout=1800)
             out.append(p.stdout + p.stderr)
             p = self.run(["sfdisk", "-J", loop], sudo=True)
             out.append(p.stdout)
@@ -1272,6 +1282,7 @@ class Drill:
                        "partitions %r; the installer's are %r" % (got, list(ri.PARTITIONS)))
         finally:
             self.run(["umount", "--recursive", target], sudo=True, check=False)
+            self.run(in_image(self.image, ["cryptsetup", "close", "luks-" + volume]), sudo=True, check=False)
             self.run(["losetup", "-d", loop], sudo=True, check=False)
             self.keep("00-install.out", "\n".join(out))
         self.run(["cp", OVMF_VARS, self.vars], sudo=True)

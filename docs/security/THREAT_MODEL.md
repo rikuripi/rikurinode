@@ -332,8 +332,10 @@ each one through the real entry point or a focused test.
   the install layout LUKS needs, a separate `/boot` made by the installer and
   `bootc install to-filesystem`, in the installer and the rollback drill
   (`docs/build-records/2026-12-07-s5-install-layout.md`); then
-  the LUKS volume, the recovery passphrase and the first-boot TPM
-  enrolment. Before the answers, still open there were:
+  the LUKS volume and the recovery passphrase, shown once after ERASE and
+  typed back, with an empty one-time keyslot that opens the disk until the
+  next step (`docs/build-records/2026-12-07-s5-luks-volume.md`); then the
+  first-boot TPM enrolment sealed to PCR 7, which wipes that keyslot. Before the answers, still open there were:
   what the TPM checks (Secure Boot state only, or the boot chain too), Secure
   Boot on the N150, how the owner receives the recovery passphrase, a machine
   without a usable TPM, and the Raspberry Pi, which has none. Found
