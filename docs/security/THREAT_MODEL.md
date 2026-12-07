@@ -332,15 +332,22 @@ each one through the real entry point or a focused test.
   the install layout LUKS needs, a separate `/boot` made by the installer and
   `bootc install to-filesystem`, in the installer and the rollback drill
   (`docs/build-records/2026-12-07-s5-install-layout.md`); then
-  the LUKS volume, the recovery passphrase and the first-boot TPM
-  enrolment. Before the answers, still open there were:
+  the LUKS volume and the recovery passphrase, shown once after ERASE and
+  typed back, sealed by the installer to the machine's TPM with no PCR
+  (owner, 2026-12-07, option 1: the empty one-time keyslot first planned
+  cannot be made with cryptsetup's command line; the rollback drill gets a
+  software TPM and seals inside its VM)
+  (`docs/build-records/2026-12-07-s5-luks-volume.md`); then the
+  first-boot re-seal to PCR 7, which removes the installer's seal. Before the answers, still open there were:
   what the TPM checks (Secure Boot state only, or the boot chain too), Secure
   Boot on the N150, how the owner receives the recovery passphrase, a machine
   without a usable TPM, and the Raspberry Pi, which has none. Found
   2026-12-07: bootc's own `--block-setup tpm2-luks` is not the way (bootc
   recommends encryption set up outside it; a reported disk had no recovery
   key and no PCR binding), and the TPM is enrolled at the node's first boot,
-  not on the stick (§10). The options as they were put: **A. LUKS sealed to the TPM** (if the N150 has
+  not on the stick (§10); clarified by the owner 2026-12-07 (option 1): the
+  installer seals with no PCR, which no stick measurement enters, and the
+  first boot re-seals to PCR 7. The options as they were put: **A. LUKS sealed to the TPM** (if the N150 has
   TPM 2.0): unattended reboots keep working; cost: a firmware change or a
   moved disk needs the recovery passphrase, and the TPM path must be drilled.
   **B. LUKS with a passphrase typed at boot:** simplest; cost: no unattended

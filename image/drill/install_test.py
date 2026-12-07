@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CI's install test of the node's USB installer: stage 1 change 5a.
 
-    sudo install_test.py --iso <stick.iso> --target <name> --digest <sha256:…> --workdir <dir> --artifacts <dir>
+    sudo install_test.py --iso <stick.iso> --target <name> --digest <sha256:…> --image <node image> --workdir <dir> --artifacts <dir>
 
 Runs only on an x86_64 Linux runner with KVM, QEMU, OVMF, swtpm and ostree, as root
 (.github/workflows/image.yml, job install). It boots the ISO under UEFI with
@@ -22,19 +22,29 @@ any miss:
               nothing; Enter powers off; the disk has no block written.
   erase       two blank disks, `2` picked (the stick's kernel said Secure
               Boot was on): the second disk is named alone,
-              then answered `ERASE`: installed, and the VM powers off by
+              then answered `ERASE`; the recovery passphrase it then shows
+              is read from the screen, typed back once with its last letter
+              changed (refused, asked again, nothing installed), then as
+              shown: installed, and the VM powers off by
               itself (a restart would boot the stick again); the first disk has no block written. Then the
               second disk alone, with the firmware
               settings and the TPM the install left (as on the machine once the stick is
               pulled): the firmware starts the node's own entry ("Fedora") and
-              greenboot passes. Last, read from the disk: the origin names the
+              greenboot passes, the LUKS root opened with no one there (the
+              installer's seal to the TPM, no PCR; owner 2026-12-07, option 1).
+              Last, read from the disk with the node image's cryptsetup
+              (--image): the root partition opens with the passphrase shown,
+              not with the mistyped one nor an empty one, and its header holds
+              one TPM seal bound to no PCR; the origin names the
               target, and the deployment's manifest digest is the embedded
               image's (--digest).
 
 The stick is built with CONSOLE=ttyS0 for this test; the published one uses
-the screen. Evidence (the consoles' logs, what was read) goes to --artifacts.
+the screen. Evidence (the consoles' logs, what was read) goes to --artifacts;
+the console log holds this run's throwaway recovery passphrase.
 Records: docs/build-records/2026-10-29-install-media.md,
-docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md
+docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md,
+docs/build-records/2026-12-07-s5-luks-volume.md
 """
 from __future__ import annotations
 
@@ -156,6 +166,28 @@ class Failed(Exception):
     pass
 
 
+# The recovery passphrase as the installer shows it (rikuri_install.recovery_key).
+KEY_SHOWN = re.compile(r"(?<![a-z-])((?:[%s]{8}-){7}[%s]{8})(?![a-z-])" % (ri.MODHEX, ri.MODHEX))
+
+
+def shown_key(text: str):
+    """The one recovery passphrase on the screen between RECOVERY and TYPE_BACK; None unless exactly one."""
+    keys = KEY_SHOWN.findall(text)
+    return keys[0] if len(keys) == 1 else None
+
+
+def wrong_key(key: str) -> str:
+    """The passphrase with its last letter changed: a typing mistake the installer must refuse."""
+    return key[:-1] + ("c" if key[-1] != "c" else "b")
+
+
+def in_image(image: str, argv: list) -> list:
+    """argv run with the node image's own tools (cryptsetup is not in the runner's archive set).
+    --ipc=host: device-mapper's udev handshake needs the host's IPC namespace (bootc #2089).
+    -i: the passphrase reaches cryptsetup on standard input, which podman passes only with it."""
+    return ["podman", "run", "--rm", "-i", "--privileged", "--network=none", "--ipc=host",
+            "--security-opt", "label=disable", "-v", "/dev:/dev", image] + argv
+
 def check_layout(table) -> None:
     """The installed disk's partition table (sfdisk -J): the installer's own four partitions,
     with a separate /boot (S5 step 2), each of the type the installer gave it."""
@@ -170,10 +202,35 @@ def check_layout(table) -> None:
         raise Failed("the disk's partitions are %r (%r), not %r" % (got, label, want))
 
 
+def mount_argv(dev: str, mnt: str, volume: bool) -> list:
+    """Mounts one partition of the installed disk read-only. The root volume is opened read-only and
+    its ext4 journal may need replaying (the disk alone was killed after greenboot): `noload` reads
+    it as it is, where a plain `ro` mount would refuse a read-only device that needs a replay."""
+    return ["mount", "-o", "ro,noload" if volume else "ro", dev, mnt]
+
+
+def tpm2_seals(text):
+    """The PCRs each TPM seal (a systemd-tpm2 token) of a LUKS2 volume is bound to, read from
+    `cryptsetup luksDump --dump-json-metadata`; [[]] is one seal bound to no PCR. None if the
+    header cannot be read."""
+    try:
+        tokens = json.loads(text)["tokens"]
+        return [t.get("tpm2-pcrs") for t in tokens.values() if t.get("type") == "systemd-tpm2"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def check_disk(found: dict, target: str, digest: str) -> None:
-    """What was read from the installed disk: one deployment, of the target, of the embedded image,
-    on the root partition (the fourth), beside the installer's partition table."""
+    """What was read from the installed disk: the root partition a LUKS volume that the recovery
+    passphrase shown on the screen opens, and neither a wrong nor an empty one does, sealed once to
+    the machine's TPM with no PCR (the installer's seal, until the node's first boot re-seals it to
+    PCR 7, S5 step 4; owner, 2026-12-07, option 1); one deployment, of the target, of the embedded
+    image, on the root partition (the fourth), beside the installer's partition table."""
     check_layout(found.get("table"))
+    luks = found.get("luks")
+    if luks != {"recovery": True, "wrong": False, "empty": False, "seals": [[]]}:
+        raise Failed("the root partition's LUKS volume: %r; want the recovery passphrase to open it, a wrong "
+                     "or empty one not, and one TPM seal bound to no PCR" % (luks,))
     if "origins" in found or "origin" not in found:
         raise Failed("not exactly one deployment on the disk: %r" % found)
     if found.get("origin_partition") != 4:
@@ -242,6 +299,21 @@ class Console:
 
     def send(self, line: str) -> None:
         self.conn.sendall((line + "\r").encode())
+
+    def first_of(self, lines, timeout: int, after: int = 0):
+        """Wait until one of the installer's `lines` appears after offset `after`: (that line, its
+        end offset), the earliest on the screen if several have."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            text = self.text()
+            seen = sorted((i, line) for i, line in ((text.find(line[:MARK], after), line) for line in lines) if i >= 0)
+            if seen:
+                i, line = seen[0]
+                return line, i + len(line[:MARK])
+            if self.proc.poll() is not None:
+                raise Failed("the VM ended before the installer said any of %r" % [line[:MARK] for line in lines])
+            time.sleep(1)
+        raise Failed("none of %r on the console within %d s" % ([line[:MARK] for line in lines], timeout))
 
     def close(self):
         try:
@@ -398,13 +470,31 @@ class Test:
         if "(/dev/vdb)" not in shown or "(/dev/vda)" in shown:
             raise Failed("after 2, it did not name /dev/vdb alone: %r" % shown)
         con.send(ri.CONFIRM)
-        con.wait_for(ri.INSTALLED, 1800, named)
+        # The recovery passphrase, shown once: a typing mistake is refused and asked again; the
+        # passphrase as shown goes on to the install, and opens the disk read back below.
+        at = con.wait_for(ri.RECOVERY, 60, named)
+        asked = con.wait_for(ri.TYPE_BACK, 60, at)
+        key = shown_key(con.text()[at:asked])
+        if key is None:
+            raise Failed("the installer did not show one recovery passphrase: %r" % con.text()[at:asked])
+        con.send(wrong_key(key))
+        at = con.wait_for(ri.NO_MATCH, 60, asked)
+        again = con.wait_for(ri.TYPE_BACK, 60, at)
+        if ri.INSTALLING[:MARK] in con.text()[asked:again]:
+            raise Failed("the installer went on after a wrong passphrase")
+        asked = again
+        con.send(key)
+        # A failed step ends the install at once (FAILED, then it waits for Enter): stop waiting then,
+        # with what the step said on the console, rather than at INSTALLED's long timeout.
+        said, end = con.first_of([ri.INSTALLED, ri.FAILED], 1800, asked)
+        if said == ri.FAILED:
+            raise Failed("the install failed: %r" % con.text()[asked:end][-3000:])
         self.ended(proc, 120)   # it powers off; a restart would boot the stick again, and time out
         self.untouched(a)
         if unchanged(os.stat(b).st_blocks):
             raise Failed("the disk is empty after the install")
         self.alone(b, v, t)
-        self.read_disk(b)
+        self.read_disk(b, key)
 
     def alone(self, disk, vars_fd, tpm):
         """The disk alone, with the firmware settings and the TPM the install left."""
@@ -425,12 +515,25 @@ class Test:
         if not greenboot_passed(text):
             raise Failed("greenboot did not pass on the disk alone")
 
-    def read_disk(self, disk):
+    def luks(self, part, key):
+        """What opens the root partition's LUKS volume: cryptsetup --test-passphrase, the node image's own."""
+        def opens(text_in, key_file="-"):
+            return subprocess.run(in_image(self.a.image, ["cryptsetup", "open", "--test-passphrase",
+                                                          "--key-file", key_file, part]),
+                                  input=text_in, text=True, capture_output=True).returncode == 0
+        dump = subprocess.run(in_image(self.a.image, ["cryptsetup", "luksDump", "--dump-json-metadata", part]),
+                              text=True, capture_output=True).stdout
+        return {"recovery": opens(key), "wrong": opens(wrong_key(key)), "empty": opens("", "/dev/null"),
+                "seals": tpm2_seals(dump)}
+
+    def read_disk(self, disk, key):
         loop = subprocess.run(["losetup", "-fP", "--show", disk], check=True, capture_output=True,
                               text=True).stdout.strip()
         mnt = os.path.join(self.a.workdir, "root")
         os.makedirs(mnt, exist_ok=True)
         found = {}
+        name = "rikuri-install-test"
+        opened = False
         try:
             subprocess.call(["udevadm", "settle"])
             r = subprocess.run(["sfdisk", "-J", loop], capture_output=True, text=True)
@@ -438,13 +541,25 @@ class Test:
                 found["table"] = json.loads(r.stdout)
             except ValueError:
                 found["table"] = {"unreadable": r.stdout + r.stderr}
+            root = ri.partition(loop, 4)
+            found["luks"] = self.luks(root, key)
+            opened = subprocess.run(in_image(self.a.image, ["cryptsetup", "open", "--readonly", "--key-file", "-",
+                                                            root, name]),
+                                    input=key, text=True).returncode == 0
+            found["opened"] = opened   # evidence only: whether the read below saw inside the volume
+            subprocess.call(["udevadm", "settle"])
             for p in sorted(glob.glob(loop + "p*")):
-                if subprocess.call(["mount", "-o", "ro", p, mnt], stderr=subprocess.DEVNULL) != 0:
+                number = int(p[len(loop) + 1:])
+                volume = number == 4 and opened
+                dev = "/dev/mapper/" + name if volume else p
+                mounted = subprocess.run(mount_argv(dev, mnt, volume), capture_output=True, text=True)
+                if mounted.returncode != 0:
+                    found.setdefault("mount_errors", []).append("%s: %s" % (dev, mounted.stderr.strip()[-300:]))
                     continue
                 try:
                     origins = glob.glob(os.path.join(mnt, "ostree/deploy/*/deploy/*.origin"))
                     if len(origins) == 1:
-                        found["origin_partition"] = int(p[len(loop) + 1:])
+                        found["origin_partition"] = number
                         with open(origins[0], encoding="utf-8") as f:
                             found["origin"] = f.read()
                         commit = commit_of(os.path.basename(origins[0]))
@@ -457,6 +572,8 @@ class Test:
                 finally:
                     subprocess.call(["umount", mnt])
         finally:
+            if opened:
+                subprocess.call(in_image(self.a.image, ["cryptsetup", "close", name]))
             subprocess.call(["losetup", "-d", loop])
         with open(os.path.join(self.a.artifacts, "erase-read-from-disk.json"), "w", encoding="utf-8") as f:
             json.dump(found, f, indent=2)
@@ -483,6 +600,7 @@ def main(argv=None) -> int:
     p.add_argument("--iso", required=True)
     p.add_argument("--target", required=True)
     p.add_argument("--digest", required=True)
+    p.add_argument("--image", required=True, help="the node image, whose cryptsetup opens the installed disk")
     p.add_argument("--workdir", required=True)
     p.add_argument("--artifacts", required=True)
     return Test(p.parse_args(argv)).main()

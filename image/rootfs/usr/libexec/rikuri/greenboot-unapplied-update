@@ -222,9 +222,20 @@ def default_now() -> str:
 
 
 def append_record(path: str, entry: dict) -> None:
-    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    """One line appended to a record, synced with its folder before the check goes on: a power cut
+    a few seconds later must not lose it (CI run 47781676575, the root in LUKS: a give-back record
+    was gone while boot_counter, flushed on /boot, showed the give-back)."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o755, exist_ok=True)
     with open(path, "a", encoding="ascii") as f:
         f.write(json.dumps(entry, sort_keys=True) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def edit_grubenv(run, mountinfo, args, what: str, otherwise: str) -> int:

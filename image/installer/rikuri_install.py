@@ -13,9 +13,14 @@ pick. Before it names any disk, it refuses a machine without a usable TPM
 2.0 or with Secure Boot off: the node's disk is to be locked with LUKS,
 sealed to the TPM and the Secure Boot state (S5; owner, 2026-12-06 and
 2026-12-07). It erases that disk only when the person then types ERASE and
-presses Enter. Then it partitions that disk itself (the EFI system partition, a
-separate /boot and the root filesystem, S5 step 2, so the next step can lock the
-root in LUKS), mounts the new filesystems and installs into them the node image
+presses Enter, and then types back the disk's recovery passphrase, which it
+shows once, before anything is erased (S5 step 3, the owner's answer 3a);
+Enter alone there stops with nothing erased. Then it partitions that disk itself (the EFI system partition, a
+separate /boot and the root partition, S5 step 2), makes the root partition a
+LUKS2 volume with that passphrase, seals it to this machine's TPM without
+checking the boot state (so the node opens its disk with no one there; the
+node's first boot re-seals it to the Secure Boot state, PCR 7, and removes
+this first seal, S5 step 4; owner, 2026-12-07, option 1), mounts the new filesystems and installs into them the node image
 the stick carries, read-only, with the image's own `bootc install
 to-filesystem`, under the fixed name `TARGET` the node updates from, and
 writes the node's entry into the firmware. Every refusal, and a failed
@@ -32,17 +37,20 @@ the kernel line image-builder puts on the stick, and the target name.
 Tests: image/tests/test_installer.py; in a VM: image/drill/install_test.py.
 Records: docs/build-records/2026-10-29-install-media.md,
 docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md,
-docs/build-records/2026-12-07-s5-install-layout.md
+docs/build-records/2026-12-07-s5-install-layout.md,
+docs/build-records/2026-12-07-s5-luks-volume.md
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
 import traceback
+import uuid
 
 CONF = "/usr/lib/rikuri-installer/installer.json"
 STICK_STORE = "/var/lib/containers/storage"
@@ -73,6 +81,12 @@ LINUX_TYPE = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
 ROOT_TYPE = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"
 ESP_MIB = 512
 BOOT_MIB = 510
+# S5 step 3: the root partition is a LUKS2 volume, opened as luks-<its UUID>, as systemd names it at boot.
+MAPPER = "/dev/mapper/luks-"
+# systemd's recovery-key form (systemd-cryptenroll --recovery-key): 32 random bytes, each as two of
+# these 16 "modhex" letters, in eight groups of eight joined by "-".
+MODHEX = "cbdefghijklnrtuv"
+RECOVERY_BYTES = 32
 # The partitions, by name and type, in order (layout()); the install test and the drill read them back.
 PARTITIONS = (("BIOS-BOOT", BIOS_BOOT_TYPE), ("EFI-SYSTEM", ESP_TYPE), ("boot", LINUX_TYPE), ("root", ROOT_TYPE))
 POWER_OFF_AFTER_S = 15   # time to read INSTALLED; then it powers off, so it never starts the stick again
@@ -94,6 +108,12 @@ NO_SECURE_BOOT = ("Secure Boot is off on this machine. Rikuri Node needs it on t
                   "Nothing was erased. To turn it on: power off, then start the machine and press Delete "
                   "(on some machines F2) to open its firmware settings. Set CSM (or Legacy boot) to Disabled "
                   "and Secure Boot to Enabled, with its standard keys; save, and start again from the stick.")
+RECOVERY = ("This is the recovery passphrase of the node's disk. Write it down now, exactly, and keep it "
+            "somewhere safe, away from the node. It is shown only this once. You need it if the machine's "
+            "firmware settings are changed or the disk is moved to another machine; without it, nothing on "
+            "the disk can be read. Nothing has been erased yet.")
+TYPE_BACK = "Type the recovery passphrase as you wrote it down and press Enter. Press Enter alone to stop: "
+NO_MATCH = "That is not the recovery passphrase. Check what you wrote down against the screen, and type it again."
 INSTALLING = "Installing. This takes a few minutes; do not power off."
 FAILED = ("The install failed. The disk may be partly erased; nothing else was changed. "
           "Power off, then start again from the stick.")
@@ -162,6 +182,39 @@ def confirmed(answer) -> bool:
     return isinstance(answer, str) and answer.strip() == CONFIRM
 
 
+def recovery_key(raw: bytes) -> str:
+    """The recovery passphrase made from RECOVERY_BYTES random bytes, in systemd's recovery-key form."""
+    if len(raw) != RECOVERY_BYTES:
+        raise ValueError("a recovery key needs %d random bytes" % RECOVERY_BYTES)
+    letters = "".join(MODHEX[b >> 4] + MODHEX[b & 15] for b in raw)
+    return "-".join(letters[i:i + 8] for i in range(0, len(letters), 8))
+
+
+def typed_back(answer, key: str) -> bool:
+    """The answer is the passphrase exactly, but for spaces and the line's end around it and the
+    letters' case (the screen shows small letters, the form systemd's prompt takes)."""
+    return isinstance(answer, str) and answer.strip().lower() == key
+
+
+def luks_uuid(raw: bytes) -> str:
+    """A fresh UUID (version 4) for the LUKS volume, from 16 random bytes."""
+    return str(uuid.UUID(bytes=raw, version=4))
+
+
+def luks_kargs(volume: str) -> list:
+    """The kernel arguments that open the root volume at boot with the TPM (the installer's first
+    seal, then the first boot's PCR 7 seal, S5 step 4); without it, the recovery passphrase."""
+    return ["rd.luks.uuid=" + volume, "rd.luks.options=%s=tpm2-device=auto" % volume]
+
+
+def seal_argv(part: str) -> list:
+    """Seals the LUKS volume `part` to this machine's TPM with no PCRs: it opens in this machine
+    only, whatever started it (owner, 2026-12-07, option 1); the node's first boot replaces this
+    seal with one bound to the Secure Boot state (S5 step 4). The recovery passphrase that unlocks
+    the volume for the enrolment comes on standard input, never as an argument."""
+    return ["systemd-cryptenroll", "--unlock-key-file=/dev/stdin", "--tpm2-device=auto", "--tpm2-pcrs=", part]
+
+
 def secure_boot_on(data) -> bool:
     """The SecureBoot variable's content: 4 bytes of attributes, then the value, 1 when on."""
     return isinstance(data, bytes) and len(data) == 5 and data[4] == 1
@@ -223,15 +276,23 @@ def layout() -> str:
             'type=%s, name="root"\n' % (BIOS_BOOT_TYPE, ESP_MIB, ESP_TYPE, BOOT_MIB, LINUX_TYPE, ROOT_TYPE))
 
 
-def prepare_steps(disk: str, target: str = TARGET_DIR) -> list:
+def prepare_steps(disk: str, volume: str, key: str, target: str = TARGET_DIR) -> list:
     """(argv, stdin) of each step that erases `disk` and mounts its new filesystems under `target`,
-    in order: the old table and signatures gone, the new table, the three filesystems, the mounts.
-    -F: mkfs never stops to ask on the installer's console about a signature it finds."""
-    esp, boot, root = (partition(disk, n) for n in (2, 3, 4))
+    in order: the old table and signatures gone, the new table; the root partition made a LUKS2
+    volume (UUID `volume`) with the recovery passphrase `key`, sealed to the TPM (seal_argv), and
+    opened; the three filesystems; the mounts. The passphrase is only ever a step's standard input,
+    never an argument, which any process can read. -F: mkfs never stops to ask on the installer's
+    console about a signature it finds."""
+    esp, boot, part = (partition(disk, n) for n in (2, 3, 4))
+    root = MAPPER + volume
     return [
         (["wipefs", "--all", disk], None),
         (["sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk], layout()),
         (["udevadm", "settle"], None),
+        (["cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--uuid", volume,
+          "--key-file", "-", part], key),
+        (seal_argv(part), key),
+        (["cryptsetup", "open", "--type", "luks2", "--key-file", "-", part, "luks-" + volume], key),
         (["mkfs.fat", "-n", "EFI-SYSTEM", esp], None),
         (["mkfs.ext4", "-q", "-F", "-L", "boot", boot], None),
         (["mkfs.ext4", "-q", "-F", "-O", "verity", "-L", "root", root], None),   # verity: as to-disk does
@@ -261,10 +322,12 @@ def install_argv(image_id: str, target: str, kargs: list) -> list:
     return argv + ["/target"]
 
 
-def install_steps(image_id: str, target: str, kargs: list, disk: str) -> list:
+def install_steps(image_id: str, target: str, kargs: list, disk: str, volume: str, key: str) -> list:
     """Every step of the install, in order; the first that fails ends it."""
-    return prepare_steps(disk) + [(install_argv(image_id, target, kargs), None),
-                                  (["umount", "--recursive", TARGET_DIR], None)]
+    return prepare_steps(disk, volume, key) + [
+        (install_argv(image_id, target, kargs + luks_kargs(volume)), None),
+        (["umount", "--recursive", TARGET_DIR], None),
+        (["cryptsetup", "close", "luks-" + volume], None)]
 
 
 def _stop(m, *lines) -> None:
@@ -330,8 +393,22 @@ def run(m) -> int:
     if not confirmed(m.ask(PROMPT)):
         _stop(m, NOTHING_ERASED)
         return 6
+    # Shown once, before anything is erased; the install goes on only once it is typed back, so it
+    # is known to be written down (S5, the owner's answer 3a). Enter alone stops, nothing erased.
+    key = recovery_key(m.random_bytes(RECOVERY_BYTES))
+    volume = luks_uuid(m.random_bytes(16))
+    m.say(RECOVERY)
+    m.say("  " + key)
+    while True:
+        answer = m.ask(TYPE_BACK)
+        if not isinstance(answer, str) or not answer.strip():
+            _stop(m, NOTHING_ERASED)
+            return 11
+        if typed_back(answer, key):
+            break
+        m.say(NO_MATCH)
     m.say(INSTALLING)
-    if m.install(install_steps(ids[0], target, kargs, disk["path"])) != 0:
+    if m.install(install_steps(ids[0], target, kargs, disk["path"], volume, key)) != 0:
         _stop(m, FAILED)
         return 7
     m.say(INSTALLED)
@@ -446,6 +523,9 @@ class System:
 
     def sleep(self, seconds):
         time.sleep(seconds)
+
+    def random_bytes(self, n):
+        return secrets.token_bytes(n)
 
     def poweroff(self):
         subprocess.call(["systemctl", "poweroff"])

@@ -13,6 +13,7 @@ Record: docs/build-records/2026-10-29-install-media.md
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -28,6 +29,143 @@ import install_test as it  # noqa: E402
 DIGEST = "sha256:" + "c" * 64
 TARGET = "ghcr.io/rikuripi/rikurinode:install-test-1"
 SB = "[    0.000000] Secure boot enabled\n"   # the stick kernel's own line
+KEY = it.ri.recovery_key(bytes(range(32)))   # a recovery passphrase as the installer shows it
+
+
+class RecoveryOnTheScreen(unittest.TestCase):
+    """S5 step 3: the install test reads the passphrase the installer shows, mistypes it once, and
+    opens the installed disk with it, using the node image's own cryptsetup."""
+
+    def test_the_one_passphrase_shown_is_read(self):
+        self.assertEqual(it.shown_key(it.ri.RECOVERY + "\n  " + KEY + "\n"), KEY)
+        self.assertEqual(it.shown_key("\r\n  " + KEY + "\r\n"), KEY)
+
+    def test_none_unless_exactly_one(self):
+        other = it.ri.recovery_key(bytes([7] * 32))
+        for text in ("", it.ri.RECOVERY, "  " + KEY + "\n  " + other + "\n", "  " + KEY[:-1] + "\n",
+                     "  " + KEY + "c\n", "  c-" + KEY + "\n", "  " + KEY.replace("-", "") + "\n",
+                     "  " + KEY.upper() + "\n", "  " + KEY.replace("c", "a") + "\n"):
+            with self.subTest(text=text[:30]):
+                self.assertIsNone(it.shown_key(text))
+
+    def test_the_mistake_differs_in_one_letter_and_stays_a_key(self):
+        for key in (KEY, it.ri.recovery_key(bytes(32)), it.ri.recovery_key(bytes([255] * 32))):
+            wrong = it.wrong_key(key)
+            self.assertNotEqual(wrong, key)
+            self.assertEqual(wrong[:-1], key[:-1])
+            self.assertEqual(it.shown_key("  " + wrong + "\n"), wrong)
+
+    def test_cryptsetup_runs_in_the_node_image_with_the_hosts_ipc(self):
+        argv = it.in_image("localhost/rikuri-os:ci", ["cryptsetup", "close", "x"])
+        i = argv.index("localhost/rikuri-os:ci")
+        self.assertEqual(argv[:3], ["podman", "run", "--rm"])
+        self.assertIn("--privileged", argv[:i])
+        for flag in ("--network=none", "--ipc=host", "-i"):
+            self.assertIn(flag, argv[:i])
+        self.assertIn("/dev:/dev", argv[:i])
+        self.assertEqual(argv[i + 1:], ["cryptsetup", "close", "x"])
+
+    def test_the_passphrases_are_tried_on_the_root_partition_through_standard_input(self):
+        seen, dumped = [], []
+        # a seal with PCR 7, so the result shows the header was read (verifier-style mutant: "seals"
+        # as a constant [[]] survived a header that said exactly that)
+        header = json.dumps({"keyslots": {}, "tokens": {"0": {"type": "systemd-tpm2", "keyslots": ["1"],
+                                                              "tpm2-pcrs": [7]}}})
+
+        def run(argv, input=None, **kw):
+            if "luksDump" in argv:
+                dumped.append(argv)
+                return it.subprocess.CompletedProcess(argv, 0, header, "")
+            seen.append((argv, input))
+            opens = argv[-2:] == ["-", "/dev/loop0p4"] and input == KEY
+            return it.subprocess.CompletedProcess(argv, 0 if opens else 2, "", "")
+        t = it.Test.__new__(it.Test)
+        t.a = argparse.Namespace(image="localhost/rikuri-os:ci")
+        orig = it.subprocess.run
+        it.subprocess.run = run
+        try:
+            got = t.luks("/dev/loop0p4", KEY)
+        finally:
+            it.subprocess.run = orig
+        self.assertEqual(got, {"recovery": True, "wrong": False, "empty": False, "seals": [[7]]})
+        self.assertEqual([i for _, i in seen], [KEY, it.wrong_key(KEY), ""])
+        self.assertEqual(seen[2][0][-2:], ["/dev/null", "/dev/loop0p4"])   # the empty passphrase, tried
+        for argv, _ in seen:
+            self.assertEqual(argv[argv.index("localhost/rikuri-os:ci") + 1:][:3], ["cryptsetup", "open", "--test-passphrase"])
+            self.assertEqual(argv[-1], "/dev/loop0p4")
+            self.assertFalse(any(KEY in a for a in argv))
+        # the seals are read from the root partition's header by the node image's cryptsetup
+        self.assertEqual(len(dumped), 1)
+        self.assertEqual(dumped[0][dumped[0].index("localhost/rikuri-os:ci") + 1:],
+                         ["cryptsetup", "luksDump", "--dump-json-metadata", "/dev/loop0p4"])
+
+    def test_the_seals_come_from_the_header_read(self):
+        # whatever the header says, read back as it says it (a constant would pass only one of these)
+        for pcrs in ([], [7], [0, 7]):
+            header = json.dumps({"tokens": {"0": {"type": "systemd-tpm2", "keyslots": ["1"], "tpm2-pcrs": pcrs}}})
+
+            def run(argv, input=None, **kw):
+                return it.subprocess.CompletedProcess(argv, 0, header if "luksDump" in argv else "", "")
+            t = it.Test.__new__(it.Test)
+            t.a = argparse.Namespace(image="localhost/rikuri-os:ci")
+            orig = it.subprocess.run
+            it.subprocess.run = run
+            try:
+                got = t.luks("/dev/loop0p4", KEY)
+            finally:
+                it.subprocess.run = orig
+            self.assertEqual(got["seals"], [pcrs])
+
+    def test_the_volume_is_read_without_replaying_its_journal(self):
+        # CI run 47777643583: the disk alone is killed after greenboot, so the root's ext4 journal
+        # needs replaying; the volume is opened read-only, so a plain `ro` mount fails and nothing is
+        # read. `noload` reads it as it is, writing nothing; the other partitions keep plain `ro`.
+        self.assertEqual(it.mount_argv("/dev/mapper/x", "/w/root", volume=True),
+                         ["mount", "-o", "ro,noload", "/dev/mapper/x", "/w/root"])
+        self.assertEqual(it.mount_argv("/dev/loop0p2", "/w/root", volume=False),
+                         ["mount", "-o", "ro", "/dev/loop0p2", "/w/root"])
+
+    def test_read_disk_mounts_the_opened_volume_with_noload(self):
+        # read_disk through stand-ins: the volume opens, and each partition is mounted as mount_argv says
+        work = tempfile.mkdtemp(prefix="read-disk-")
+        self.addCleanup(shutil.rmtree, work)
+        mounts = []
+
+        def run(argv, input=None, **kw):
+            if argv[:2] == ["losetup", "-fP"]:
+                return it.subprocess.CompletedProcess(argv, 0, "/dev/loop0\n", "")
+            if argv[0] == "mount":
+                mounts.append(argv)
+            return it.subprocess.CompletedProcess(argv, 0, "", "")
+        t = it.Test.__new__(it.Test)
+        t.a = argparse.Namespace(image="localhost/rikuri-os:ci", workdir=work, artifacts=work, target=TARGET,
+                                 digest=DIGEST)
+        t.luks = lambda part, key: {}
+        saved = it.subprocess.run, it.subprocess.call, it.glob.glob
+        it.subprocess.run, it.subprocess.call = run, lambda *a, **kw: 0
+        it.glob.glob = lambda pattern: ["/dev/loop0p%d" % n for n in (1, 2, 3, 4)] if pattern == "/dev/loop0p*" else []
+        try:
+            with self.assertRaises(it.Failed):   # nothing is on the stand-in disk
+                t.read_disk("/w/b.raw", KEY)
+        finally:
+            it.subprocess.run, it.subprocess.call, it.glob.glob = saved
+        mnt = os.path.join(work, "root")
+        self.assertEqual(mounts, [it.mount_argv("/dev/loop0p1", mnt, False), it.mount_argv("/dev/loop0p2", mnt, False),
+                                  it.mount_argv("/dev/loop0p3", mnt, False),
+                                  ["mount", "-o", "ro,noload", "/dev/mapper/rikuri-install-test", mnt]])
+
+    def test_the_seals_read_from_a_header(self):
+        def header(*tokens):
+            return json.dumps({"keyslots": {"0": {}}, "tokens": {str(i): t for i, t in enumerate(tokens)}})
+        tpm = {"type": "systemd-tpm2", "keyslots": ["1"], "tpm2-pcrs": []}
+        self.assertEqual(it.tpm2_seals(header(tpm)), [[]])
+        self.assertEqual(it.tpm2_seals(header(dict(tpm, **{"tpm2-pcrs": [7]}))), [[7]])
+        self.assertEqual(it.tpm2_seals(header(tpm, tpm)), [[], []])
+        self.assertEqual(it.tpm2_seals(header({"type": "systemd-recovery", "keyslots": ["2"]})), [])
+        self.assertEqual(it.tpm2_seals(header()), [])
+        for bad in ("", "not json", "[]", "{}", json.dumps({"tokens": []}), json.dumps({"tokens": {"0": "x"}})):
+            with self.subTest(bad=bad):
+                self.assertIsNone(it.tpm2_seals(bad))
 
 
 class StickArgv(unittest.TestCase):
@@ -125,6 +263,16 @@ class TheConsole(unittest.TestCase):
         self.con.send("ERASE")
         self.assertEqual(self.guest.recv(16), b"ERASE\r")
 
+    def test_first_of_answers_the_earliest_line_after_the_offset(self):
+        self.guest.sendall(("x\r\n" + it.ri.FAILED + "\r\n" + it.ri.INSTALLED + "\r\n").encode())
+        line, end = self.con.first_of([it.ri.INSTALLED, it.ri.FAILED], 10)
+        self.assertEqual(line, it.ri.FAILED)
+        self.assertEqual(self.con.text()[end - it.MARK:end], it.ri.FAILED[:it.MARK])
+        line, _ = self.con.first_of([it.ri.INSTALLED, it.ri.FAILED], 10, end)
+        self.assertEqual(line, it.ri.INSTALLED)
+        with self.assertRaisesRegex(it.Failed, "within 1 s"):
+            self.con.first_of([it.ri.POWER_OFF], 1)
+
 
 class DiskArgv(unittest.TestCase):
     def test_the_disk_alone_no_stick_same_firmware_settings(self):
@@ -190,8 +338,11 @@ class WhatTheDiskHolds(unittest.TestCase):
         {"node": "/dev/loop0p4", "start": 2097152, "size": 39845855,
          "type": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "name": "root"}]}}
 
+    LUKS = {"recovery": True, "wrong": False, "empty": False, "seals": [[]]}
+
     def found(self, **kw):
-        found = {"table": self.TABLE, "origin_partition": 4, "origin": self.ORIGIN, "digest": self.SHOWN}
+        found = {"table": self.TABLE, "luks": self.LUKS, "origin_partition": 4, "origin": self.ORIGIN,
+                 "digest": self.SHOWN}
         found.update(kw)
         return found
 
@@ -204,6 +355,21 @@ class WhatTheDiskHolds(unittest.TestCase):
 
     def test_the_one_deployment_of_the_target_and_the_embedded_digest(self):
         self.check(self.found())
+
+    def test_the_root_is_a_luks_volume_the_recovery_passphrase_opens(self):
+        # S5 step 3: the passphrase shown opens it, a mistyped or an empty one does not, and its header
+        # holds one TPM seal bound to no PCR (the installer's; owner, 2026-12-07, option 1); anything
+        # else, or nothing read, fails.
+        good = dict(self.LUKS)
+        for luks in (dict(good, recovery=False), dict(good, wrong=True), dict(good, empty=True),
+                     dict(good, seals=[]), dict(good, seals=[[7]]), dict(good, seals=[[], []]),
+                     dict(good, seals=None), {"recovery": True, "wrong": False, "empty": False},
+                     {"recovery": True, "wrong": False}, {}, None, "yes"):
+            with self.subTest(luks=luks):
+                self.refused(self.found(luks=luks))
+        found = self.found()
+        del found["luks"]
+        self.refused(found)
 
     def test_nothing_or_several_deployments(self):
         self.refused({})
@@ -282,6 +448,13 @@ class _Console:
             raise it.Failed("no %r" % mark)
         return i + len(mark)
 
+    def first_of(self, lines, timeout, after=0):
+        seen = sorted((self.said.find(line[:it.MARK], after), line) for line in lines)
+        seen = [(i, line) for i, line in seen if i >= 0]
+        if not seen:
+            raise it.Failed("none of %r" % lines)
+        return seen[0][1], seen[0][0] + len(seen[0][1][:it.MARK])
+
     def send(self, line):
         self.sent.append(line)
 
@@ -290,6 +463,9 @@ class TheCases(unittest.TestCase):
     """The checks each case makes on what the installer said, and on the disks."""
     NAMED = "unknown model, 21 GB, no serial (/dev/%s)\n"
     LISTED = (it.ri.SEVERAL_DISKS + "\n  1) " + NAMED % "vda" + "  2) " + NAMED % "vdb" + it.ri.PICK)
+    # S5 step 3: the passphrase shown, a mistyped one refused, then the one shown typed back.
+    RECOVERED = (it.ri.RECOVERY + "\n  " + KEY + "\n" + it.ri.TYPE_BACK + it.wrong_key(KEY) + "\n" + it.ri.NO_MATCH
+                 + "\n" + it.ri.TYPE_BACK + KEY + "\n" + it.ri.INSTALLING + "\n")
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="cases")
@@ -309,7 +485,7 @@ class TheCases(unittest.TestCase):
         for case, text in (("wrong_number", self.LISTED + "3\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
                            ("answered_no", it.ri.PROMPT + "no\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
                            ("erase", SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
-                            + "ERASE\n" + it.ri.INSTALLED + "\n")):
+                            + "ERASE\n" + TheCases.RECOVERED + it.ri.INSTALLED + "\n")):
             with self.subTest(case=case):
                 self.boots(KMSCON + text)
                 self.test.alone = self.test.read_disk = lambda *a: None
@@ -363,22 +539,44 @@ class TheCases(unittest.TestCase):
 
     def test_erase_picks_the_second_disk_and_installs_only_there(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
-                   + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + it.ri.INSTALLED + "\n")
         calls = []
         self.test.alone = lambda disk, vars_fd, tpm: calls.append(("alone", os.path.basename(disk), tpm))
-        self.test.read_disk = lambda disk: calls.append(("read", os.path.basename(disk)))
+        self.test.read_disk = lambda disk, key: calls.append(("read", os.path.basename(disk), key))
         with self.assertRaisesRegex(it.Failed, "empty after the install"):
             self.test.erase()
-        self.assertEqual(self.con.sent, ["2", it.ri.CONFIRM])
+        self.assertEqual(self.con.sent, ["2", it.ri.CONFIRM, it.wrong_key(KEY), KEY])
         self.assertEqual(calls, [])
         self.test.disk = self.written_disk("erase-b")
         self.test.erase()
-        self.assertEqual(calls, [("alone", "erase-b.raw", "state-erase"), ("read", "erase-b.raw")])
+        self.assertEqual(calls, [("alone", "erase-b.raw", "state-erase"), ("read", "erase-b.raw", KEY)])
         self.assertEqual(self.tpms, ["state-erase", "state-erase"])   # each stick boot (two runs) had the TPM
+
+    def test_erase_fails_at_once_when_the_install_fails(self):
+        start = SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
+        self.boots(start + self.RECOVERED + "Cannot format device /dev/vdb4\n" + it.ri.FAILED + "\n"
+                   + it.ri.POWER_OFF + "\n")
+        self.test.disk = self.written_disk("erase-b")
+        self.test.alone = self.test.read_disk = lambda *a: None
+        with self.assertRaisesRegex(it.Failed, "the install failed: .*Cannot format device /dev/vdb4"):
+            self.test.erase()
+
+    def test_erase_fails_unless_one_passphrase_is_shown_or_if_a_wrong_one_goes_on(self):
+        start = SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
+        no_key = self.RECOVERED.replace("\n  " + KEY + "\n", "\n\n", 1)
+        on_after_wrong = self.RECOVERED.replace(it.ri.NO_MATCH + "\n", it.ri.NO_MATCH + "\n" + it.ri.INSTALLING + "\n")
+        for recovered, message in ((no_key, "one recovery passphrase"),
+                                   (on_after_wrong, "went on after a wrong passphrase")):
+            with self.subTest(message=message):
+                self.boots(start + recovered + it.ri.INSTALLED + "\n")
+                self.test.disk = self.written_disk("erase-b")
+                self.test.alone = self.test.read_disk = lambda *a: None
+                with self.assertRaisesRegex(it.Failed, message):
+                    self.test.erase()
 
     def test_erase_with_the_first_disk_written_fails(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
-                   + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + it.ri.INSTALLED + "\n")
         self.test.alone = self.test.read_disk = lambda *a: None
         disk = self.written_disk("erase-a")
         both = self.written_disk("erase-b")
@@ -388,7 +586,7 @@ class TheCases(unittest.TestCase):
 
     def test_erase_that_names_the_wrong_disk_fails(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vda" + it.ri.PROMPT + "ERASE\n"
-                   + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + it.ri.INSTALLED + "\n")
         self.test.disk = self.written_disk("erase-b")
         self.test.alone = self.test.read_disk = lambda *a: None
         with self.assertRaisesRegex(it.Failed, "vdb"):
@@ -398,7 +596,7 @@ class TheCases(unittest.TestCase):
         for said in ("", "[    0.000000] Secure boot disabled\n", SB + "[    0.000000] Secure boot disabled\n"):
             with self.subTest(said=said):
                 self.boots(said + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
-                           + "ERASE\n" + it.ri.INSTALLED + "\n")
+                           + "ERASE\n" + self.RECOVERED + it.ri.INSTALLED + "\n")
                 self.test.disk = self.written_disk("erase-b")
                 self.test.alone = self.test.read_disk = lambda *a: None
                 with self.assertRaisesRegex(it.Failed, "Secure Boot was on"):
