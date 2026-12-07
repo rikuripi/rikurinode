@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `stage1/proptest-first-targets`, from `main` at `630dbb1`; worktree `/home/hermes/wt/rikurinode-proptest` |
 | **Commits** | see the evidence log |
-| **Status** | PR #195 (draft). Verifier round 1 (`fcef93a`): FAIL, one Important finding; repair 1 of 2 below. Waiting for CI on the repaired head, verifier round 2 and the owner's merge (new dependency, high-risk) |
+| **Status** | PR #195 (https://github.com/rikuripi/rikurinode/pull/195), ready for review. Verifier round 1 (`fcef93a`): FAIL, one Important finding; repair 1 of 2 below. Verifier round 2 (`885f249`): PASS, no open Important finding. `Full gate (Ubuntu)` green on `885f249` (run 47749777853). Waiting for the owner's merge (new dependency, high-risk) |
 | **Change type** | new third-party dev-dependency (`proptest`), tests only in `control-plane`; no shipped code changes |
 
 ## Intent: the owner's words
@@ -184,3 +184,15 @@ Kept as a repeatable check: re-running `mutants.py` re-proves every row, and a r
 - `cargo deny --locked check`: `advisories ok, bans ok, licenses ok, sources ok`.
 - `git diff --cached --check`: rc 0.
 - Not run here, as before: `full-gate.sh` as a whole (`ui.sh` needs Docker). CI's `Full gate (Ubuntu)` on the repaired head is the reference run.
+
+## Verifier round 2 (`885f249`: PASS)
+
+Report: `~/reviews/rikurinode/pr195-885f24904-r2.md` (reviewer `openai-codex/gpt-5.6-sol`, run by the conductor with `--prior ~/reviews/rikurinode/pr195-fcef93ab2-r1.md`). Verdict: PASS. Repair cycles used: 1 of 2; review rounds used: 2 of 2.
+
+- The reviewer re-ran the planted-defect table in a scratch clone and reproduced 34 of 34 CAUGHT, every file restored; the strengthened `names::properties` (4 passed) and `http::properties` (3 passed) pass on the real code.
+- Exact-head CI observed by the reviewer on `885f24904fb50e8e803f3eccbea7f20e49b41e47`: `Full gate (Ubuntu)` pass (https://github.com/rikuripi/rikurinode/actions/runs/47749777853/job/146399707517); `Rust mutants (changed lines)` pass, "No mutants to filter", as expected for test-only Rust lines; image build, installer, rollback drill and advisory audit pass.
+- **Nit (compliance, carried from round 1): no explicit Plan / "I will know this works when…" line.** Left as is: the Task Contract's Done-when states the acceptance criteria, and REVIEW.md lets a nit stand without a third round.
+
+This section and the Status line are the only change after the reviewed head (`885f249`): the verdict recorded, no code, test or control change. CI is observed again on the final head before the PR leaves draft.
+
+Outcome for this task: `AWAITING_OWNER_MERGE`. Merge authority (AGENTS.md §6) does not hold for the agent: high-risk tier and a new third-party dependency (`proptest`); the owner merges.
