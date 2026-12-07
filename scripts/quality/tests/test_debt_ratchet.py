@@ -292,12 +292,13 @@ class Ratchet(unittest.TestCase):
         base = self.commit(root)
         self.write(root, "s.sh", CLEAN["s.sh"] + "# TODO later\n")
         self.write(root, dr.FLOORS, self.floors_text(todo_markers=1))
-        err = io.StringIO()
-        real, sys.stderr = sys.stderr, err
+        out, err = io.StringIO(), io.StringIO()
+        real = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = out, err
         try:
             rc = dr.main(["--base", base, root])
         finally:
-            sys.stderr = real
+            sys.stdout, sys.stderr = real
         self.assertEqual(rc, 1)
         self.assertIn("is above the base's floor", err.getvalue())
 

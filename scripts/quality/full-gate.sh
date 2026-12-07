@@ -49,7 +49,8 @@ python3 -m unittest discover -s image/tests -p 'test_*.py'
 
 step "4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors"
 python3 scripts/quality/repo_hygiene.py .
-python3 scripts/quality/debt_ratchet.py .
+# Against the commit this change left origin/main at: a floor only falls.
+python3 scripts/quality/debt_ratchet.py --base origin/main .
 
 step "5/11 shell lint"
 shellcheck --severity=style scripts/quality/*.sh scripts/quality/hooks/* scripts/cargo.sh

@@ -7,12 +7,15 @@ Each counter is a pattern over a set of git-tracked files. The gate fails when
   - a count is above its floor: new debt, every hit is listed by file and line;
   - a count is below its floor: the debt fell, so the floor must fall with it
     in scripts/quality/debt-ratchet.json (floors only move to HEAD's counts);
+  - with --base REV, a floor is above the floor in the commit where HEAD left
+    REV (git merge-base): a floor only falls, so new debt cannot come in with
+    a raised floor in the same change (the gate passes --base origin/main);
   - a counter's files are none: a scan that guards nothing is a failure;
   - the floors file names a counter this script does not know, or misses one.
 
 The patterns live here, not in the floors file, so that editing a floor cannot
-quietly change what is counted. Raising a floor is a reviewed change with its
-reason in the change's Build Record.
+quietly change what is counted. Raising a floor fails the gate; admitting new
+debt is the owner's decision.
 
 Blind spots (what a counter does not see), kept beside the counters:
   - every counter reads text line by line: a form split across lines, built
@@ -115,14 +118,42 @@ def scan(repo, files):
     return result
 
 
-def load_floors(repo):
-    with open(os.path.join(repo, FLOORS), encoding="utf-8") as fh:
-        data = json.load(fh)
-    floors = data.get("floors")
+def parse_floors(text, where):
+    data = json.loads(text)
+    floors = data.get("floors") if isinstance(data, dict) else None
     if not isinstance(floors, dict) or not all(
             isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in floors.values()):
-        raise ValueError(f"{FLOORS}: 'floors' must map each counter to a whole number >= 0")
+        raise ValueError(f"{where}: 'floors' must map each counter to a whole number >= 0")
     return floors
+
+
+def load_floors(repo):
+    with open(os.path.join(repo, FLOORS), encoding="utf-8") as fh:
+        return parse_floors(fh.read(), FLOORS)
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+
+
+def base_floors(repo, base):
+    """(the commit where HEAD left `base`, its floors or None when it has no
+    floors file). Raises LookupError when there is no such commit, ValueError
+    when its floors file does not parse."""
+    r = git(repo, "merge-base", "HEAD", base)
+    sha = r.stdout.strip()
+    if r.returncode != 0 or not sha:
+        raise LookupError(f"cannot find the base {base}: "
+                          f"{r.stderr.strip() or 'no common ancestor with HEAD'}")
+    listed = git(repo, "ls-tree", "--name-only", sha, "--", FLOORS)
+    if listed.returncode != 0:
+        raise LookupError(f"cannot list the base {sha}: {listed.stderr.strip()}")
+    if listed.stdout.strip() != FLOORS:
+        return sha, None
+    shown = git(repo, "show", f"{sha}:{FLOORS}")
+    if shown.returncode != 0:
+        raise LookupError(f"cannot read {FLOORS} at the base {sha}: {shown.stderr.strip()}")
+    return sha, parse_floors(shown.stdout, f"{FLOORS} at {sha}")
 
 
 def check(repo, base=None, out=sys.stdout, err=sys.stderr):
@@ -132,6 +163,27 @@ def check(repo, base=None, out=sys.stdout, err=sys.stderr):
         print(f"debt-ratchet: cannot read the floors: {e}", file=err)
         return 1
     problems = []
+    if base is not None:
+        # A floor only falls: held to the floors of the commit this change
+        # started from, so a raise cannot ride in with the debt it admits.
+        try:
+            sha, old = base_floors(repo, base)
+        except LookupError as e:
+            print(f"debt-ratchet: {e}", file=err)
+            return 1
+        except ValueError as e:
+            print(f"debt-ratchet: cannot read the base's floors: {e}", file=err)
+            return 1
+        if old is None:
+            print(f"debt-ratchet: no floors at the base {sha[:12]} ({base}): "
+                  f"these are the first", file=out)
+        else:
+            for name in sorted(set(floors) & set(old)):
+                if floors[name] > old[name]:
+                    problems.append(
+                        f"{name}: floor {floors[name]} is above the base's floor {old[name]} "
+                        f"at {sha[:12]} ({base}): a floor only falls; new debt is the "
+                        f"owner's decision, not a raised floor")
     unknown = sorted(set(floors) - set(COUNTERS))
     missing = sorted(set(COUNTERS) - set(floors))
     if unknown:
@@ -180,7 +232,7 @@ def main(argv):
         for name, (nfiles, hits) in scan(repo, tracked(repo)).items():
             print(f"{name}: {len(hits)} in {nfiles} files")
         return 0
-    return check(repo, base=base)
+    return check(repo, base=base, out=sys.stdout, err=sys.stderr)
 
 
 if __name__ == "__main__":
