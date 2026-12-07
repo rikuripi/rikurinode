@@ -125,6 +125,35 @@ class RecoveryOnTheScreen(unittest.TestCase):
         self.assertEqual(it.mount_argv("/dev/loop0p2", "/w/root", volume=False),
                          ["mount", "-o", "ro", "/dev/loop0p2", "/w/root"])
 
+    def test_read_disk_mounts_the_opened_volume_with_noload(self):
+        # read_disk through stand-ins: the volume opens, and each partition is mounted as mount_argv says
+        work = tempfile.mkdtemp(prefix="read-disk-")
+        self.addCleanup(shutil.rmtree, work)
+        mounts = []
+
+        def run(argv, input=None, **kw):
+            if argv[:2] == ["losetup", "-fP"]:
+                return it.subprocess.CompletedProcess(argv, 0, "/dev/loop0\n", "")
+            if argv[0] == "mount":
+                mounts.append(argv)
+            return it.subprocess.CompletedProcess(argv, 0, "", "")
+        t = it.Test.__new__(it.Test)
+        t.a = argparse.Namespace(image="localhost/rikuri-os:ci", workdir=work, artifacts=work, target=TARGET,
+                                 digest=DIGEST)
+        t.luks = lambda part, key: {}
+        saved = it.subprocess.run, it.subprocess.call, it.glob.glob
+        it.subprocess.run, it.subprocess.call = run, lambda *a, **kw: 0
+        it.glob.glob = lambda pattern: ["/dev/loop0p%d" % n for n in (1, 2, 3, 4)] if pattern == "/dev/loop0p*" else []
+        try:
+            with self.assertRaises(it.Failed):   # nothing is on the stand-in disk
+                t.read_disk("/w/b.raw", KEY)
+        finally:
+            it.subprocess.run, it.subprocess.call, it.glob.glob = saved
+        mnt = os.path.join(work, "root")
+        self.assertEqual(mounts, [it.mount_argv("/dev/loop0p1", mnt, False), it.mount_argv("/dev/loop0p2", mnt, False),
+                                  it.mount_argv("/dev/loop0p3", mnt, False),
+                                  ["mount", "-o", "ro,noload", "/dev/mapper/rikuri-install-test", mnt]])
+
     def test_the_seals_read_from_a_header(self):
         def header(*tokens):
             return json.dumps({"keyslots": {"0": {}}, "tokens": {str(i): t for i, t in enumerate(tokens)}})
