@@ -1,0 +1,11 @@
+killed:   above-floor check off by one
+killed:   below-floor check removed
+killed:   empty-scope check removed
+killed:   unknown-counter check removed
+killed:   missing-counter check removed
+killed:   exclusions removed
+killed:   negative floor admitted
+killed:   boolean floor admitted
+killed:   symlinks followed
+killed:   problems do not fail
+restored: scripts/quality/debt_ratchet.py unchanged

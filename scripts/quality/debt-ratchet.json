@@ -1,0 +1,15 @@
+{
+  "_about": "Floors of the debt ratchet (scripts/quality/debt_ratchet.py). A floor moves down to HEAD's count when debt is removed; raising one is a reviewed change with its reason in the Build Record. First baseline: docs/build-records/2026-12-07-b0-3-debt-ratchet.md",
+  "floors": {
+    "rust_lint_allows": 11,
+    "rust_ignored_tests": 0,
+    "python_test_skips": 4,
+    "python_noqa": 36,
+    "python_shell_calls": 2,
+    "ts_suppressions": 0,
+    "ts_any": 0,
+    "ui_test_skips": 0,
+    "shellcheck_disables": 0,
+    "todo_markers": 0
+  }
+}

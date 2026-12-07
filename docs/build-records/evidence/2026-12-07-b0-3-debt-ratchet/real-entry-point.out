@@ -1,0 +1,54 @@
+base: ce7c5ff
+$ python3 scripts/quality/debt_ratchet.py .   # clean
+debt-ratchet: rust_lint_allows: 11 (floor 11) in 51 files
+debt-ratchet: rust_ignored_tests: 0 (floor 0) in 51 files
+debt-ratchet: python_test_skips: 4 (floor 4) in 38 files
+debt-ratchet: python_noqa: 36 (floor 36) in 38 files
+debt-ratchet: python_shell_calls: 2 (floor 2) in 38 files
+debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+debt-ratchet: ts_any: 0 (floor 0) in 38 files
+debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+debt-ratchet: todo_markers: 0 (floor 0) in 139 files
+debt-ratchet: ok, 10 counters at their floors
+exit=0
+
+$ python3 scripts/quality/debt_ratchet.py .   # one new #[allow] in claim.rs
+debt-ratchet: FAIL rust_lint_allows: 12 is above its floor 11: new debt (#[allow(...)] or #[expect(...)] silencing a lint in Rust). Every hit:
+    control-plane/crates/rikuri-control/build.rs:12: #![allow(clippy::print_stdout)] // cargo reads a build script's directives from its stdout
+    control-plane/crates/rikuri-control/src/claim.rs:1: #[allow(dead_code)]
+    control-plane/crates/rikuri-control/src/http.rs:103: #[allow(clippy::too_many_arguments)]
+    control-plane/crates/rikuri-control/tests/address_change.rs:6: #![allow(clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/common/mod.rs:5: #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/hub_route.rs:6: #![allow(clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/identity.rs:5: #![allow(clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/plain_listener.rs:5: #![allow(clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/rename.rs:12: #![allow(clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/sign_in.rs:5: #![allow(clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/status_route.rs:4: #![allow(clippy::unwrap_used, clippy::expect_used)]
+    control-plane/crates/rikuri-control/tests/ui_pages.rs:5: #![allow(clippy::unwrap_used, clippy::expect_used)]
+debt-ratchet: rust_lint_allows: 12 (floor 11) in 51 files
+debt-ratchet: rust_ignored_tests: 0 (floor 0) in 51 files
+debt-ratchet: python_test_skips: 4 (floor 4) in 38 files
+debt-ratchet: python_noqa: 36 (floor 36) in 38 files
+debt-ratchet: python_shell_calls: 2 (floor 2) in 38 files
+debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+debt-ratchet: ts_any: 0 (floor 0) in 38 files
+debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+debt-ratchet: todo_markers: 0 (floor 0) in 139 files
+exit=1
+
+$ python3 scripts/quality/debt_ratchet.py .   # the # noqa in image/drill/publish.py removed
+debt-ratchet: FAIL python_noqa: 35 is below its floor 36: lower the floor to 35 in scripts/quality/debt-ratchet.json, so it cannot come back
+debt-ratchet: rust_lint_allows: 11 (floor 11) in 51 files
+debt-ratchet: rust_ignored_tests: 0 (floor 0) in 51 files
+debt-ratchet: python_test_skips: 4 (floor 4) in 38 files
+debt-ratchet: python_noqa: 35 (floor 36) in 38 files
+debt-ratchet: python_shell_calls: 2 (floor 2) in 38 files
+debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+debt-ratchet: ts_any: 0 (floor 0) in 38 files
+debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+debt-ratchet: todo_markers: 0 (floor 0) in 139 files
+exit=1

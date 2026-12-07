@@ -2,13 +2,15 @@
 # The full gate: the same script locally and in CI (.github/workflows/ci.yml),
 # so their results cannot drift. Every step must pass; none is skipped.
 # The Rust steps joined with the first code (AGENTS.md > Verification by
-# maturity); the smoke script and the debt ratchet are still to come. The last
+# maturity); the debt ratchet joined step 4 with B0.3; the smoke script is still
+# to come. The last
 # step only warns: the weekly advisory audit's last success on main is seen,
 # or its absence is (TEST-05); a stale audit is not this change's fault.
 # Records: docs/build-records/2026-10-10-bootstrap.md,
 # docs/build-records/2026-10-12-b0-1-control-plane-workspace.md,
 # docs/build-records/2026-10-21-weekly-advisory-audit.md,
-# docs/build-records/2026-11-11-5c3a-ui-pipeline.md (the setup pages, step 8)
+# docs/build-records/2026-11-11-5c3a-ui-pipeline.md (the setup pages, step 8),
+# docs/build-records/2026-12-07-b0-3-debt-ratchet.md (the debt ratchet, step 4)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -45,8 +47,9 @@ step "3/11 the quality tools' own tests (hygiene, guard wiring, guard policy, te
 python3 -m unittest discover -s scripts/quality/tests -p 'test_*.py'
 python3 -m unittest discover -s image/tests -p 'test_*.py'
 
-step "4/11 repository hygiene: nothing tracked that belongs on the machine"
+step "4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors"
 python3 scripts/quality/repo_hygiene.py .
+python3 scripts/quality/debt_ratchet.py .
 
 step "5/11 shell lint"
 shellcheck --severity=style scripts/quality/*.sh scripts/quality/hooks/* scripts/cargo.sh

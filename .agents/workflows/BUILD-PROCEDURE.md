@@ -30,7 +30,7 @@ A project is a prototype until it has:
 - every dependency and image pinned, with lockfiles committed;
 - status and version shown from the running process.
 
-Here, the smoke script and the ratchet come with B0.3 (`AGENTS.md`, "Verification by maturity").
+Here, the ratchet arrived with B0.3 (`scripts/quality/debt_ratchet.py`, gate step 4) and the smoke script comes with it (`AGENTS.md`, "Verification by maturity").
 
 ---
 
