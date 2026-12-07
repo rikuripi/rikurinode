@@ -1,0 +1,38 @@
+# repair 1 (verifier #200 I1): real entry point and hand mutants, script: scratch ratchet-repair1.sh
+# clone of the repair's working tree (HEAD c7beaaa + uncommitted fix), origin/main = 2f3a35ab361d
+
+$ python3 scripts/quality/debt_ratchet.py --base origin/main .   # untouched tree
+debt-ratchet: ok, 10 counters at their floors
+exit=0
+
+# I1 as the verifier did it: one TODO added and todo_markers raised from 0 to 1
+$ python3 scripts/quality/debt_ratchet.py .   # without a base: the hole
+debt-ratchet: ok, 10 counters at their floors
+exit=0
+$ python3 scripts/quality/debt_ratchet.py --base origin/main .   # as the gate runs it, uncommitted
+debt-ratchet: FAIL todo_markers: floor 1 is above the base's floor 0 at 2f3a35ab361d (origin/main): a floor only falls; new debt is the owner's decision, not a raised floor
+exit=1
+$ python3 scripts/quality/debt_ratchet.py --base origin/main .   # committed
+debt-ratchet: FAIL todo_markers: floor 1 is above the base's floor 0 at 2f3a35ab361d (origin/main): a floor only falls; new debt is the owner's decision, not a raised floor
+exit=1
+
+# a real fix: one '# noqa' removed and python_noqa lowered 36 -> 35
+$ python3 scripts/quality/debt_ratchet.py --base origin/main .
+debt-ratchet: python_noqa: 35 (floor 35) in 38 files
+debt-ratchet: ok, 10 counters at their floors
+exit=0
+
+$ python3 scripts/quality/debt_ratchet.py --base no-such-ref .   # a base that is not there
+debt-ratchet: cannot find the base no-such-ref: fatal: Not a valid object name no-such-ref
+exit=1
+
+# hand mutants of the base comparison (mutate.sh; each restores the file)
+raise admitted (> to >=): CAUGHT
+raise admitted (comparison off): CAUGHT
+base ignored: CAUGHT
+base tip, not merge-base: CAUGHT
+unknown base passes: CAUGHT
+bad base floors pass: CAUGHT
+missing base floors treated as error: CAUGHT
+--base dropped on the command line: CAUGHT
+gate runs without --base: CAUGHT

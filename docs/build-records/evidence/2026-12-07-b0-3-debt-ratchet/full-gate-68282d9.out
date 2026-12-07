@@ -1,0 +1,51 @@
+# RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh at 68282d9 (repair 1), this server; step headers, test totals, step 4 and the end kept
+== 1/11 pinned tools
+== 2/11 AI-session guard: wired to the tools in its matcher, hooks on; policy as generated; every example and failure mode
+.fix-lock NOT engaged — preflight /home/hermes/.hermes/installs/019d0d114d22b7e6/environments/1ec14a1d7ab9451483e633e7a11269cc/venv/bin/python3 -c import sys; sys.exit(3) failed (exit 3):
+Ran 91 tests in 28.790s
+OK
+== 3/11 the quality tools' own tests (hygiene, guard wiring, guard policy, test-safety layer), and the OS image check's
+Ran 231 tests in 28.166s
+OK
+.rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=failed Result=exit-code ActiveEnterTimestampMonotonic=1500000 InactiveEnterTimestampMonotonic=9000000); nothing armed: the image the node keeps is not counted
+Ran 867 tests in 36.196s
+OK
+== 4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors
+debt-ratchet: rust_lint_allows: 11 (floor 11) in 51 files
+debt-ratchet: rust_ignored_tests: 0 (floor 0) in 51 files
+debt-ratchet: python_test_skips: 4 (floor 4) in 38 files
+debt-ratchet: python_noqa: 36 (floor 36) in 38 files
+debt-ratchet: python_shell_calls: 2 (floor 2) in 38 files
+debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+debt-ratchet: ts_any: 0 (floor 0) in 38 files
+debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+debt-ratchet: todo_markers: 0 (floor 0) in 139 files
+debt-ratchet: ok, 10 counters at their floors
+== 5/11 shell lint
+== 6/11 whitespace errors in every tracked file, committed or not
+== 7/11 secret scan of history
+== 8/11 the setup pages: locked packages, type check and build, then the render tests at phone, tablet and desktop widths (pinned images, no network after the install)
+  607 passed (1.9m)
+== 9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet-one-way/control-plane/crates/rikuri-control)
+    Checking rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet-one-way/control-plane/apps/rikuri-control-plane)
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet-one-way/control-plane/crates/rikuri-control)
+   Compiling rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-debt-ratchet-one-way/control-plane/apps/rikuri-control-plane)
+test heartbeat::tests::a_failed_beat_does_not_end_it ... ok
+test result: ok. 274 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.27s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.30s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.18s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== 10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)
+== 11/11 the weekly advisory audit's last run on main (TEST-05: warns when older than eight days, failed or unreadable; never fails the gate)
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+exit=0

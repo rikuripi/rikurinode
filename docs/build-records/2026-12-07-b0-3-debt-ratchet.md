@@ -6,7 +6,7 @@
 | **Author / session** | Hermes builder (Claude), unattended under the conductor |
 | **Branch** | `b0.3/debt-ratchet` (worktree `/home/hermes/wt/rikurinode-debt-ratchet`) |
 | **Commits** | see the PR |
-| **Status** | IN PROGRESS: PR open as a draft; CI and the verifier pass to come; the owner merges (control change) |
+| **Status** | IN PROGRESS: PR #200 merged by the owner (2026-12-07T23:09:33Z, `2f3a35a`) 24 s after the verifier's round-1 FAIL; repair 1 (I1) is in a follow-up PR from `b0.3/debt-ratchet-one-way` (worktree `/home/hermes/wt/rikurinode-debt-ratchet-one-way`); `main` lacks the repair until it merges. Round 2 to come (the conductor); the owner merges (control change) |
 | **Change type** | feature (quality control) |
 
 ## Task Contract
@@ -27,8 +27,9 @@
 ## Please confirm (owner)
 
 - **Below-floor fails.** Removing debt makes the gate red until the floor is lowered in the same change. That is the "locked floors" rule; it costs one JSON edit per fix. Undo: turn that branch into a printed note.
-- **`AGENTS.md` not updated.** The write to `AGENTS.md` (a protected agent-instruction file) was refused by the session's approval prompt (no one present), so it was not retried. After this merges, "Not yet part of it" still says the debt ratchet comes with B0.3. Proposed wording: in "Now (stage 1 and B0), the full gate runs", after the hygiene line, add "since B0.3 (2026-12-07), the debt ratchet in the hygiene step (`scripts/quality/debt_ratchet.py`): ten counts of known debt forms over tracked files, held to the floors in `scripts/quality/debt-ratchet.json`, which only fall;" and change the last line to "The smoke script comes with B0.3."
-- **The floors file is not a guard-protected path.** Raising a floor is visible in review; making it protected is a guard policy change, its own task.
+- **`AGENTS.md` not updated.** The write to `AGENTS.md` (a protected agent-instruction file) was refused by the session's approval prompt (no one present), so it was not retried. After this merges, "Not yet part of it" still says the debt ratchet comes with B0.3. Proposed wording: in "Now (stage 1 and B0), the full gate runs", after the hygiene line, add "since B0.3 (2026-12-07), the debt ratchet in the hygiene step (`scripts/quality/debt_ratchet.py`): ten counts of known debt forms over tracked files, held to the floors in `scripts/quality/debt-ratchet.json`, which only fall (each is held to `origin/main`'s);" and change the last line to "The smoke script comes with B0.3."
+- **The floors file is not a guard-protected path.** Since repair 1 a raised floor fails the gate against `origin/main`; making the file protected is a guard policy change, its own task.
+- **A floor never rises (repair 1, verifier I1).** The gate now fails any floor above the base's. There is no way to admit new debt through the gate: if one is ever needed, it is an owner decision and a control change (for example a recorded, owner-approved exception list), not designed here. Undo: drop `--base origin/main` from step 4 of `full-gate.sh` and its pin in `test_workflows.py`.
 
 ## Verification
 
@@ -36,8 +37,18 @@
 - [x] Real entry point, on a clone at ce7c5ff with the change's files: clean passes; one new `#[allow]` fails and lists all 12 hits; one `# noqa` removed fails asking to lower the floor to 35. Output: `evidence/2026-12-07-b0-3-debt-ratchet/real-entry-point.out`.
 - [x] Hand mutants of the checks (10, all killed after one repair below): `evidence/2026-12-07-b0-3-debt-ratchet/hand-mutants.out`. The first run left two survivors: "symlinks followed" (the test's link pointed at a file with no debt; now it points at one with a `# noqa`) and "basename globs dropped" (that branch was dead: fnmatch's `*` crosses `/`, so it was removed).
 - [x] Local full gate on 3b5c0e3 (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server): `full-gate: all 11 steps passed`, exit 0, step 4 printing `debt-ratchet: ok, 10 counters at their floors`. Output (passing render-test lines dropped): `evidence/2026-12-07-b0-3-debt-ratchet/full-gate-3b5c0e3.out`. CI stays the reference run.
-- [ ] `Full gate (Ubuntu)` on the PR head: to come (CI).
-- [ ] Verifier pass: to come (the conductor).
+- [x] `Full gate (Ubuntu)` on PR #200's head `90fec1f`: pass, https://github.com/rikuripi/rikurinode/actions/runs/47936107223/job/147037043321 (observed by the conductor and in the verifier's report).
+- [x] Verifier round 1 (openai-codex/gpt-5.6-sol, `~/reviews/rikurinode/pr200-90fec1f87-r1.md`): **FAIL**, one Important finding (I1) and one nit (N1). Dispositions below.
+- [ ] Repair 1's follow-up PR: `Full gate (Ubuntu)` on its head and verifier round 2: to come.
+
+## Verifier round 1 and repair 1
+
+- **I1 (Important), fixed in repair 1.** The check compared each count only with the floor in the same tree, so a change could add debt and raise its floor together; the verifier reproduced it with one TODO and `todo_markers` 0 → 1 (exit 0). Fix: `debt_ratchet.py --base REV` reads the floors of the commit where HEAD left REV (`git merge-base HEAD REV`) and fails on any floor above that commit's; the gate passes `--base origin/main` (CI checks out with `fetch-depth: 0`, so `origin/main` is there). Fails closed: a base that cannot be found, or whose floors file does not parse, fails; a base with no floors file is the first baseline and says so. Counters that are new in this tree have no base floor to compare (a new counter is a script change, reviewed as code).
+  - Red first: `c7beaaa` (tests, plus a stub that parses `--base` and ignores it): 8 assertion failures, `evidence/2026-12-07-b0-3-debt-ratchet/repair1-red.out`. Fix: `68282d9`.
+  - Test change after the red commit (reason, AGENTS.md §5): `test_the_command_line_takes_the_base` now captures stdout as well as stderr, to keep the test run quiet; `main()` now passes `sys.stdout`/`sys.stderr` to `check()` at call time, since the defaults are bound when the module loads and would bypass any capture. No assertion changed.
+  - Real entry point, on a clone with `origin/main` = `2f3a35a`: the verifier's exact scenario now fails both uncommitted and committed (`FAIL todo_markers: floor 1 is above the base's floor 0 at 2f3a35ab361d (origin/main) ...`, exit 1); a real fix (one `# noqa` removed, floor 36 → 35) passes; an unknown base fails. Hand mutants of the base comparison: 9, all caught (`>`→`>=`, comparison off, base ignored, base tip instead of merge-base, unknown base passes, bad base floors pass, missing base floors as error, `--base` dropped in `main`, gate without `--base`). `evidence/2026-12-07-b0-3-debt-ratchet/repair1-entry-point-and-mutants.out`.
+  - Deterministic check that would catch it again: the new tests in `test_debt_ratchet.py` and the gate test pinning `--base origin/main` in step 4 (`test_workflows.py`).
+- **N1 (nit), not fixed here.** `AGENTS.md` still lists the debt ratchet under "Not yet part of it". Writing `AGENTS.md` (a protected agent-instruction file) needs the owner; the proposed wording is under "Please confirm" and now says the floors are held to the base's.
 
 ## Evidence log
 
