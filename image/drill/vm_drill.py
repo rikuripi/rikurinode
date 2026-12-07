@@ -3,10 +3,15 @@
 
     vm_drill.py --image <local image> --workdir <dir> --artifacts <dir> --registry <registry>
 
-Runs only on an x86_64 Linux runner with KVM, sudo, podman, QEMU and OVMF
+Runs only on an x86_64 Linux runner with KVM, sudo, podman, QEMU, OVMF and swtpm
 (.github/workflows/image.yml, job drill). It installs the image with the
 image's own `bootc install to-filesystem` onto a raw disk partitioned as the
-USB installer does (a separate /boot; S5 step 2), boots it under QEMU, and
+USB installer does (a separate /boot; S5 step 2) with the root in a LUKS2
+volume (S5 step 3), boots it under QEMU with a software TPM, types the
+volume's throwaway recovery passphrase at the first boot's prompt (the runner
+has no TPM to seal to), seals the volume inside the VM with the installer's
+own step ("sealed in the VM"; owner, 2026-12-07, option 1), so every later
+boot opens it with the TPM and no one there, and
 checks, failing on any miss:
 
   first boot   greenboot passes; its journal shows Fedora's DNS check (D9) and
@@ -68,12 +73,14 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python3 -I leaves this folder out
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "installer"))
 import signature_policy as sp  # noqa: E402
 import rikuri_install as ri  # noqa: E402
+import install_test as it  # noqa: E402  (its software TPM, and how a LUKS header's seals read)
 
 OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.fd"
 OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.fd"
@@ -86,6 +93,9 @@ FINALIZE_FAILS = "[Service]\nExecStop=\nExecStop=/usr/bin/false\n"
 FINALIZE_HOLDS = ("[Service]\nExecStop=\nExecStop=/usr/bin/sleep 240\n"
                   "ExecStop=/usr/bin/ostree admin finalize-staged\n")
 MARKER = "/var/drill-marker"
+# The first boot's passphrase prompt on the serial console: systemd's console agent says "Please
+# enter passphrase for disk …", Plymouth's text mode the same words.
+PASSPHRASE_PROMPT = re.compile(r"passphrase for disk", re.IGNORECASE)
 # D22's rollback rule (2026-11-20): greenboot's check held, by a drop-in after
 # the node's own pre-check, while a flag in /var exists; /etc carries the
 # drop-in into the new deployment, and /var the flag.
@@ -308,7 +318,18 @@ class DrillFailure(Exception):
     pass
 
 
-def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str) -> list:
+def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str,
+              tpm_sock=None, console=None) -> list:
+    """The drill's VM. `tpm_sock`: its software TPM's socket (S5 step 3). `console`: a socket on
+    which the drill can type at the serial console (the first boot's passphrase prompt); the
+    console is logged to `serial_log` either way."""
+    if console:
+        serial = ["-chardev", "socket,id=con0,path=%s,server=on,wait=off,logfile=%s" % (console, serial_log),
+                  "-serial", "chardev:con0"]
+    else:
+        serial = ["-serial", "file:" + serial_log]
+    tpm = ["-chardev", "socket,id=chrtpm,path=" + tpm_sock, "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
+           "-device", "tpm-tis,tpmdev=tpm0"] if tpm_sock else []
     return ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host",
             "-smp", "2", "-m", "4096",
             "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + OVMF_CODE,
@@ -320,9 +341,8 @@ def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str)
             "-netdev", "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:%d-:22,hostfwd=tcp:127.0.0.1:%d-:80,"
             "hostfwd=tcp:127.0.0.1:%d-:443,guestfwd=tcp:%s-cmd:nc -N %s"
             % (port, HTTP_PORT, HTTPS_PORT, MIRROR_IN_VM, sp.REG.replace(":", " ")),
-            "-device", "virtio-net-pci,netdev=n0",
-            "-serial", "file:" + serial_log, "-display", "none",
-            "-daemonize", "-pidfile", pidfile]
+            "-device", "virtio-net-pci,netdev=n0"] + tpm + serial + [
+            "-display", "none", "-daemonize", "-pidfile", pidfile]
 
 
 # The node's filesystems and its LUKS volume are made by the node image's own tools, as on the
@@ -342,9 +362,13 @@ def in_image(image: str, argv: list) -> list:
 def prepare_steps(image: str, loop: str, target: str, volume: str, key: str) -> list:
     """The installer's own steps (rikuri_install.prepare_steps) on the drill's loop device, so the
     drill's node has the layout an installed node has: a separate /boot (S5 step 2) and the root
-    filesystem in a LUKS2 volume with an empty one-time keyslot (S5 step 3)."""
+    filesystem in a LUKS2 volume (S5 step 3). All but the seal to the TPM: the runner has none, so
+    the drill seals the volume inside its VM, to the VM's software TPM (Drill.seal; owner,
+    2026-12-07, option 1)."""
     steps = []
     for argv, stdin in ri.prepare_steps(loop, volume, key, target):
+        if argv == ri.seal_argv(ri.partition(loop, 4)):
+            continue
         if argv[0] in IN_IMAGE:
             argv = in_image(image, argv)
         steps.append((argv, stdin))
@@ -1185,6 +1209,12 @@ class Drill:
         self.mdns_pause = 2     # seconds between reads of resolved's mDNS, while udev's unit runs
         self.case1_poll = 10    # seconds between reads of bootc's status, while case 1's boots run
         self.rename_pause = 5   # seconds between tries as the new name, while the service restarts
+        # S5 step 3: the VM's software TPM (its state kept across the VM's starts), the drill disk's
+        # throwaway recovery passphrase and LUKS volume, and the first start's console socket.
+        self.tpm, self.tpms = None, []
+        self.passphrase = self.volume = None
+        self.console = os.path.join(workdir, "console.sock")
+        self.prompt_wait = 600  # seconds the first boot may take to ask for the passphrase
 
     # --- plumbing ------------------------------------------------------------
     def log(self, message: str) -> None:
@@ -1223,8 +1253,50 @@ class Drill:
     def start_vm(self) -> None:
         self.starts += 1
         serial = os.path.join(self.workdir, "serial-%d.log" % self.starts)
-        self.run(qemu_argv(self.disk, self.vars, serial, PORT, self.pidfile), sudo=True)
+        # Only the first start's console takes typing: its boot asks for the recovery passphrase,
+        # since the volume is sealed to the TPM only once the VM runs (seal).
+        console = self.console if self.starts == 1 else None
+        self.run(qemu_argv(self.disk, self.vars, serial, PORT, self.pidfile,
+                           tpm_sock=self.start_tpm(), console=console), sudo=True)
+        if console:
+            self.run(["chown", str(os.getuid()), console], sudo=True)   # QEMU runs as root
         self.log("VM started (%s)" % os.path.basename(serial))
+
+    def start_tpm(self) -> str:
+        """The VM's software TPM for this start (swtpm ends when QEMU does); its socket."""
+        for proc in self.tpms:
+            proc.wait(timeout=60)   # the last start's, ended with its QEMU: one swtpm per state
+        if self.tpm is None:
+            self.tpm = tempfile.mkdtemp(prefix="rikuri-drill-swtpm-", dir=it.SWTPM_ROOT)
+        sock = os.path.join(self.tpm, "ctrl.sock")
+        if os.path.exists(sock):
+            os.unlink(sock)
+        self.tpms.append(subprocess.Popen(it.swtpm_argv(self.tpm, sock)))
+        wait_until(lambda: os.path.exists(sock), timeout=30, interval=0.2, what="the software TPM's socket")
+        return sock
+
+    def type_passphrase(self) -> None:
+        """At the first boot's prompt, the recovery passphrase, as the owner would type it if the
+        disk could not be sealed before its first boot; the drill types it nowhere else."""
+        wait_until(lambda: PASSPHRASE_PROMPT.search(self.serial_text()), timeout=self.prompt_wait,
+                   what="the first boot to ask for the disk's passphrase")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.connect(self.console)
+            s.sendall((self.passphrase + "\r").encode())
+        self.log("typed the recovery passphrase at the first boot's prompt")
+
+    def seal(self) -> None:
+        """Seals the drill disk's volume to the VM's TPM, with the installer's own step (seal_argv)
+        run inside the VM, the passphrase on its standard input; then reads the seals back."""
+        part = "/dev/disk/by-uuid/" + self.volume
+        p = self.run(ssh_argv(self.key, PORT, " ".join(ri.seal_argv(part))), check=False, timeout=120,
+                     text_in=self.passphrase)
+        dump = self.vm("cryptsetup luksDump --dump-json-metadata " + part, check=False) or ""
+        seals = it.tpm2_seals(dump)
+        self.keep("01-sealed.out", "rc=%d\n%s%s\n%s" % (p.returncode, p.stdout, p.stderr, dump))
+        self.check("sealed in the VM", p.returncode == 0 and seals == [[]],
+                   "systemd-cryptenroll exited %d; the volume's TPM seals' PCRs: %r (want one seal, no PCRs)"
+                   % (p.returncode, seals))
 
     def kill_vm(self) -> None:
         pid = self.run(["cat", self.pidfile], sudo=True).stdout.strip()
@@ -1269,6 +1341,7 @@ class Drill:
         # A throwaway passphrase and volume for this run's disk, made as the installer makes them.
         key = ri.recovery_key(secrets.token_bytes(ri.RECOVERY_BYTES))
         volume = ri.luks_uuid(secrets.token_bytes(16))
+        self.passphrase, self.volume = key, volume
         loop = self.run(["losetup", "-fP", "--show", self.disk], sudo=True).stdout.strip()
         out = []
         try:
@@ -1289,9 +1362,11 @@ class Drill:
             self.keep("00-install.out", "\n".join(out))
         self.run(["cp", OVMF_VARS, self.vars], sudo=True)
         self.start_vm()
+        self.type_passphrase()
 
     def first_boot(self) -> None:
         self.wait_up(timeout=900)
+        self.seal()
         status = self.status()
         self.installed = booted(status)
         self.keep("01-first-boot.out", "\n".join([
@@ -2291,6 +2366,9 @@ class Drill:
         for i in range(1, self.starts + 1):
             serial = os.path.join(self.workdir, "serial-%d.log" % i)
             self.keep("serial-%d.log" % i, self.run(["cat", serial], check=False, sudo=True).stdout)
+        if self.tpm and os.path.exists(os.path.join(self.tpm, "swtpm.log")):
+            with open(os.path.join(self.tpm, "swtpm.log"), encoding="utf-8", errors="replace") as f:
+                self.keep("swtpm.log", f.read())
 
     def summary(self) -> str:
         lines = ["### Rollback drill (x86_64, KVM)", "", "| Case | Result | Detail |", "|---|---|---|"]

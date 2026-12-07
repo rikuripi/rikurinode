@@ -31,10 +31,11 @@ any miss:
               settings and the TPM the install left (as on the machine once the stick is
               pulled): the firmware starts the node's own entry ("Fedora") and
               greenboot passes, the LUKS root opened with no one there (the
-              empty one-time keyslot, until S5 step 4). Last, read from the
-              disk with the node image's cryptsetup (--image): the root
-              partition opens with the passphrase shown and with the empty
-              keyslot, not with the mistyped one; the origin names the
+              installer's seal to the TPM, no PCR; owner 2026-12-07, option 1).
+              Last, read from the disk with the node image's cryptsetup
+              (--image): the root partition opens with the passphrase shown,
+              not with the mistyped one nor an empty one, and its header holds
+              one TPM seal bound to no PCR; the origin names the
               target, and the deployment's manifest digest is the embedded
               image's (--digest).
 
@@ -201,16 +202,28 @@ def check_layout(table) -> None:
         raise Failed("the disk's partitions are %r (%r), not %r" % (got, label, want))
 
 
+def tpm2_seals(text):
+    """The PCRs each TPM seal (a systemd-tpm2 token) of a LUKS2 volume is bound to, read from
+    `cryptsetup luksDump --dump-json-metadata`; [[]] is one seal bound to no PCR. None if the
+    header cannot be read."""
+    try:
+        tokens = json.loads(text)["tokens"]
+        return [t.get("tpm2-pcrs") for t in tokens.values() if t.get("type") == "systemd-tpm2"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def check_disk(found: dict, target: str, digest: str) -> None:
     """What was read from the installed disk: the root partition a LUKS volume that the recovery
-    passphrase shown on the screen opens, a wrong one does not, and (until the node's first boot
-    enrols the TPM, S5 step 4) the empty one-time keyslot does; one deployment, of the target, of
-    the embedded image, on the root partition (the fourth), beside the installer's partition table."""
+    passphrase shown on the screen opens, and neither a wrong nor an empty one does, sealed once to
+    the machine's TPM with no PCR (the installer's seal, until the node's first boot re-seals it to
+    PCR 7, S5 step 4; owner, 2026-12-07, option 1); one deployment, of the target, of the embedded
+    image, on the root partition (the fourth), beside the installer's partition table."""
     check_layout(found.get("table"))
     luks = found.get("luks")
-    if luks != {"recovery": True, "wrong": False, "empty": True}:
-        raise Failed("the root partition's LUKS volume: %r; want the recovery passphrase and the empty "
-                     "one-time keyslot to open it, and a wrong passphrase not" % (luks,))
+    if luks != {"recovery": True, "wrong": False, "empty": False, "seals": [[]]}:
+        raise Failed("the root partition's LUKS volume: %r; want the recovery passphrase to open it, a wrong "
+                     "or empty one not, and one TPM seal bound to no PCR" % (luks,))
     if "origins" in found or "origin" not in found:
         raise Failed("not exactly one deployment on the disk: %r" % found)
     if found.get("origin_partition") != 4:
@@ -501,7 +514,10 @@ class Test:
             return subprocess.run(in_image(self.a.image, ["cryptsetup", "open", "--test-passphrase",
                                                           "--key-file", key_file, part]),
                                   input=text_in, text=True, capture_output=True).returncode == 0
-        return {"recovery": opens(key), "wrong": opens(wrong_key(key)), "empty": opens("", "/dev/null")}
+        dump = subprocess.run(in_image(self.a.image, ["cryptsetup", "luksDump", "--dump-json-metadata", part]),
+                              text=True, capture_output=True).stdout
+        return {"recovery": opens(key), "wrong": opens(wrong_key(key)), "empty": opens("", "/dev/null"),
+                "seals": tpm2_seals(dump)}
 
     def read_disk(self, disk, key):
         loop = subprocess.run(["losetup", "-fP", "--show", disk], check=True, capture_output=True,

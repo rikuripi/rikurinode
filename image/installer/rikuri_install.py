@@ -17,8 +17,10 @@ presses Enter, and then types back the disk's recovery passphrase, which it
 shows once, before anything is erased (S5 step 3, the owner's answer 3a);
 Enter alone there stops with nothing erased. Then it partitions that disk itself (the EFI system partition, a
 separate /boot and the root partition, S5 step 2), makes the root partition a
-LUKS2 volume with that passphrase and an empty one-time keyslot (which the
-node's first boot wipes once it has enrolled the TPM, S5 step 4), mounts the new filesystems and installs into them the node image
+LUKS2 volume with that passphrase, seals it to this machine's TPM without
+checking the boot state (so the node opens its disk with no one there; the
+node's first boot re-seals it to the Secure Boot state, PCR 7, and removes
+this first seal, S5 step 4; owner, 2026-12-07, option 1), mounts the new filesystems and installs into them the node image
 the stick carries, read-only, with the image's own `bootc install
 to-filesystem`, under the fixed name `TARGET` the node updates from, and
 writes the node's entry into the firmware. Every refusal, and a failed
@@ -200,9 +202,17 @@ def luks_uuid(raw: bytes) -> str:
 
 
 def luks_kargs(volume: str) -> list:
-    """The kernel arguments that open the root volume at boot. Until the TPM is enrolled at the
-    node's first boot (S5 step 4), it opens through its empty one-time keyslot."""
-    return ["rd.luks.uuid=" + volume, "rd.luks.options=%s=try-empty-password=yes" % volume]
+    """The kernel arguments that open the root volume at boot with the TPM (the installer's first
+    seal, then the first boot's PCR 7 seal, S5 step 4); without it, the recovery passphrase."""
+    return ["rd.luks.uuid=" + volume, "rd.luks.options=%s=tpm2-device=auto" % volume]
+
+
+def seal_argv(part: str) -> list:
+    """Seals the LUKS volume `part` to this machine's TPM with no PCRs: it opens in this machine
+    only, whatever started it (owner, 2026-12-07, option 1); the node's first boot replaces this
+    seal with one bound to the Secure Boot state (S5 step 4). The recovery passphrase that unlocks
+    the volume for the enrolment comes on standard input, never as an argument."""
+    return ["systemd-cryptenroll", "--unlock-key-file=/dev/stdin", "--tpm2-device=auto", "--tpm2-pcrs=", part]
 
 
 def secure_boot_on(data) -> bool:
@@ -269,7 +279,7 @@ def layout() -> str:
 def prepare_steps(disk: str, volume: str, key: str, target: str = TARGET_DIR) -> list:
     """(argv, stdin) of each step that erases `disk` and mounts its new filesystems under `target`,
     in order: the old table and signatures gone, the new table; the root partition made a LUKS2
-    volume (UUID `volume`) with the recovery passphrase `key` and an empty one-time keyslot, and
+    volume (UUID `volume`) with the recovery passphrase `key`, sealed to the TPM (seal_argv), and
     opened; the three filesystems; the mounts. The passphrase is only ever a step's standard input,
     never an argument, which any process can read. -F: mkfs never stops to ask on the installer's
     console about a signature it finds."""
@@ -281,9 +291,7 @@ def prepare_steps(disk: str, volume: str, key: str, target: str = TARGET_DIR) ->
         (["udevadm", "settle"], None),
         (["cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--uuid", volume,
           "--key-file", "-", part], key),
-        # The empty one-time keyslot: the node opens its disk with it until its first boot enrols
-        # the TPM and wipes it (S5 step 4).
-        (["cryptsetup", "luksAddKey", "--key-file", "-", part, "/dev/null"], key),
+        (seal_argv(part), key),
         (["cryptsetup", "open", "--type", "luks2", "--key-file", "-", part, "luks-" + volume], key),
         (["mkfs.fat", "-n", "EFI-SYSTEM", esp], None),
         (["mkfs.ext4", "-q", "-F", "-L", "boot", boot], None),
