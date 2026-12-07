@@ -427,7 +427,8 @@ class Gate(unittest.TestCase):
     # (docs/build-records/2026-12-07-b0-3-debt-ratchet.md).
     def test_runs_the_debt_ratchet_in_step_4(self):
         text = read(GATE)
-        self.assertIn("\npython3 scripts/quality/debt_ratchet.py .\n", text)
+        # Against the base, so a floor cannot rise with its debt (verifier #200 I1).
+        self.assertIn("\npython3 scripts/quality/debt_ratchet.py --base origin/main .\n", text)
         self.assertLess(text.index('step "4/11'), text.index("debt_ratchet.py"))
         self.assertLess(text.index("debt_ratchet.py"), text.index('step "5/11'))
 

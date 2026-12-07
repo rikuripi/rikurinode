@@ -125,7 +125,7 @@ def load_floors(repo):
     return floors
 
 
-def check(repo, out=sys.stdout, err=sys.stderr):
+def check(repo, base=None, out=sys.stdout, err=sys.stderr):
     try:
         floors = load_floors(repo)
     except (OSError, ValueError) as e:
@@ -164,13 +164,23 @@ def check(repo, out=sys.stdout, err=sys.stderr):
 
 
 def main(argv):
-    args = [a for a in argv if a != "--counts"]
+    args = list(argv)
+    base = None
+    if "--base" in args:
+        i = args.index("--base")
+        if i + 1 >= len(args):
+            print("debt-ratchet: --base needs a revision", file=sys.stderr)
+            return 1
+        base = args[i + 1]
+        del args[i:i + 2]
+    counts = "--counts" in args
+    args = [a for a in args if a != "--counts"]
     repo = os.path.abspath(args[0] if args else ".")
-    if "--counts" in argv:
+    if counts:
         for name, (nfiles, hits) in scan(repo, tracked(repo)).items():
             print(f"{name}: {len(hits)} in {nfiles} files")
         return 0
-    return check(repo)
+    return check(repo, base=base)
 
 
 if __name__ == "__main__":
