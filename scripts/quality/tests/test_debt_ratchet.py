@@ -179,6 +179,129 @@ class Ratchet(unittest.TestCase):
         rc, _, err = self.run_check(root)
         self.assertEqual(rc, 0, err)
 
+    # Verifier PR #200 round 1, I1: a floor raised in the same change as the
+    # debt it admits passed. Floors are now also held to the base's floors.
+    def commit(self, root, msg="c"):
+        subprocess.run(["git", "-C", root, "add", "-A"], check=True)
+        subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t",
+                        "-c", "core.hooksPath=/dev/null",
+                        "commit", "-q", "-m", msg], check=True)
+        return subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def write(self, root, path, text):
+        with open(os.path.join(root, path), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def floors_text(self, **changes):
+        floors = zero_floors()
+        floors.update(changes)
+        return json.dumps({"floors": floors})
+
+    def run_base(self, root, base):
+        out, err = io.StringIO(), io.StringIO()
+        rc = dr.check(root, base=base, out=out, err=err)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_a_floor_raised_with_matching_debt_fails_against_the_base(self):
+        root = self.make()
+        base = self.commit(root)
+        self.write(root, "s.sh", CLEAN["s.sh"] + "# TODO later\n")
+        self.write(root, dr.FLOORS, self.floors_text(todo_markers=1))
+        # Without a base the count matches the raised floor: the hole I1 found.
+        self.assertEqual(self.run_check(root)[0], 0)
+        rc, _, err = self.run_base(root, base)
+        self.assertEqual(rc, 1)
+        self.assertIn("todo_markers: floor 1 is above the base's floor 0", err)
+        # Committed, the raise is still refused.
+        self.commit(root)
+        rc, _, err = self.run_base(root, base)
+        self.assertEqual(rc, 1)
+        self.assertIn("todo_markers: floor 1 is above the base's floor 0", err)
+
+    def test_a_floor_raised_by_one_with_debt_already_there_fails(self):
+        files = dict(CLEAN)
+        files["a.rs"] += "#[allow(dead_code)]\n"
+        root = self.make(files, dict(zero_floors(), rust_lint_allows=1))
+        base = self.commit(root)
+        self.write(root, "a.rs", files["a.rs"] + "#[allow(unused)]\n")
+        self.write(root, dr.FLOORS, self.floors_text(rust_lint_allows=2))
+        rc, _, err = self.run_base(root, base)
+        self.assertEqual(rc, 1)
+        self.assertIn("rust_lint_allows: floor 2 is above the base's floor 1", err)
+        self.assertEqual(err.count("above the base's floor"), 1, err)
+
+    def test_a_floor_kept_or_lowered_against_the_base_passes(self):
+        files = dict(CLEAN)
+        files["a.py"] += "import os  # noqa\n"
+        root = self.make(files, dict(zero_floors(), python_noqa=1))
+        base = self.commit(root)
+        rc, _, err = self.run_base(root, base)
+        self.assertEqual(rc, 0, err)
+        self.write(root, "a.py", CLEAN["a.py"])
+        self.write(root, dr.FLOORS, self.floors_text())
+        rc, out, err = self.run_base(root, base)
+        self.assertEqual(rc, 0, err)
+        self.assertIn(f"ok, {len(dr.COUNTERS)} counters at their floors", out)
+
+    def test_the_base_is_where_this_change_left_the_named_revision(self):
+        root = self.make()
+        fork = self.commit(root, "fork")
+        subprocess.run(["git", "-C", root, "branch", "-q", "trunk"], check=True)
+        # The change raises a floor with its debt...
+        self.write(root, "s.sh", CLEAN["s.sh"] + "# TODO later\n")
+        self.write(root, dr.FLOORS, self.floors_text(todo_markers=1))
+        self.commit(root, "raise")
+        # ...while trunk reached the same floor in a change of its own.
+        subprocess.run(["git", "-C", root, "checkout", "-q", "trunk"], check=True)
+        self.write(root, "s.sh", CLEAN["s.sh"] + "# TODO other\n")
+        self.write(root, dr.FLOORS, self.floors_text(todo_markers=1))
+        self.commit(root, "trunk")
+        subprocess.run(["git", "-C", root, "checkout", "-q", "-"], check=True)
+        rc, _, err = self.run_base(root, "trunk")
+        self.assertEqual(rc, 1, err)
+        self.assertIn("todo_markers: floor 1 is above the base's floor 0", err)
+        self.assertIn(fork[:12], err)
+
+    def test_a_base_without_floors_is_a_first_baseline(self):
+        root = self.make()
+        os.unlink(os.path.join(root, dr.FLOORS))
+        base = self.commit(root)
+        self.write(root, dr.FLOORS, self.floors_text())
+        rc, out, err = self.run_base(root, base)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("no floors at the base", out)
+
+    def test_an_unknown_base_fails(self):
+        root = self.make()
+        self.commit(root)
+        rc, _, err = self.run_base(root, "no-such-revision")
+        self.assertEqual(rc, 1)
+        self.assertIn("cannot find the base no-such-revision", err)
+
+    def test_malformed_floors_at_the_base_fail(self):
+        root = self.make(raw_floors=json.dumps({"floors": {"ts_any": -1}}))
+        base = self.commit(root)
+        self.write(root, dr.FLOORS, self.floors_text())
+        rc, _, err = self.run_base(root, base)
+        self.assertEqual(rc, 1)
+        self.assertIn("cannot read the base's floors", err)
+
+    def test_the_command_line_takes_the_base(self):
+        root = self.make()
+        base = self.commit(root)
+        self.write(root, "s.sh", CLEAN["s.sh"] + "# TODO later\n")
+        self.write(root, dr.FLOORS, self.floors_text(todo_markers=1))
+        out, err = io.StringIO(), io.StringIO()
+        real = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = out, err
+        try:
+            rc = dr.main(["--base", base, root])
+        finally:
+            sys.stdout, sys.stderr = real
+        self.assertEqual(rc, 1)
+        self.assertIn("is above the base's floor", err.getvalue())
+
     def test_this_repository_holds_its_floors(self):
         rc, out, err = self.run_check(REPO)
         self.assertEqual(rc, 0, out + err)

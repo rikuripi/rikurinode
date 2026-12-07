@@ -1,0 +1,20 @@
+# red run, repair 1 (verifier #200 I1), on the red commit's tree (stub: --base parsed, ignored)
+$ scripts/quality/safe-run.sh python3 -m unittest scripts/quality/tests/test_debt_ratchet.py scripts/quality/tests/test_workflows.py
+FAIL: test_a_base_without_floors_is_a_first_baseline (scripts.quality.tests.test_debt_ratchet.Ratchet.test_a_base_without_floors_is_a_first_baseline)
+AssertionError: 'no floors at the base' not found in 'debt-ratchet: rust_lint_allows: 0 (floor 0) in 1 fil
+FAIL: test_a_floor_raised_by_one_with_debt_already_there_fails (scripts.quality.tests.test_debt_ratchet.Ratchet.test_a_floor_raised_by_one_with_debt_already_there_fails)
+AssertionError: 0 != 1
+FAIL: test_a_floor_raised_with_matching_debt_fails_against_the_base (scripts.quality.tests.test_debt_ratchet.Ratchet.test_a_floor_raised_with_matching_debt_fails_against_the_base)
+AssertionError: 0 != 1
+FAIL: test_an_unknown_base_fails (scripts.quality.tests.test_debt_ratchet.Ratchet.test_an_unknown_base_fails)
+AssertionError: 0 != 1
+FAIL: test_malformed_floors_at_the_base_fail (scripts.quality.tests.test_debt_ratchet.Ratchet.test_malformed_floors_at_the_base_fail)
+AssertionError: 0 != 1
+FAIL: test_the_base_is_where_this_change_left_the_named_revision (scripts.quality.tests.test_debt_ratchet.Ratchet.test_the_base_is_where_this_change_left_the_named_revision)
+AssertionError: 0 != 1 :
+FAIL: test_the_command_line_takes_the_base (scripts.quality.tests.test_debt_ratchet.Ratchet.test_the_command_line_takes_the_base)
+AssertionError: 0 != 1
+FAIL: test_runs_the_debt_ratchet_in_step_4 (scripts.quality.tests.test_workflows.Gate.test_runs_the_debt_ratchet_in_step_4)
+AssertionError: '\npython3 scripts/quality/debt_ratchet.py --base origin/main .\n' not found in '#!/usr/bi
+Ran 86 tests in 0.834s
+FAILED (failures=8)
