@@ -1133,7 +1133,8 @@ class TypePassphrase(unittest.TestCase):
         return drill
 
     def test_it_waits_for_the_prompt_then_types_the_passphrase(self):
-        drill = self.drill(["", "Booting\n", "Please enter passphrase for disk luks-%s:" % VOL])
+        drill = self.drill(["", "Booting\n", "Please enter passphrase for disk luks-%s:" % VOL,
+                            "Finished systemd-cryptsetup@luks\\x2d0f8f.service"])
         got = []
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
             server.bind(drill.console)
@@ -1154,6 +1155,59 @@ class TypePassphrase(unittest.TestCase):
             finally:
                 d.time.sleep = orig
         self.assertEqual(b"".join(got), (KEY + "\r").encode())
+
+    def test_it_stays_connected_until_the_volume_opened(self):
+        # CI run 47777643583: QEMU reads the console socket only as fast as the serial port takes it,
+        # and drops what it has not read when the connection closes: 8 of the 72 characters arrived,
+        # and the first boot waited for the rest. The drill keeps the connection until the serial
+        # log shows the volume set up.
+        texts = ["Please enter passphrase for disk luks-%s:" % VOL, "•" * 8, "•" * 71,
+                 "[  OK  ] Finished systemd-cryptsetup@luks\\x2d0f8f.service - Cryptography Setup"]
+        drill = d.Drill("localhost/rikuri-os:ci", self.work, self.work)
+        drill.log = lambda message: None
+        drill.passphrase = KEY
+        reads = []
+
+        def serial_text():
+            reads.append(1)
+            return texts[min(len(reads), len(texts)) - 1]
+        drill.serial_text = serial_text
+        at_close = []
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(drill.console)
+            server.listen(1)
+            orig = d.time.sleep
+            d.time.sleep = lambda s: None
+            try:
+                t = threading.Thread(target=drill.type_passphrase)
+                t.start()
+                conn, _ = server.accept()
+                with conn:
+                    got = b""
+                    while True:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            at_close.append(len(reads))
+                            break
+                        got += chunk
+                t.join(30)
+            finally:
+                d.time.sleep = orig
+        self.assertEqual(got, (KEY + "\r").encode())
+        self.assertGreaterEqual(at_close[0], len(texts))   # closed only once the unlock was logged
+
+    def test_no_unlock_after_typing_fails(self):
+        drill = d.Drill("localhost/rikuri-os:ci", self.work, self.work)
+        drill.log = lambda message: None
+        drill.passphrase = KEY
+        drill.serial_text = lambda: "Please enter passphrase for disk luks-x:"
+        drill.unlock_wait = 0
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(drill.console)
+            server.listen(1)
+            with self.assertRaises(d.DrillFailure) as e:
+                drill.type_passphrase()
+        self.assertIn("open", str(e.exception))
 
     def test_no_prompt_no_typing(self):
         drill = self.drill(["Booting\n"] * 1000)
