@@ -37,3 +37,90 @@ Not taken here (not tests or wording, or equivalent): the code changes the recor
 5. **Limits:** one task; at most two repair cycles and two review rounds. Time budget: the conductor's 90 minutes for this session.
 
 ## Evidence log
+
+### Contract, `34470b7`
+
+- This record's Task Contract, committed before any test edit.
+
+### The defect, reproduced on `main` (`d14c9b8`)
+
+- Nit 5, run on the unchanged tree (`SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -W error::ResourceWarning -m unittest discover -s image/tests -p 'test_*.py'`): `Ran 779 tests … OK`, with two `ResourceWarning: unclosed file <_io.TextIOWrapper name='…/image/tests/../rootfs/usr/libexec/rikuri/greenboot-unapplied-update' …>`, from `test_vm_drill.py` line 3048 (`test_the_case_s_journal_search_holds_both`) and line 600 (`test_case_3b_s_write_is_python_that_calls_the_node_s_function`).
+- Nits 1 to 4: each mutant below SURVIVED the tests of `main` (table). There is no red commit: the code is right and no test can fail on it; the missing tests are the defect, so the red run is each mutant surviving the old tests, recorded here (AGENTS.md §5, "where that is impractical").
+
+### The tests
+
+- `image/tests/test_greenboot_unapplied_update.py`:
+  - `Arm.test_a_note_and_its_arm_for_any_stateroot_and_serial`: now two subtests, the existing case (`Fedora_IoT-2.x`, `d` × 64, serial 12) unchanged and a second one (stateroot `9fedora`, checksum `0123456789abcdef` × 4, serial 0). **Reason:** nit 1; the existing case's every assertion kept, in a loop; stricter, nothing loosened.
+  - New `Run.test_a_flush_killed_by_a_signal_is_logged`: the flush exits `-9`; the write's result is kept and `FAILED to write grubenv's journal home (exit -9)` is logged. **Reason:** nit 3, second half.
+- `image/tests/test_check_image_root.py`:
+  - `SshdOff.test_an_earlier_preset_that_disables_or_ignores_it_still_needs_the_image_s`: now two subtests, `disable` (the existing case, unchanged) and `ignore`, which its name already promised. **Reason:** nit 2; stricter.
+  - New `SshdOff.test_a_linked_preset_file_is_a_finding` and `SshdOff.test_a_line_of_one_word_is_skipped`. **Reason:** nit 2.
+  - New `GrubenvFlush.test_a_linked_wants_folder`, the same shape as `BootCounter`'s. **Reason:** nit 3, first half.
+- `image/tests/test_vm_drill.py`:
+  - New `Case3b.test_a_failed_line_after_another_line_fails`: another line before the `FAILED` one; asserts the `no FAILED line from the node's write: False` detail, so no other condition hides it. **Reason:** nit 4.
+  - Two `source = open(…).read()` replaced by `with open(…) as f: source = f.read()`. **Reason:** nit 5; the same assertions on the same text.
+- No code, gate, CI or control file changed (`git diff --stat origin/main` lists the three test files and this record).
+
+### After the change
+
+- The same command, `-W error::ResourceWarning`: `Ran 784 tests … OK`, rc 0, no `ResourceWarning` (five new tests; the two new subtests are inside existing tests).
+
+### Mutants: the tests of `main` against this change's
+
+`$TMPDIR/nits-mutants.sh`: for each mutant, `mutate.sh` (the rikuri-verifier skill's: exact text replaced once, file restored after) runs `python3 -m unittest discover -s image/tests -p 'test_*.py'` through `safe-run.sh`, once in a copy of `origin/main` (`git archive origin/main`) and once in this worktree. Output, verbatim:
+
+```
+base tests, no mutant: rc=0
+new tests, no mutant: rc=0
+base tests | M1 DEPLOYMENT checksum without digits: SURVIVED
+new tests | M1 DEPLOYMENT checksum without digits: CAUGHT
+base tests | M2 OSTREE_CHECKSUM without digits: SURVIVED
+new tests | M2 OSTREE_CHECKSUM without digits: CAUGHT
+base tests | M3 STATEROOT first char without digits: SURVIVED
+new tests | M3 STATEROOT first char without digits: CAUGHT
+base tests | M4 DEPLOYMENT stateroot first char without digits: SURVIVED
+new tests | M4 DEPLOYMENT stateroot first char without digits: CAUGHT
+base tests | M5 flushed != 0 as > 0: SURVIVED
+new tests | M5 flushed != 0 as > 0: CAUGHT
+base tests | M6 ignore dropped from the verbs: SURVIVED
+new tests | M6 ignore dropped from the verbs: CAUGHT
+base tests | M7 len(words) < 2 as < 1: SURVIVED
+new tests | M7 len(words) < 2 as < 1: CAUGHT
+base tests | M8 linked preset file finding dropped: SURVIVED
+new tests | M8 linked preset file finding dropped: CAUGHT
+base tests | M9 hit is None dropped (grubenv flush): SURVIVED
+new tests | M9 hit is None dropped (grubenv flush): CAUGHT
+base tests, no mutant: rc=0
+new tests, no mutant: rc=0
+base tests | M10 FAILED checked on the first line only: SURVIVED
+new tests | M10 FAILED checked on the first line only: CAUGHT
+mutants done
+```
+
+(The no-mutant line prints twice: the script's `sed` edit inserted it before both `M1` and `M10`; harmless.) The mutants, each an exact text replaced once:
+
+| | File | Old | New |
+|---|---|---|---|
+| M1 | `greenboot-unapplied-update` | `deploy/[0-9a-f]{64}` | `deploy/[a-f]{64}` |
+| M2 | same | `OSTREE_CHECKSUM = re.compile(r"[0-9a-f]{64}")` | `… r"[a-f]{64}")` |
+| M3 | same | `STATEROOT = re.compile(r"[A-Za-z0-9][` | `… r"[A-Za-z][` |
+| M4 | same | `ostree/deploy/[A-Za-z0-9][` | `ostree/deploy/[A-Za-z][` |
+| M5 | same | `if flushed != 0:` | `if flushed > 0:` |
+| M6 | `check_image_root.py` | `("enable", "disable", "ignore")` | `("enable", "disable")` |
+| M7 | same | `len(words) < 2` | `len(words) < 1` |
+| M8 | same | the `found.append("%s: a link, or not a regular file: systemd would read it, …")` call | `pass` |
+| M9 | same | `if hit is None or not os.path.islink(wants):` (before the `GRUBENV_FLUSH_WANTS` finding) | `if not os.path.islink(wants):` |
+| M10 | `vm_drill.py` | `… for line in lines)` in `clean` | `… for line in lines[:1])` |
+
+After the run, `git status` shows only the three test files and this record changed: every mutant was restored.
+
+### The local gate, on this host (no live node; AGENTS.md "On a host with no live node")
+
+- `git diff --check`: clean.
+- `SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/full-gate.sh` on the change (tests uncommitted at the time, the same content as committed): steps 1 to 7 **Pass** (the guard tests `Ran 91 tests … OK`; the quality tools' `Ran 209 tests … OK (skipped=6)`; the image tests `Ran 784 tests … OK`; hygiene; shell lint; whitespace; the secret scan, `838 commits scanned … no leaks found`). It stops at step 8, as expected here: `ui.sh: starts containers; it runs in CI`.
+- Steps 9 and 10 (the Rust steps): **Not run locally.** This change touches no Rust, UI or file they read; CI is the reference run. This is not a full-gate pass.
+- `Full gate (Ubuntu)` on the PR: below, once observed.
+
+### A check that would catch nit 5 again
+
+- Not added: running the image tests under `-W error::ResourceWarning` in the gate is a change to `full-gate.sh`, a control (AGENTS.md §2). Noted for the backlog as its own task.
