@@ -5,7 +5,7 @@
 | **Date** | 2026-12-07 |
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `stage1/s5-to-filesystem`, from `main` at `21e19de`; worktree `/home/hermes/wt/rikurinode-s5-to-filesystem` |
-| **Status** | Built and proven in CI at `588da71`. Verifier round 1 (at `487cf70`) FAILed on one Important finding (I1), fixed in repair 1 of 2 (a test only). Waiting for verifier round 2, then the owner's merge (high-risk) |
+| **Status** | Built and proven in CI at `588da71`. Verifier round 1 (at `487cf70`) FAILed on one Important finding (I1), fixed in repair 1 of 2 (a test only). Verifier round 2 PASSed at `b2cbb9d`. Waiting for the owner's merge (high-risk) |
 | **Change type** | behaviour (installer: the disk layout and the bootc install mode), CI's rollback drill and install test, ADR 0006 clarification, threat model §8 |
 
 ## Intent: the owner's words
@@ -61,3 +61,9 @@
 - Targeted tests after the repair: `SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest discover -s image/tests -p 'test_*.py'`: `Ran 822 tests`, `OK`. `git diff --check` is clean.
 - What catches this mistake again: `InstallLayoutCheck` itself. Any later change that loosens the drill's layout comparison now fails the gate.
 - Local gate at `93002e9` (`full-gate.sh` with `SAFE_RUN_ALLOW_NO_NAMESPACE=1`, AGENTS.md "On a host with no live node"): steps 1–7 pass (guard tests `Ran 91`, `OK`; quality tools `Ran 209`, `OK (skipped=6)`; OS image check `Ran 822`, `OK`; secret scan "no leaks found"). Step 8 stops as expected: "ui.sh: starts containers; it runs in CI". The repair touches no Rust or UI code; CI's full gate is the reference run.
+
+## Verifier round 2
+
+- Round 2 (follow-up on I1 only): `openai-codex/gpt-5.6-sol` at `b2cbb9d`, **PASS**, report `~/reviews/rikurinode/pr196-b2cbb9de3-r2.md` (outside git), prior `~/reviews/rikurinode/pr196-487cf7026-r1.md`. Open Important findings: none. Nits: none, so there are no nit dispositions. It observed `gh pr checks 196` exit 0 at the reviewed head (`Full gate (Ubuntu)`, the OS image build, the USB install test and the rollback drill all pass), scope limited to `image/tests/test_vm_drill.py` and this record, and worktree integrity intact.
+- Rounds used: 2 of 2. Repairs used: 1 of 2.
+- Merge: high-risk (the installer partitions the disk), so the owner merges. Please confirm still stands: the rollback drill now runs on the installer's own layout.
