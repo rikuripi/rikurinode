@@ -57,8 +57,9 @@ class RecoveryOnTheScreen(unittest.TestCase):
     def test_cryptsetup_runs_in_the_node_image_with_the_hosts_ipc(self):
         argv = it.in_image("localhost/rikuri-os:ci", ["cryptsetup", "close", "x"])
         i = argv.index("localhost/rikuri-os:ci")
-        self.assertEqual(argv[:4], ["podman", "run", "--rm", "--privileged"])
-        for flag in ("--network=none", "--ipc=host"):
+        self.assertEqual(argv[:3], ["podman", "run", "--rm"])
+        self.assertIn("--privileged", argv[:i])
+        for flag in ("--network=none", "--ipc=host", "-i"):
             self.assertIn(flag, argv[:i])
         self.assertIn("/dev:/dev", argv[:i])
         self.assertEqual(argv[i + 1:], ["cryptsetup", "close", "x"])
@@ -180,6 +181,16 @@ class TheConsole(unittest.TestCase):
     def test_it_types_a_line_with_a_carriage_return(self):
         self.con.send("ERASE")
         self.assertEqual(self.guest.recv(16), b"ERASE\r")
+
+    def test_first_of_answers_the_earliest_line_after_the_offset(self):
+        self.guest.sendall(("x\r\n" + it.ri.FAILED + "\r\n" + it.ri.INSTALLED + "\r\n").encode())
+        line, end = self.con.first_of([it.ri.INSTALLED, it.ri.FAILED], 10)
+        self.assertEqual(line, it.ri.FAILED)
+        self.assertEqual(self.con.text()[end - it.MARK:end], it.ri.FAILED[:it.MARK])
+        line, _ = self.con.first_of([it.ri.INSTALLED, it.ri.FAILED], 10, end)
+        self.assertEqual(line, it.ri.INSTALLED)
+        with self.assertRaisesRegex(it.Failed, "within 1 s"):
+            self.con.first_of([it.ri.POWER_OFF], 1)
 
 
 class DiskArgv(unittest.TestCase):
@@ -354,6 +365,13 @@ class _Console:
             raise it.Failed("no %r" % mark)
         return i + len(mark)
 
+    def first_of(self, lines, timeout, after=0):
+        seen = sorted((self.said.find(line[:it.MARK], after), line) for line in lines)
+        seen = [(i, line) for i, line in seen if i >= 0]
+        if not seen:
+            raise it.Failed("none of %r" % lines)
+        return seen[0][1], seen[0][0] + len(seen[0][1][:it.MARK])
+
     def send(self, line):
         self.sent.append(line)
 
@@ -450,6 +468,15 @@ class TheCases(unittest.TestCase):
         self.test.erase()
         self.assertEqual(calls, [("alone", "erase-b.raw", "state-erase"), ("read", "erase-b.raw", KEY)])
         self.assertEqual(self.tpms, ["state-erase", "state-erase"])   # each stick boot (two runs) had the TPM
+
+    def test_erase_fails_at_once_when_the_install_fails(self):
+        start = SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
+        self.boots(start + self.RECOVERED + "Cannot format device /dev/vdb4\n" + it.ri.FAILED + "\n"
+                   + it.ri.POWER_OFF + "\n")
+        self.test.disk = self.written_disk("erase-b")
+        self.test.alone = self.test.read_disk = lambda *a: None
+        with self.assertRaisesRegex(it.Failed, "the install failed: .*Cannot format device /dev/vdb4"):
+            self.test.erase()
 
     def test_erase_fails_unless_one_passphrase_is_shown_or_if_a_wrong_one_goes_on(self):
         start = SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"

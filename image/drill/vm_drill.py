@@ -333,7 +333,9 @@ IN_IMAGE = ("mkfs.fat", "mkfs.ext4", "cryptsetup")
 
 
 def in_image(image: str, argv: list) -> list:
-    return ["podman", "run", "--rm", "--privileged", "--network=none", "--ipc=host",
+    # -i: the passphrase reaches cryptsetup on standard input, which podman passes only with it
+    # (CI run 47771056226: luksFormat failed without it).
+    return ["podman", "run", "--rm", "-i", "--privileged", "--network=none", "--ipc=host",
             "--security-opt", "label=type:unconfined_t", "-v", "/dev:/dev", image] + argv
 
 

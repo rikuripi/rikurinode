@@ -111,6 +111,7 @@ class DrillLayout(unittest.TestCase):
                 self.assertIn("/dev:/dev", argv)
                 self.assertIn("--network=none", argv)
                 self.assertIn("--ipc=host", argv)
+                self.assertIn("-i", argv[:i])   # the passphrase on standard input reaches the container
                 self.assertEqual(argv[i + 1:], theirs)
             else:
                 self.assertEqual(argv, theirs)

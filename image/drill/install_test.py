@@ -182,8 +182,9 @@ def wrong_key(key: str) -> str:
 
 def in_image(image: str, argv: list) -> list:
     """argv run with the node image's own tools (cryptsetup is not in the runner's archive set).
-    --ipc=host: device-mapper's udev handshake needs the host's IPC namespace (bootc #2089)."""
-    return ["podman", "run", "--rm", "--privileged", "--network=none", "--ipc=host",
+    --ipc=host: device-mapper's udev handshake needs the host's IPC namespace (bootc #2089).
+    -i: the passphrase reaches cryptsetup on standard input, which podman passes only with it."""
+    return ["podman", "run", "--rm", "-i", "--privileged", "--network=none", "--ipc=host",
             "--security-opt", "label=disable", "-v", "/dev:/dev", image] + argv
 
 def check_layout(table) -> None:
@@ -278,6 +279,21 @@ class Console:
 
     def send(self, line: str) -> None:
         self.conn.sendall((line + "\r").encode())
+
+    def first_of(self, lines, timeout: int, after: int = 0):
+        """Wait until one of the installer's `lines` appears after offset `after`: (that line, its
+        end offset), the earliest on the screen if several have."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            text = self.text()
+            seen = sorted((i, line) for i, line in ((text.find(line[:MARK], after), line) for line in lines) if i >= 0)
+            if seen:
+                i, line = seen[0]
+                return line, i + len(line[:MARK])
+            if self.proc.poll() is not None:
+                raise Failed("the VM ended before the installer said any of %r" % [line[:MARK] for line in lines])
+            time.sleep(1)
+        raise Failed("none of %r on the console within %d s" % ([line[:MARK] for line in lines], timeout))
 
     def close(self):
         try:
@@ -448,7 +464,11 @@ class Test:
             raise Failed("the installer went on after a wrong passphrase")
         asked = again
         con.send(key)
-        con.wait_for(ri.INSTALLED, 1800, asked)
+        # A failed step ends the install at once (FAILED, then it waits for Enter): stop waiting then,
+        # with what the step said on the console, rather than at INSTALLED's long timeout.
+        said, end = con.first_of([ri.INSTALLED, ri.FAILED], 1800, asked)
+        if said == ri.FAILED:
+            raise Failed("the install failed: %r" % con.text()[asked:end][-3000:])
         self.ended(proc, 120)   # it powers off; a restart would boot the stick again, and time out
         self.untouched(a)
         if unchanged(os.stat(b).st_blocks):
