@@ -343,7 +343,7 @@ class Confirmed(unittest.TestCase):
 
 class InstallArgv(unittest.TestCase):
     def setUp(self):
-        self.argv = ri.install_argv(IMAGE_ID, TARGET, ["console=ttyS0"], "/dev/nvme0n1")
+        self.argv = ri.install_argv(IMAGE_ID, TARGET, ["console=ttyS0"])
 
     def test_runs_the_sticks_image_offline_with_the_firmware_entry(self):
         a = self.argv
@@ -351,14 +351,21 @@ class InstallArgv(unittest.TestCase):
         self.assertIn("--network=none", a)
         self.assertIn("--privileged", a)
         i = a.index(IMAGE_ID)
-        self.assertEqual(a[i + 1:i + 4], ["bootc", "install", "to-disk"])
+        self.assertEqual(a[i + 1:i + 4], ["bootc", "install", "to-filesystem"])
         self.assertNotIn("--generic-image", a)   # probe 6d: the disk alone fell to the UEFI shell
         self.assertIn("/sys/firmware/efi/efivars:/sys/firmware/efi/efivars", a)
-        self.assertIn("--wipe", a)
         self.assertIn("--skip-fetch-check", a)
         self.assertEqual(a[a.index("--target-imgref") + 1], TARGET)
         self.assertEqual(a[a.index("--karg") + 1], "console=ttyS0")
-        self.assertEqual(a[-1], "/dev/nvme0n1")
+        self.assertEqual(a[-1], "/target")
+
+    def test_bootc_installs_into_the_mounted_filesystems_and_erases_nothing_itself(self):
+        mounts = [self.argv[i + 1] for i, x in enumerate(self.argv) if x == "-v"]
+        self.assertIn(ri.TARGET_DIR + ":/target", mounts)
+        self.assertEqual(ri.TARGET_DIR, "/run/rikuri-installer/target")
+        for flag in ("--wipe", "--replace", "to-disk", "--block-setup", "--acknowledge-destructive"):
+            self.assertNotIn(flag, self.argv)
+        self.assertFalse(any(x.startswith("--replace") for x in self.argv))
 
     def test_the_sticks_store_is_read_only(self):
         mounts = [self.argv[i + 1] for i, x in enumerate(self.argv) if x == "-v"]
@@ -367,17 +374,107 @@ class InstallArgv(unittest.TestCase):
         self.assertIn("/run/containers:/run/containers", mounts)
 
     def test_the_container_sees_the_hosts_processes_and_is_not_confined(self):
-        # bootc install to-disk needs both, on a live system with SELinux off.
+        # bootc install needs both, on a live system with SELinux off.
         self.assertIn("--pid=host", self.argv)
         self.assertEqual(self.argv[self.argv.index("--security-opt") + 1], "label=disable")
 
     def test_no_kargs_on_the_stick(self):
-        self.assertNotIn("--karg", ri.install_argv(IMAGE_ID, TARGET, [], "/dev/nvme0n1"))
+        self.assertNotIn("--karg", ri.install_argv(IMAGE_ID, TARGET, []))
+
+
+class Partitions(unittest.TestCase):
+    """S5 step 2: the installer partitions the disk itself, as bootc install to-disk would with a
+    separate /boot, so the next step can put the root filesystem in LUKS."""
+
+    def test_partition_names(self):
+        for disk, n, name in (("/dev/sda", 2, "/dev/sda2"), ("/dev/vdb", 4, "/dev/vdb4"),
+                              ("/dev/nvme0n1", 2, "/dev/nvme0n1p2"), ("/dev/nvme10n1", 4, "/dev/nvme10n1p4"),
+                              ("/dev/mmcblk0", 3, "/dev/mmcblk0p3")):
+            with self.subTest(disk=disk):
+                self.assertEqual(ri.partition(disk, n), name)
+
+    def test_the_layout_is_bootc_to_disks_with_a_separate_boot(self):
+        self.assertEqual(ri.layout(), (
+            "label: gpt\n"
+            'size=1MiB, bootable, type=21686148-6449-6E6F-744E-656564454649, name="BIOS-BOOT"\n'
+            'size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI-SYSTEM"\n'
+            'size=510MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="boot"\n'
+            'type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="root"\n'))
+
+    def test_the_steps_erase_make_and_mount_in_order(self):
+        t = ri.TARGET_DIR
+        self.assertEqual(ri.prepare_steps("/dev/nvme0n1"), [
+            (["wipefs", "--all", "/dev/nvme0n1"], None),
+            (["sfdisk", "--wipe", "always", "--wipe-partitions", "always", "/dev/nvme0n1"], ri.layout()),
+            (["udevadm", "settle"], None),
+            (["mkfs.fat", "-n", "EFI-SYSTEM", "/dev/nvme0n1p2"], None),
+            (["mkfs.ext4", "-q", "-F", "-L", "boot", "/dev/nvme0n1p3"], None),
+            (["mkfs.ext4", "-q", "-F", "-O", "verity", "-L", "root", "/dev/nvme0n1p4"], None),
+            (["mkdir", "-p", t], None),
+            (["mount", "/dev/nvme0n1p4", t], None),
+            (["mkdir", t + "/boot"], None),
+            (["mount", "/dev/nvme0n1p3", t + "/boot"], None),
+            (["mkdir", t + "/boot/efi"], None),
+        ])
+
+    def test_the_install_is_the_steps_then_bootc_then_unmount(self):
+        steps = ri.install_steps(IMAGE_ID, TARGET, [], "/dev/vdb")
+        self.assertEqual(steps[:-2], ri.prepare_steps("/dev/vdb"))
+        self.assertEqual(steps[-2], (ri.install_argv(IMAGE_ID, TARGET, []), None))
+        self.assertEqual(steps[-1], (["umount", "--recursive", ri.TARGET_DIR], None))
+
+    def test_only_the_picked_disk_is_named(self):
+        for argv, _ in ri.install_steps(IMAGE_ID, TARGET, [], "/dev/vdb"):
+            for word in argv:
+                if word.startswith("/dev/") and word != "/dev:/dev":
+                    self.assertTrue(word.startswith("/dev/vdb"), argv)
+
+
+class SystemInstall(unittest.TestCase):
+    """The live system runs each step in turn and stops at the first that fails."""
+
+    def run_steps(self, codes, steps=None):
+        seen = []
+
+        def record(argv, **kw):
+            seen.append((argv, kw))
+            rc = codes[len(seen) - 1]
+            if isinstance(rc, Exception):
+                raise rc
+            return mock.Mock(returncode=rc)
+        steps = steps or [(["a"], None), (["b"], "table\n"), (["c"], None)]
+        with mock.patch.object(ri.subprocess, "run", side_effect=record):
+            rc = ri.System().install(steps)
+        return rc, seen
+
+    def test_all_steps_run_in_order(self):
+        rc, seen = self.run_steps([0, 0, 0])
+        self.assertEqual(rc, 0)
+        self.assertEqual([argv for argv, _ in seen], [["a"], ["b"], ["c"]])
+
+    def test_the_first_failure_ends_it_with_its_code(self):
+        rc, seen = self.run_steps([0, 3, 0])
+        self.assertEqual(rc, 3)
+        self.assertEqual([argv for argv, _ in seen], [["a"], ["b"]])
+
+    def test_a_tool_that_cannot_start_ends_it(self):
+        rc, seen = self.run_steps([FileNotFoundError(2, "no sfdisk"), 0, 0])
+        self.assertEqual(rc, 127)
+        self.assertEqual(len(seen), 1)
+
+    def test_a_step_reads_its_input_or_nothing_never_the_console(self):
+        _, seen = self.run_steps([0, 0, 0])
+        self.assertIs(seen[0][1].get("stdin"), ri.subprocess.DEVNULL)
+        self.assertNotIn("input", seen[0][1])
+        self.assertEqual(seen[1][1].get("input"), "table\n")
+        self.assertNotIn("stdin", seen[1][1])
+        for _, kw in seen:
+            self.assertEqual(kw["env"]["CONTAINERS_STORAGE_CONF"], ri.STORAGE_CONF)
 
     def test_bootc_reads_the_installers_storage_file(self):
         # Podman 6.1.3 (Fedora 45) leaves /etc/containers/storage.conf unread (probe f45-podman, run 2),
         # so the file is named to podman, and to bootc inside the container, by the variable.
-        a = self.argv
+        a = ri.install_argv(IMAGE_ID, TARGET, [])
         envs = [a[i + 1] for i, x in enumerate(a) if x == "-e"]
         self.assertEqual(envs, ["CONTAINERS_STORAGE_CONF=" + ri.STORAGE_CONF])
         self.assertLess(a.index("-e"), a.index(IMAGE_ID))
@@ -408,7 +505,7 @@ class SystemPodman(unittest.TestCase):
         with mock.patch.object(ri.subprocess, "run", side_effect=record), \
                 mock.patch.object(ri.subprocess, "call", side_effect=lambda argv, **kw: record(argv, **kw).returncode):
             ri.System().images()
-            ri.System().install(["podman", "run", "--rm", IMAGE_ID])
+            ri.System().install([(["podman", "run", "--rm", IMAGE_ID], None)])
         return seen
 
     def test_images_and_the_install_read_the_installers_storage_file(self):
@@ -427,7 +524,7 @@ class Run(unittest.TestCase):
         m = Machine()
         self.assertEqual(ri.run(m), 0)
         self.assertEqual(len(m.installs), 1)
-        self.assertEqual(m.installs[0], ri.install_argv(IMAGE_ID, TARGET, [], "/dev/nvme0n1"))
+        self.assertEqual(m.installs[0], ri.install_steps(IMAGE_ID, TARGET, [], "/dev/nvme0n1"))
         self.assertIn(ri.describe(NVME), m.text())
         self.assertEqual(m.said[-1], ri.INSTALLED)
         self.assertEqual(m.events, ["sleep 15", "poweroff"])   # never a restart, so never into the stick again
@@ -480,13 +577,13 @@ class Run(unittest.TestCase):
         m = Machine(devices=(STICK, EMMC, NVME), answer=("2", "ERASE"))
         self.assertEqual(ri.run(m), 0)
         self.assertEqual(m.asked, [ri.PICK, ri.PROMPT])
-        self.assertEqual(m.installs, [ri.install_argv(IMAGE_ID, TARGET, [], "/dev/nvme0n1")])
+        self.assertEqual(m.installs, [ri.install_steps(IMAGE_ID, TARGET, [], "/dev/nvme0n1")])
         after = m.said[m.said.index(ri.ERASE_THIS):]
         self.assertIn("  " + ri.describe(NVME), after)
         self.assertNotIn(ri.describe(EMMC), "\n".join(after))
         m = Machine(devices=(STICK, EMMC, NVME), answer=("1", "ERASE"))
         ri.run(m)
-        self.assertEqual(m.installs[0][-1], "/dev/mmcblk0")
+        self.assertEqual(m.installs[0], ri.install_steps(IMAGE_ID, TARGET, [], "/dev/mmcblk0"))
 
     def test_a_pick_still_needs_erase(self):
         for word in ("", "no", "erase", "2"):

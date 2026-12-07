@@ -13,9 +13,11 @@ pick. Before it names any disk, it refuses a machine without a usable TPM
 2.0 or with Secure Boot off: the node's disk is to be locked with LUKS,
 sealed to the TPM and the Secure Boot state (S5; owner, 2026-12-06 and
 2026-12-07). It erases that disk only when the person then types ERASE and
-presses Enter. Then it installs
-the node image the stick carries, read-only, with the image's own `bootc
-install to-disk`, under the fixed name `TARGET` the node updates from, and
+presses Enter. Then it partitions that disk itself (the EFI system partition, a
+separate /boot and the root filesystem, S5 step 2, so the next step can lock the
+root in LUKS), mounts the new filesystems and installs into them the node image
+the stick carries, read-only, with the image's own `bootc install
+to-filesystem`, under the fixed name `TARGET` the node updates from, and
 writes the node's entry into the firmware. Every refusal, and a failed
 install, erases nothing more and waits for Enter to power off. A good install
 powers off by itself, so the machine never starts the stick again. An error it
@@ -29,7 +31,8 @@ the console (tty1, the screen, for the published stick; ttyS0 for CI's test),
 the kernel line image-builder puts on the stick, and the target name.
 Tests: image/tests/test_installer.py; in a VM: image/drill/install_test.py.
 Records: docs/build-records/2026-10-29-install-media.md,
-docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md
+docs/build-records/2026-12-07-s5-installer-tpm-secure-boot.md,
+docs/build-records/2026-12-07-s5-install-layout.md
 """
 from __future__ import annotations
 
@@ -60,6 +63,18 @@ CONFIRM = "ERASE"
 SECURE_BOOT_VAR = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 TPM_VERSION = "/sys/class/tpm/tpm0/tpm_version_major"
 TPM_DEVICE = "/dev/tpmrm0"   # the kernel's TPM resource manager, which systemd-cryptenroll uses
+# Where the new filesystems are mounted for bootc install to-filesystem (S5 step 2).
+TARGET_DIR = "/run/rikuri-installer/target"
+# GPT partition types: BIOS boot, the EFI system partition, Linux data, the x86-64 root (the
+# Discoverable Partitions Specification), as bootc install to-disk sets them; sizes as bootc's.
+BIOS_BOOT_TYPE = "21686148-6449-6E6F-744E-656564454649"
+ESP_TYPE = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+LINUX_TYPE = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
+ROOT_TYPE = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"
+ESP_MIB = 512
+BOOT_MIB = 510
+# The partitions, by name and type, in order (layout()); the install test and the drill read them back.
+PARTITIONS = (("BIOS-BOOT", BIOS_BOOT_TYPE), ("EFI-SYSTEM", ESP_TYPE), ("boot", LINUX_TYPE), ("root", ROOT_TYPE))
 POWER_OFF_AFTER_S = 15   # time to read INSTALLED; then it powers off, so it never starts the stick again
 
 TITLE = "Rikuri Node installer"
@@ -192,20 +207,64 @@ def podman_env() -> dict:
     return dict(os.environ, CONTAINERS_STORAGE_CONF=STORAGE_CONF)
 
 
-def install_argv(image_id: str, target: str, kargs: list, disk: str) -> list:
+def partition(disk: str, number: int) -> str:
+    """The kernel's name of partition `number` of `disk`: /dev/sda2, /dev/nvme0n1p2, /dev/mmcblk0p2."""
+    return "%s%s%d" % (disk, "p" if disk[-1:].isdigit() else "", number)
+
+
+def layout() -> str:
+    """The disk's partition table, as sfdisk reads it: the layout `bootc install to-disk` makes on
+    x86_64 when it needs a separate /boot (bootc's baseline.rs), so the next S5 step can put the root
+    filesystem in a LUKS volume that GRUB never has to read."""
+    return ("label: gpt\n"
+            'size=1MiB, bootable, type=%s, name="BIOS-BOOT"\n'
+            'size=%dMiB, type=%s, name="EFI-SYSTEM"\n'
+            'size=%dMiB, type=%s, name="boot"\n'
+            'type=%s, name="root"\n' % (BIOS_BOOT_TYPE, ESP_MIB, ESP_TYPE, BOOT_MIB, LINUX_TYPE, ROOT_TYPE))
+
+
+def prepare_steps(disk: str, target: str = TARGET_DIR) -> list:
+    """(argv, stdin) of each step that erases `disk` and mounts its new filesystems under `target`,
+    in order: the old table and signatures gone, the new table, the three filesystems, the mounts.
+    -F: mkfs never stops to ask on the installer's console about a signature it finds."""
+    esp, boot, root = (partition(disk, n) for n in (2, 3, 4))
+    return [
+        (["wipefs", "--all", disk], None),
+        (["sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk], layout()),
+        (["udevadm", "settle"], None),
+        (["mkfs.fat", "-n", "EFI-SYSTEM", esp], None),
+        (["mkfs.ext4", "-q", "-F", "-L", "boot", boot], None),
+        (["mkfs.ext4", "-q", "-F", "-O", "verity", "-L", "root", root], None),   # verity: as to-disk does
+        (["mkdir", "-p", target], None),
+        (["mount", root, target], None),
+        (["mkdir", target + "/boot"], None),
+        (["mount", boot, target + "/boot"], None),
+        (["mkdir", target + "/boot/efi"], None),   # bootupd mounts the ESP there, as after to-disk
+    ]
+
+
+def install_argv(image_id: str, target: str, kargs: list) -> list:
     # No --generic-image: bootupd writes the node's entry into the firmware, or the
-    # disk alone falls to the firmware's shell (probe 6d, run 2).
+    # disk alone falls to the firmware's shell (probe 6d, run 2). bootc takes root= from the
+    # filesystem mounted at /target and boot= from the one mounted at /target/boot.
     argv = ["podman", "run", "--rm", "--privileged", "--pid=host", "--network=none",
             "--security-opt", "label=disable",
             "-v", "/dev:/dev", "-v", "/run/containers:/run/containers",
             "-v", STICK_STORE + ":" + STICK_STORE + ":ro", "-v", STORAGE_CONF + ":" + STORAGE_CONF + ":ro",
             "-v", "/sys/firmware/efi/efivars:/sys/firmware/efi/efivars",
+            "-v", TARGET_DIR + ":/target",
             "-e", "CONTAINERS_STORAGE_CONF=" + STORAGE_CONF,
-            image_id, "bootc", "install", "to-disk", "--skip-fetch-check", "--wipe", "--filesystem", "ext4",
+            image_id, "bootc", "install", "to-filesystem", "--skip-fetch-check",
             "--target-imgref", target]
     for karg in kargs:
         argv += ["--karg", karg]
-    return argv + [disk]
+    return argv + ["/target"]
+
+
+def install_steps(image_id: str, target: str, kargs: list, disk: str) -> list:
+    """Every step of the install, in order; the first that fails ends it."""
+    return prepare_steps(disk) + [(install_argv(image_id, target, kargs), None),
+                                  (["umount", "--recursive", TARGET_DIR], None)]
 
 
 def _stop(m, *lines) -> None:
@@ -272,7 +331,7 @@ def run(m) -> int:
         _stop(m, NOTHING_ERASED)
         return 6
     m.say(INSTALLING)
-    if m.install(install_argv(ids[0], target, kargs, disk["path"])) != 0:
+    if m.install(install_steps(ids[0], target, kargs, disk["path"])) != 0:
         _stop(m, FAILED)
         return 7
     m.say(INSTALLED)
@@ -370,8 +429,20 @@ class System:
     def wait_enter(self):
         sys.stdin.readline()
 
-    def install(self, argv):
-        return subprocess.call(argv, env=podman_env())
+    def install(self, steps):
+        """Each step in turn; the first that fails, or cannot start, ends it with its code."""
+        for argv, stdin in steps:
+            # A step reads only what it is given; never the person's console.
+            try:
+                if stdin is None:
+                    rc = subprocess.run(argv, stdin=subprocess.DEVNULL, env=podman_env()).returncode
+                else:
+                    rc = subprocess.run(argv, input=stdin, text=True, env=podman_env()).returncode
+            except OSError:
+                rc = 127
+            if rc != 0:
+                return rc
+        return 0
 
     def sleep(self, seconds):
         time.sleep(seconds)
