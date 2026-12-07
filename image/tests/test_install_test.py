@@ -116,6 +116,15 @@ class RecoveryOnTheScreen(unittest.TestCase):
                 it.subprocess.run = orig
             self.assertEqual(got["seals"], [pcrs])
 
+    def test_the_volume_is_read_without_replaying_its_journal(self):
+        # CI run 47777643583: the disk alone is killed after greenboot, so the root's ext4 journal
+        # needs replaying; the volume is opened read-only, so a plain `ro` mount fails and nothing is
+        # read. `noload` reads it as it is, writing nothing; the other partitions keep plain `ro`.
+        self.assertEqual(it.mount_argv("/dev/mapper/x", "/w/root", volume=True),
+                         ["mount", "-o", "ro,noload", "/dev/mapper/x", "/w/root"])
+        self.assertEqual(it.mount_argv("/dev/loop0p2", "/w/root", volume=False),
+                         ["mount", "-o", "ro", "/dev/loop0p2", "/w/root"])
+
     def test_the_seals_read_from_a_header(self):
         def header(*tokens):
             return json.dumps({"keyslots": {"0": {}}, "tokens": {str(i): t for i, t in enumerate(tokens)}})
