@@ -87,19 +87,27 @@ async fn asset(Path(rest): Path<String>) -> Response {
     }
 }
 
-async fn favicon() -> Response {
-    find("/favicon.svg").map_or_else(not_found, |f| serve(f, "no-cache"))
+/// A fixed file, with no long cache: its name never changes.
+fn fixed(path: &str) -> Response {
+    find(path).map_or_else(not_found, |f| serve(f, "no-cache"))
 }
 
-async fn licenses() -> Response {
-    find("/licenses.txt").map_or_else(not_found, |f| serve(f, "no-cache"))
-}
+/// Both listeners' fixed files. The smoke definition's `fixed_files` is this
+/// list exactly (smoke.rs's tests), so the two smoke runs probe every one.
+pub(crate) const FIXED_FILES: &[&str] = &["/favicon.svg", "/licenses.txt"];
+
+/// The secure listener's pages besides `/`, each the setup app: 5c.3a's
+/// setup, 5c.3b's owner pages, 5c.4b-2's naming. A new page goes here, never
+/// as a `.route` of its own (the tests below), and in the smoke definition's
+/// `secure_routes`, which must be this list exactly (smoke.rs's tests).
+pub(crate) const SECURE_PAGE_ROUTES: &[&str] = &["/setup", "/claim", "/signin", "/home", "/name"];
 
 fn shared<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
+    let mut router = router.route("/assets/{*rest}", get(asset));
+    for &path in FIXED_FILES {
+        router = router.route(path, get(move || async move { fixed(path) }));
+    }
     router
-        .route("/assets/{*rest}", get(asset))
-        .route("/favicon.svg", get(favicon))
-        .route("/licenses.txt", get(licenses))
 }
 
 /// The plain listener's pages: the certificate screen and its files.
@@ -109,17 +117,11 @@ pub(crate) fn plain_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
 
 /// The TLS listener's pages: the secure page and its files.
 pub(crate) fn secure_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    shared(
-        Router::new()
-            .route("/", get(secure_page))
-            .route("/setup", get(secure_page))
-            // 5c.3b: the owner's pages, the same app.
-            .route("/claim", get(secure_page))
-            .route("/signin", get(secure_page))
-            .route("/home", get(secure_page))
-            // 5c.4b-2: naming the node.
-            .route("/name", get(secure_page)),
-    )
+    let mut router = Router::new().route("/", get(secure_page));
+    for route in SECURE_PAGE_ROUTES {
+        router = router.route(route, get(secure_page));
+    }
+    shared(router)
 }
 
 #[cfg(test)]
@@ -142,6 +144,25 @@ mod tests {
         }
         assert!(find("/nope").is_none());
         assert!(find("").is_none());
+    }
+
+    /// Every page route comes from the lists the smoke definition is held to
+    /// (B1 repair 1): a `.route` with a path of its own would be a page both
+    /// smoke runs never probe.
+    #[test]
+    fn routes_come_only_from_the_listed_paths() {
+        let code = include_str!("ui.rs").split("#[cfg(test)]").next().unwrap();
+        let mut routes: Vec<&str> = code
+            .split(".route(")
+            .skip(1)
+            .map(|rest| rest.split(',').next().unwrap().trim())
+            .collect();
+        routes.sort_unstable();
+        assert_eq!(
+            routes,
+            ["\"/\"", "\"/\"", "\"/assets/{*rest}\"", "path", "route"],
+            "a new page goes in SECURE_PAGE_ROUTES and smoke.json, a new file in FIXED_FILES"
+        );
     }
 
     #[test]

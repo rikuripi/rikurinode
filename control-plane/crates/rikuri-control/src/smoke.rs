@@ -803,6 +803,14 @@ mod tests {
         }
     }
 
+    /// Both directions (B1 repair 1, verifier finding I1): every page and
+    /// file the router serves is in the definition, and only those.
+    #[test]
+    fn the_definition_lists_exactly_the_routers_pages_and_files() {
+        assert_eq!(definition().secure_routes, crate::ui::SECURE_PAGE_ROUTES);
+        assert_eq!(definition().fixed_files, crate::ui::FIXED_FILES);
+    }
+
     #[tokio::test]
     async fn each_listed_route_and_file_is_served_and_others_are_not() {
         use tower::ServiceExt;
