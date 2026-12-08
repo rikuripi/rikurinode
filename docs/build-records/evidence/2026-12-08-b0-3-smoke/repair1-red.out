@@ -1,0 +1,33 @@
+# repair 1 red run (verifier I1): tests at the stub commit; check_asset/check_setup return None (accept) on the bad answers
+$ SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest scripts/quality/tests/test_smoke.py
+E.......E.........
+======================================================================
+ERROR: test_asset_type_matches_its_name (scripts.quality.tests.test_smoke.Checks.test_asset_type_matches_its_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-smoke/scripts/quality/tests/test_smoke.py", line 108, in test_asset_type_matches_its_name
+    self.assertIn("content-type", smoke.check_asset(fallback, path), path)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/.hermes/tools/python-3.14.9+20261021-linux-x64/lib/python3.14/unittest/case.py", line 1189, in assertIn
+    if member not in container:
+       ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'NoneType' is not a container or iterable
+
+======================================================================
+ERROR: test_setup_names_is_a_list_of_names (scripts.quality.tests.test_smoke.Checks.test_setup_names_is_a_list_of_names)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-smoke/scripts/quality/tests/test_smoke.py", line 140, in test_setup_names_is_a_list_of_names
+    self.assertIn("names", smoke.check_setup(resp(200, body=body), FP), repr(names))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/.hermes/tools/python-3.14.9+20261021-linux-x64/lib/python3.14/unittest/case.py", line 1189, in assertIn
+    if member not in container:
+       ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'NoneType' is not a container or iterable
+
+----------------------------------------------------------------------
+Ran 18 tests in 1.220s
+
+FAILED (errors=2)
+safe-run: no live node containers found here; the start-time check had nothing to compare
+exit 1

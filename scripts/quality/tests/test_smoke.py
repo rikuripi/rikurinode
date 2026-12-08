@@ -86,9 +86,38 @@ class Checks(unittest.TestCase):
         self.assertIsNone(smoke.check_loads_script(assets))
         self.assertIn("no built script", smoke.check_loads_script(["/assets/index-b2.css"]))
         self.assertIn("no built script", smoke.check_loads_script([]))
-        self.assertIsNone(smoke.check_asset(resp(200, body=b"x")))
-        self.assertIn("status", smoke.check_asset(resp(404, body=b"x")))
-        self.assertIn("empty", smoke.check_asset(resp(200)))
+        js = {"Content-Type": "text/javascript; charset=utf-8"}
+        self.assertIsNone(smoke.check_asset(resp(200, js, b"x"), "/assets/a.js"))
+        self.assertIn("status", smoke.check_asset(resp(404, js, b"x"), "/assets/a.js"))
+        self.assertIn("empty", smoke.check_asset(resp(200, js), "/assets/a.js"))
+
+    def test_asset_type_matches_its_name(self):
+        # Verifier I1 (PR #202 r1): an HTML fallback where a script or style
+        # sheet belongs passed. Each file must come with its own type (the
+        # daemon's build.rs content_type) and never be a page.
+        ok = {"/assets/a.js": ("text/javascript; charset=utf-8", b"export{}"),
+              "/assets/a.css": ("text/css; charset=utf-8", b"a{}"),
+              "/assets/f.woff2": ("font/woff2", b"wOF2"),
+              "/favicon.svg": ("image/svg+xml", b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+              "/licenses.txt": ("text/plain; charset=utf-8", b"MIT")}
+        for path, (ctype, body) in ok.items():
+            self.assertIsNone(smoke.check_asset(resp(200, {"Content-Type": ctype}, body), path), path)
+        html = b'<!doctype html><meta name="rikuri-page" content="secure">'
+        for path in ok:
+            fallback = resp(200, {"Content-Type": "text/html; charset=utf-8"}, html)
+            self.assertIn("content-type", smoke.check_asset(fallback, path), path)
+        # The right type over a page's body is still a page.
+        for path in ("/assets/a.js", "/assets/a.css", "/licenses.txt"):
+            ctype = ok[path][0]
+            self.assertIn("HTML", smoke.check_asset(resp(200, {"Content-Type": ctype}, b"  <HTML><body>"), path), path)
+        self.assertIn("HTML", smoke.check_asset(resp(200, {"Content-Type": "text/javascript; charset=utf-8"},
+                                                      b"\n<!DOCTYPE html>"), "/assets/a.js"))
+        self.assertIn("content-type", smoke.check_asset(resp(200, {"Content-Type": "text/css; charset=utf-8"}, b"x"),
+                                                        "/assets/a.js"))
+        self.assertIn("content-type", smoke.check_asset(resp(200, {}, b"x"), "/assets/a.js"))
+        self.assertIn("svg", smoke.check_asset(resp(200, {"Content-Type": "image/svg+xml"}, b"x"), "/favicon.svg"))
+        self.assertIn("no known type",
+                      smoke.check_asset(resp(200, {"Content-Type": "text/html"}, b"x"), "/assets/a.map"))
 
     def test_redirect(self):
         self.assertIsNone(smoke.check_redirect(resp(308, {"Location": "https://localhost:8443/api/status"})))
@@ -102,6 +131,15 @@ class Checks(unittest.TestCase):
         self.assertIn("claimed", smoke.check_setup(resp(200, body=setup_body(claimed="no")), FP))
         self.assertIn("status", smoke.check_setup(resp(500, body=setup_body()), FP))
         self.assertIn("JSON", smoke.check_setup(resp(200, body=b"[]"), FP))
+
+    def test_setup_names_is_a_list_of_names(self):
+        # Verifier I1 (PR #202 r1): "names": "localhost" passed by substring.
+        for names in ("localhost", "localhost n.local", {"localhost": 1}, ["localhost", 3], [], None):
+            body = json.dumps({"claimed": False, "claim": "armed", "ca_fingerprint_sha256": FP,
+                               "names": names}).encode()
+            self.assertIn("names", smoke.check_setup(resp(200, body=body), FP), repr(names))
+        body = json.dumps({"claimed": False, "claim": "armed", "ca_fingerprint_sha256": FP}).encode()
+        self.assertIn("names", smoke.check_setup(resp(200, body=body), FP))
 
     def test_status(self):
         self.assertIsNone(smoke.check_status(resp(200, body=status_body()), 7))

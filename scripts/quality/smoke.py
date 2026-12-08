@@ -124,7 +124,7 @@ def check_loads_script(assets):
     return None
 
 
-def check_asset(resp):
+def check_asset(resp, path):
     if resp.status != 200:
         return f"status {resp.status}, want 200"
     if not resp.body:
@@ -262,7 +262,7 @@ def _probe(https, http_addr, state_dir, pid, out, record):
     assets = page_assets(page)
     record("plain / loads a built script", check_loads_script(assets))
     for a in assets:
-        record(f"plain {a}", check_asset(fetch(plain, "GET", a, host_plain)))
+        record(f"plain {a}", check_asset(fetch(plain, "GET", a, host_plain), a))
     record("plain /api/status is not served in the clear (redirect to HTTPS)",
            check_redirect(fetch(plain, "GET", "/api/status", host_plain)))
 
@@ -296,12 +296,12 @@ def _probe(https, http_addr, state_dir, pid, out, record):
     assets = page_assets(tls_ok)
     record("HTTPS / loads a built script", check_loads_script(assets))
     for a in assets:
-        record(f"HTTPS {a}", check_asset(fetch(secure, "GET", a, host_tls)))
+        record(f"HTTPS {a}", check_asset(fetch(secure, "GET", a, host_tls), a))
     for route in SECURE_ROUTES:
         record(f"HTTPS {route} is the setup page",
                check_page(fetch(secure, "GET", route, host_tls), "secure"))
     for path in ("/favicon.svg", "/licenses.txt"):
-        record(f"HTTPS {path}", check_asset(fetch(secure, "GET", path, host_tls)))
+        record(f"HTTPS {path}", check_asset(fetch(secure, "GET", path, host_tls), path))
     setup = fetch(secure, "GET", "/api/setup", host_tls)
     record("HTTPS /api/setup reports the served CA and the node's names", check_setup(setup, ca_fp))
     status = fetch(secure, "GET", "/api/status", host_tls)
