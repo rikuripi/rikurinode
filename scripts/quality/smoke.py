@@ -42,6 +42,14 @@ import tempfile
 import time
 
 CA_CERT = "ca.crt.der"  # control-plane/crates/rikuri-control/src/tls.rs CA_CERT
+# The type each built file is served with (rikuri-control build.rs content_type).
+ASSET_TYPES = {
+    "js": "text/javascript; charset=utf-8",
+    "css": "text/css; charset=utf-8",
+    "woff2": "font/woff2",
+    "svg": "image/svg+xml",
+    "txt": "text/plain; charset=utf-8",
+}
 COMPONENTS = ["bitcoind", "lnd", "os", "tor"]  # status.rs Component::ALL
 CSP_START = "default-src 'none';"  # ui.rs CSP
 HOST = "localhost"  # always one of the node's names (config.rs)
@@ -125,10 +133,22 @@ def check_loads_script(assets):
 
 
 def check_asset(resp, path):
+    """A built file: 200, the type its name calls for, and not a page (an
+    HTML fallback where a script belongs leaves the page blank)."""
     if resp.status != 200:
         return f"status {resp.status}, want 200"
+    want = ASSET_TYPES.get(path.rsplit(".", 1)[-1])
+    if want is None:
+        return f"{path} has no known type"
+    if resp.headers.get("content-type") != want:
+        return f"content-type {resp.headers.get('content-type')!r}, want {want!r}"
     if not resp.body:
         return "empty body"
+    head = resp.body.lstrip()[:15].lower()
+    if head.startswith((b"<!doctype html", b"<html")):
+        return "body is an HTML page"
+    if want == "image/svg+xml" and b"<svg" not in resp.body:
+        return "body has no <svg"
     return None
 
 
@@ -152,8 +172,11 @@ def check_setup(resp, ca_fp):
         return f"reports CA {data.get('ca_fingerprint_sha256')!r}, served {ca_fp!r}"
     if not isinstance(data.get("claimed"), bool) or not isinstance(data.get("claim"), str):
         return "claimed/claim missing"
-    if HOST not in (data.get("names") or []):
-        return f"names {data.get('names')!r} lack {HOST}"
+    names = data.get("names")
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        return f"names {names!r} is not a list of names"
+    if HOST not in names:
+        return f"names {names!r} lack {HOST}"
     return None
 
 

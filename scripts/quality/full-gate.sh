@@ -2,8 +2,8 @@
 # The full gate: the same script locally and in CI (.github/workflows/ci.yml),
 # so their results cannot drift. Every step must pass; none is skipped.
 # The Rust steps joined with the first code (AGENTS.md > Verification by
-# maturity); the debt ratchet joined step 4 with B0.3; the smoke script is still
-# to come. The last
+# maturity); the debt ratchet joined step 4 with B0.3, and the smoke run step 9
+# (scripts/quality/smoke.py). The last
 # step only warns: the weekly advisory audit's last success on main is seen,
 # or its absence is (TEST-05); a stale audit is not this change's fault.
 # Records: docs/build-records/2026-10-10-bootstrap.md,
