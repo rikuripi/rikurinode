@@ -30,6 +30,12 @@
 4. **Authority:** these two files; commit, push, a draft PR. The owner merges.
 5. **Limits:** one task; two repair cycles; two review rounds.
 
+## Plan
+
+- [x] I will know this works when D28's row states both clarifications in
+  the owner's words, the steps survive review as safe for the update path
+  and for the keys, every link resolves, and CI's full gate passes.
+
 ## Facts read (2026-12-08)
 
 - Both shipped public keys are ECDSA P-256 (`openssl pkey -pubin -text`:
@@ -61,41 +67,78 @@
    image's skopeo. Keep, simplify or drop:
    - **Accepted:** go to step 2.
    - **Refused (expected):** P-384 signing waits for containers/image to
-     verify with the key's hash. The project files or follows that upstream
-     issue, the weekly watch tracks it, and the keys stay P-256 meanwhile.
+     verify with the key's hash. The agent opens an upstream issue asking
+     containers/image to verify with the key's own hash (or follows one if
+     it exists), the weekly watch tracks it, and the keys stay P-256 meanwhile.
      Alternatives with their costs go to the owner then: Ed25519 keys (if
      the library verifies them: a curve D28 did not choose, and also
      256-bit) or keeping P-256 until upstream moves.
-2. **The owner makes two P-384 keys, offline** (only if step 1 accepts):
-   on the owner's own computer, never on the node or this server, with
-   cosign pinned and its checksum verified:
-   `openssl ecparam -name secp384r1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out k.pem`,
-   then `cosign import-key-pair --key k.pem --output-key-prefix rikuri-main-2`
-   (it asks for a password), the same for `rikuri-spare-2`, then `shred k.pem`.
-   The spare's private half stays offline (a USB stick and a written
-   password, in two places). The owner sets the new main key in the
-   Environment: `gh secret set COSIGN_PRIVATE_KEY --env image-publish < rikuri-main-2.key`
-   and its password as `COSIGN_PASSWORD`, **only at step 4**. The agent
-   receives only the two `.pub` files and their SHA-256.
-3. **Release N (agent):** the image ships four public keys (the two P-256
-   and the two P-384) in `policy.json`'s `keyPaths`; `check_image_root.py`
-   pins all four; the signature proof covers each; release N is still
-   signed with the old main key, so every node already in the field accepts
-   it.
-4. **Release N+1:** the owner swaps the Environment's secret to the new main
-   key; N+1 is signed with it; a node on N accepts it.
-5. **Release N+2 (agent):** the old public keys leave the image and the
-   check; the old spare's private half is destroyed by the owner.
+2. **The owner makes two P-384 keys, offline** (only if step 1 accepts).
+   No unencrypted private key ever touches a disk: deleting or `shred`ding a
+   file does not reliably erase it on SSDs, copy-on-write or journaled
+   filesystems.
+   - Boot the owner's computer from a live Linux USB stick with the network
+     off and no internal disk mounted; cosign, pinned and its checksum
+     verified, comes on a second stick.
+   - Work only in RAM (`cd /dev/shm`): make the key there with `openssl`
+     (P-384), import it with `cosign import-key-pair --key <file>
+     --output-key-prefix rikuri-main-2`, which writes it encrypted under a
+     password the owner chooses; the same for `rikuri-spare-2`.
+   - Copy only the encrypted `.key` files and the `.pub` files to the
+     storage stick; power the computer off, which clears the RAM.
+   - The spare's encrypted key and its written password are kept in two
+     places, apart. The agent receives only the two `.pub` files and their
+     SHA-256. The exact commands are the ones step 1's experiment ran with
+     throwaway keys, so they are proven before the owner runs them.
+3. **Release N, the bridge (agent):** the image ships four public keys
+   (the two P-256 and the two P-384) in `policy.json`'s `keyPaths`;
+   `check_image_root.py` pins all four; the signature proof covers each.
+   Release N is signed with the old main key, so every node already in the
+   field accepts it; its fixed tag and signature stay published for as long
+   as any old key is still trusted anywhere.
+4. **Release N+1:** the owner sets the new main key in the Environment
+   (`gh secret set COSIGN_PRIVATE_KEY --env image-publish < rikuri-main-2.key`,
+   and its password as `COSIGN_PASSWORD`); N+1 is signed with it. A node on
+   N or later accepts it.
+5. **A node older than N must pass through N.** A node on a release before
+   N trusts only the P-256 keys and would refuse N+1 or anything later. So
+   before N+1 ships, the updater (stage 6) must move such a node to N first,
+   then onward; §4.2 already says an update moves the node to the next
+   release, and this makes N a release that is never skipped. Until that
+   updater exists and is drilled with a node two releases behind, steps 4
+   and 6 wait. Today only the owner's N150 and CI's VMs run the image.
+6. **Removing the old keys (agent, then owner):** only in a later release,
+   once the updater enforces the bridge (step 5); the old spare's private
+   half is destroyed by the owner after that.
 
-Each of steps 3 to 5 is a high-risk change with its own record, the VM
-drill and the verifier. Today only the owner's N150 and CI's VMs run the
-image, so the overlap costs two releases and protects every later node.
+Each of steps 3 to 6 is a high-risk change with its own record, the VM
+drill and the verifier.
 
 ## Evidence log
 
 - `platform-plan.md` D28's row: two dated clarifications appended; the
   decision's text before them unchanged.
 
-## Outcome
+### Verifier round 1 at `ded3944` (GPT-5.6): FAIL
 
-(filled at close-out)
+- Report: `~/reviews/rikurinode/pr207-ded394405-r1.md`; CI full gate passed.
+- I1: removing the old keys two releases later could strand a node that
+  skipped the overlap releases.
+- I2: the key steps wrote an unencrypted key to disk and relied on `shred`.
+- I3: D28's row linked `2026-12-08-ca-p384.md`, which exists only in #206.
+- Nits: the record not closed out and without its acceptance line; an
+  unclear sentence about the upstream issue.
+
+### Repair 1
+
+- I1: release N is a bridge every older node passes through, enforced by
+  the stage 6 updater before N+1 ships; old keys leave only after that
+  (steps 3 to 6); the "protects every later node" claim removed; D28's row
+  says "bridge release".
+- I2: keys are made in RAM on an offline live system, only encrypted keys
+  reach a stick, the computer is powered off (step 2).
+- I3: D28's row names pull request #206 and the record's file name instead
+  of a path that does not exist yet.
+- Nits: acceptance line added; the upstream sentence rewritten.
+
+## Outcome
