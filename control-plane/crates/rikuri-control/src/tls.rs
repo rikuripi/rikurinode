@@ -743,6 +743,129 @@ mod tests {
             .is_ok()
     }
 
+    // DER encodings of the object identifiers the tests look for (D28).
+    const OID_P384: &[u8] = &[0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x22];
+    const OID_P256: &[u8] = &[0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+    const OID_ECDSA_SHA384: &[u8] = &[0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x03];
+    const OID_ECDSA_SHA256: &[u8] = &[0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02];
+
+    fn holds(der: &[u8], oid: &[u8]) -> bool {
+        der.windows(oid.len()).any(|w| w == oid)
+    }
+
+    #[test]
+    fn a_new_ca_is_p384_signed_with_sha384() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let identity = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(identity.ca_created);
+        let key = dir.read(CA_KEY).unwrap().unwrap();
+        assert!(holds(&key, OID_P384), "the CA key is P-384");
+        assert!(!holds(&key, OID_P256), "the CA key is not P-256");
+        assert!(
+            holds(&identity.ca_der, OID_P384),
+            "the CA certificate's key is P-384"
+        );
+        assert!(
+            holds(&identity.ca_der, OID_ECDSA_SHA384),
+            "self-signed with SHA-384"
+        );
+        assert!(!holds(&identity.ca_der, OID_P256));
+        assert!(!holds(&identity.ca_der, OID_ECDSA_SHA256));
+    }
+
+    #[test]
+    fn a_new_server_certificate_is_p384_and_verifies_under_a_p384_ca() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let identity = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(identity.server_issued);
+        let key = dir.read(SERVER_KEY).unwrap().unwrap();
+        assert!(holds(&key, OID_P384), "the server key is P-384");
+        assert!(!holds(&key, OID_P256));
+        assert!(holds(&identity.server_der, OID_P384));
+        assert!(
+            holds(&identity.server_der, OID_ECDSA_SHA384),
+            "signed by the P-384 CA"
+        );
+        assert!(!holds(&identity.server_der, OID_ECDSA_SHA256));
+        assert!(verifies(
+            &identity.ca_der,
+            &identity.server_der,
+            "rikuri01.local"
+        ));
+    }
+
+    #[test]
+    fn the_owners_new_ca_is_p384() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(dir.remove(CA_KEY).unwrap());
+        recreate_ca(&dir, now()).unwrap();
+        let key = dir.read(CA_KEY).unwrap().unwrap();
+        let cert = dir.read(CA_CERT).unwrap().unwrap();
+        assert!(holds(&key, OID_P384) && !holds(&key, OID_P256));
+        assert!(holds(&cert, OID_ECDSA_SHA384));
+        assert_eq!(ca_problem(&dir).unwrap(), None);
+    }
+
+    /// A node set up before D28 has a P-256 CA that its owner's devices
+    /// trust. It stays whole, is used and is never re-made by itself; the
+    /// server certificates it signs from now on have P-384 keys.
+    fn write_p256_ca(dir: &StateDir) -> Vec<u8> {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut params = ca_params();
+        params.not_before = now() - Duration::minutes(5);
+        params.not_after = now() + Duration::days(CA_DAYS);
+        let cert = params.self_signed(&key).unwrap();
+        dir.write(CA_KEY, &key.serialize_der()).unwrap();
+        dir.write(CA_CERT, cert.der().as_ref()).unwrap();
+        cert.der().to_vec()
+    }
+
+    #[test]
+    fn a_p256_ca_from_before_stays_whole_and_signs_p384_server_certificates() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let old = write_p256_ca(&dir);
+        assert_eq!(ca_problem(&dir).unwrap(), None, "a P-256 CA is whole");
+        assert_eq!(
+            recreate_ca(&dir, now()).unwrap_err().to_string(),
+            TlsError::CaWhole.to_string()
+        );
+        let identity = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(!identity.ca_created, "the P-256 CA is not re-made");
+        assert_eq!(identity.ca_der, old);
+        assert_eq!(dir.read(CA_CERT).unwrap().unwrap(), old);
+        let key = dir.read(SERVER_KEY).unwrap().unwrap();
+        assert!(
+            holds(&key, OID_P384) && !holds(&key, OID_P256),
+            "the server key is P-384"
+        );
+        assert!(
+            holds(&identity.server_der, OID_ECDSA_SHA256),
+            "signed with the CA's own algorithm"
+        );
+        assert!(verifies(&old, &identity.server_der, "rikuri01.local"));
+        // load (a later start) uses it too.
+        let again = load(&dir, &names(), None, now()).unwrap();
+        assert_eq!(again.ca_der, old);
+    }
+
+    #[test]
+    fn a_ca_key_of_another_kind_cannot_be_read() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        load_or_create(&dir, &names(), None, now()).unwrap();
+        let other = KeyPair::generate_for(&rcgen::PKCS_ED25519).unwrap();
+        dir.write(CA_KEY, &other.serialize_der()).unwrap();
+        assert_eq!(
+            ca_problem(&dir).unwrap().as_deref(),
+            Some("the CA key cannot be read")
+        );
+    }
+
     #[test]
     fn the_lan_address_is_a_name_a_browser_accepts() {
         let scratch = Scratch::new();
