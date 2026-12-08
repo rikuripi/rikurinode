@@ -1,0 +1,73 @@
+== 1. rikuri-control-plane smoke against daemon a (its own environment)
+PASS plain 127.0.0.1:18080 /ca.crt serves one PEM CA certificate
+PASS the served CA is the state folder's
+PASS plain 127.0.0.1:18080 / is the certificate page
+PASS plain / loads a built script
+PASS plain /assets/Header-B4NU95sj.css
+PASS plain /assets/Header-Djs2dTo7.js
+PASS plain /assets/cert-DUF3nrbJ.js
+PASS plain /assets/cert-D_X7HbnA.css
+PASS plain /api/status is not served in the clear (redirect to HTTPS)
+PASS HTTPS 127.0.0.1:18443 certificate for localhost chains to the served CA
+PASS HTTPS 127.0.0.1:18443 / is the setup page
+PASS HTTPS / loads a built script
+PASS HTTPS /assets/Header-B4NU95sj.css
+PASS HTTPS /assets/Header-Djs2dTo7.js
+PASS HTTPS /assets/index-B0k95Qy3.css
+PASS HTTPS /assets/index-DkZf2fqs.js
+PASS HTTPS /setup is the setup page
+PASS HTTPS /claim is the setup page
+PASS HTTPS /signin is the setup page
+PASS HTTPS /home is the setup page
+PASS HTTPS /name is the setup page
+PASS HTTPS /favicon.svg
+PASS HTTPS /licenses.txt
+PASS HTTPS /api/setup reports the served CA and the node's names
+PASS HTTPS /api/status comes from the running process
+PASS HTTPS /api/hub without a session is refused (401)
+PASS HTTPS a host that is not the node is refused (421)
+PASS HTTPS a sign-in from another origin is refused (403)
+config: version 0.1.0 pid 2014777 https 127.0.0.1:18443 http 127.0.0.1:18080 state /home/hermes/.hermes/cache/scratch/b1-e2e.nCUxuD/a
+config: names ["localhost","srv2208811.local"] claimed false claim armed overall unknown
+config: CA fingerprint E8:D6:8B:4C:B9:61:F9:F2:25:59:62:AA:FA:E0:DB:6C:8E:9E:18:C3:27:B7:D5:2C:91:DE:A6:E1:00:FA:23:AF
+smoke: RESULT PASS 28/28 checks
+exit 0
+== 2. the same daemon, with daemon b's state folder
+FAIL the served CA is the state folder's: disk CD:03:1D:A3:90:28:F6:14:0A:D2:05:1A:D4:B7:05:22:B9:D8:83:56:C5:70:7E:B9:64:FF:22:5D:95:AF:11:56, served E8:D6:8B:4C:B9:61:F9:F2:25:59:62:AA:FA:E0:DB:6C:8E:9E:18:C3:27:B7:D5:2C:91:DE:A6:E1:00:FA:23:AF
+smoke: RESULT FAIL 1/28 checks failed: the served CA is the state folder's
+exit 1
+== 3. as the node's unit sees it: listening on every address (0.0.0.0), probed on loopback
+config: version 0.1.0 pid 2014796 https 127.0.0.1:18444 http 127.0.0.1:18081 state /home/hermes/.hermes/cache/scratch/b1-e2e.nCUxuD/b
+smoke: RESULT PASS 28/28 checks
+exit 0
+== 4. CI's smoke.py against daemon a, same definition
+smoke: RESULT PASS 28/28 checks
+exit 0
+== 5. nothing listening
+FAIL plain 127.0.0.1:18080 /ca.crt serves one PEM CA certificate: connect 127.0.0.1:18080: Connection refused (os error 111)
+smoke: RESULT FAIL 1/1 checks failed: plain 127.0.0.1:18080 /ca.crt serves one PEM CA certificate
+exit 1
+== 6. no plain listener configured
+smoke: RIKURI_HTTP_LISTEN is not set: the plain listener serves the CA the probes trust
+exit 1
+== 7. an extra argument
+smoke takes no argument (got "now")
+usage: rikuri-control-plane             serve (the default)
+       rikuri-control-plane rearm-claim   arm a new claim code at the console
+       rikuri-control-plane claim-screen  the claim screen (its unit runs it on tty2)
+       rikuri-control-plane smoke         probe the running daemon (its timer runs it weekly)
+exit 2
+== 8. the smoke run wrote nothing in the state folder
+total 44
+drwx------ .
+drwx------ ..
+-rw------- ca.crt.der
+-rw------- ca.key.der
+-rw------- claim.json
+-rw------- claim.lock
+-rw------- clock-floor
+-rw------- heartbeat
+-rw------- node.json
+-rw------- server.crt.der
+-rw------- server.json
+-rw------- server.key.der

@@ -6,7 +6,7 @@
 | **Author / session** | Hermes builder (Claude), unattended under the conductor |
 | **Branch** | `b1/node-smoke` (worktree `/home/hermes/wt/rikurinode-node-smoke`) |
 | **Commits** | see the PR |
-| **Status** | PR open; verifier round 1 FAIL (I1), repair 1 pushed, waiting for CI and verifier round 2; high-risk: the owner merges |
+| **Status** | PR open; verifier round 1 FAIL (I1), repair 1; round 2 FAIL (13 surviving mutants); owner allowed one more repair and pass (2026-12-08); repair 2 pushed, waiting for CI and the owner-approved extra verifier pass; high-risk: the owner merges |
 | **Change type** | feature (OS image and control plane) |
 
 ## Task Contract
@@ -52,6 +52,23 @@ Round 1 (openai-codex/gpt-5.6-sol, at `b152c33`, report `~/reviews/rikurinode/pr
 - **Branch moved during the review:** the owner merged `main` into the branch (`eac8a76`, bringing #205's port-zero change and the P-384 CA). The repair is on top of it. Real entry point rerun on the repaired, merged tree (`evidence/2026-12-08-node-smoke/repair1-real-entry-point.out`): the same eight cases, the same results: `RESULT PASS 28/28` from `rikuri-control-plane smoke` and from CI's `smoke.py`, the foreign state folder fails exactly the CA check, nothing listening fails with the connect error.
 - Targeted after the fix: `cargo fmt --all --check` clean; `clippy --workspace --all-targets --locked --offline -- -D warnings` clean; `safe-run.sh cargo test --workspace --locked --offline` exit 0 (lib `299 passed`).
 - Local full gate at `c3d6356` (the repair and this record, clean tree; `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, all 11 steps run on this server): `full-gate: all 11 steps passed`, exit 0; CI's smoke run `RESULT PASS 29/29 checks`; step 11 only warned (no token in this shell). Output with passing test lines dropped: `evidence/2026-12-08-node-smoke/full-gate-c3d6356.out`. CI stays the reference run.
+
+## Verifier round 2, the owner's decision, and repair 2
+
+Round 2 (openai-codex/gpt-5.6-sol, at `b31f343`, report `~/reviews/rikurinode/pr208-b31f343c1-r2.md`): **FAIL**. I1 was confirmed corrected; the changed-lines mutation run on that head (CI run 48169636482: 154 mutants, 15 missed, 123 caught, 15 unviable, 1 timeout) left 13 Important survivors and two nits. Owner, 2026-12-08: "option 2, allow one more repair + verifier pass on PR #208 … Kill the surviving mutants with tests; high-risk, owner merges." Repairs used: 2 of 2 (the owner's allowance); the next verifier pass is the owner-approved extra pass, not a third round.
+
+Each finding and its disposition (all **fixed** by tests; no shipped behaviour changed except `main.rs`'s split below):
+
+- **1-3, `dechunk`'s bound (`<`→`<=`, `+`→`-`, `+`→`*`).** No test had a chunk one or two bytes short of its data and CRLF. `smoke::tests::a_chunk_needs_its_whole_data_and_line_end`: a two-chunk body parses; `5\r\nabcde`, `5\r\nabcde\r`, `1\r\na\r`, `1\r\na` are each refused as "the body ended inside a chunk" (a wrong bound slices past the end and panics); a whole chunk then nothing is refused as "a chunk without its size line" (which `<=` would misname).
+- **4, 5, 8, 9, 10, the unclean-end guard in `exchange`.** `exchange` had no test of its own. A test stream (`Peer`: yields bytes, then a clean end or a chosen I/O error) drives it: `only_an_unclean_end_after_the_answer_is_forgiven`: `UnexpectedEof` after a whole answer parses; a clean end parses; `ConnectionReset` after the answer, and `UnexpectedEof` or `ConnectionReset` before any byte, each fail as `read: peer`.
+- **6, 7, 11, 12, the answer limit, and the nit `MAX_ANSWER` `*`→`+`.** `an_answer_is_read_whole_up_to_the_limit_and_refused_past_it`: `MAX_ANSWER` is the literal 8 388 608; an answer of exactly that many bytes is read whole (body length checked to the byte); one byte more, and 4 KiB more, fail as "an answer over 8388608 bytes".
+- **13, `smoke_run` replaced by `ExitCode::default()`.** The binary crate had no tests, and spawning the binary from a Rust test is refused by the workspace's `disallowed_methods = "forbid"` on `std::process::Command` (ADR 0005/0014; lifting it is a control change, not this task's). So `smoke_run` now only reads the environment and calls `smoke_with(config)`, and `main.rs` gained a test module: `a_failed_smoke_run_exits_one` (nothing listening → exit 1, and the state folder is not made; no plain listener → failure; an unreadable address → failure) and `the_smoke_subcommand_fails_without_its_environment` (`smoke_run()` itself, under `cargo test`'s environment, which names no plain listener, exits 1). A passing run's 0 is `Report::exit_code()`, held by `tests/smoke.rs`'s healthy-node tests and seen through the real binary in `repair1-real-entry-point.out`.
+- **Nit, `local`'s IPv6 guard → `true`.** `every_address_is_reached_on_loopback` now also checks that a specific IPv6 address is left as it is. Fixed.
+- **Not yet proven in round 2, the `page_assets` `+`→`-` timeout.** That mutant loops forever on the first `src="`, so cargo-mutants reports a timeout, not a miss; every page test exercises the line. No change.
+- **Red and green (`evidence/2026-12-08-node-smoke/repair2-mutants.out`, script `repair2-mutants.sh.txt`):** the 15 mutants by hand with `scripts/mutate.sh`, first with the repair stashed (the reviewed head's tests): **15 SURVIVED** (so each compiles; the same texts are applied after), then with the repair: **15 CAUGHT**. This stands in for the red commit: the repair adds tests and splits one function; it fixes no defect in shipped behaviour.
+- **Test code changed (reason, per AGENTS.md §5):** five tests added (three in `smoke.rs`, two in `main.rs`), one existing test extended with one more assertion; none loosened.
+- **Real entry point after the split** (`evidence/2026-12-08-node-smoke/repair2-real-entry-point.out`, the same script as before): the same eight cases, the same results: `rikuri-control-plane smoke` `RESULT PASS 28/28`, exit 0, against its own daemon and against one on `0.0.0.0`; a foreign state folder fails exactly the CA check, exit 1; nothing listening, exit 1; no plain listener, exit 1; an extra argument, exit 2; CI's `smoke.py` `RESULT PASS 28/28`.
+- **Deterministic check against recurrence:** the tests above are the check; CI's `Rust mutants (changed lines)` stays the net that found these.
 
 ## Evidence log
 
