@@ -1,0 +1,22 @@
+# hand mutants (scripts/mutate.sh from the rikuri-verifier skill; each restores the file)
+## smoke.py mutants, against test_smoke.py
+redirect: any location passes: CAUGHT
+redirect: 443 names its port: CAUGHT
+redirect: prefix match: SURVIVED
+bound: last line counts: CAUGHT
+bound: any bound= counts: CAUGHT
+wait: one address enough: CAUGHT
+wait: no deadline: CAUGHT
+start: fixed port: CAUGHT
+start: no RUST_LOG: CAUGHT
+probe: redirect checked against the plain port: SURVIVED
+## control-plane mutants, against tests/plain_listener.rs
+redirect: 443 test negated: CAUGHT
+redirect: 443 never omitted: CAUGHT
+redirect: port always 0: CAUGHT
+## main.rs mutant, against the smoke run (gate step 9's command)
+main: configured port passed: CAUGHT
+rebuilt the unmutated daemon
+## re-run of the two survivors after two added tests
+redirect: prefix match: CAUGHT
+probe: redirect checked against the plain port: CAUGHT
