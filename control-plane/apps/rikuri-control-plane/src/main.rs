@@ -139,7 +139,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             );
         }
         let https = TcpListener::bind(config.https).await?;
-        info!(bound = %https.local_addr()?, version = env!("CARGO_PKG_VERSION"), "HTTPS listener: the API");
+        let https_bound = https.local_addr()?;
+        info!(bound = %https_bound, version = env!("CARGO_PKG_VERSION"), "HTTPS listener: the API");
         let plain = match config.http {
             Some(addr) => {
                 let listener = TcpListener::bind(addr).await?;
@@ -183,7 +184,13 @@ fn run() -> Result<(), Box<dyn Error>> {
         let api = serve_tls(https, booted.identity.config.clone(), api_router(booted.app.clone()), wait(stopped.clone()));
         match plain {
             Some(listener) => {
-                let redirect = serve_plain(listener, plain_router(booted.app.clone()), wait(stopped.clone()));
+                // The redirect names the port really bound: the configured
+                // one may be 0, the system's choice (the smoke run uses it).
+                let redirect = serve_plain(
+                    listener,
+                    plain_router(booted.app.clone(), https_bound.port()),
+                    wait(stopped.clone()),
+                );
                 tokio::try_join!(api, redirect)?;
             }
             None => api.await?,

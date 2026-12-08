@@ -118,7 +118,15 @@ impl Node {
         let plain_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let https = https_listener.local_addr().unwrap();
         let plain = plain_listener.local_addr().unwrap();
-        let config = config(&scratch, https, Some(plain), &["rikuri01.local"]);
+        // Booted as main.rs boots a node told to bind port 0: the
+        // configuration says 0, the listener knows the port, and only the
+        // composition passes it on (2026-12-08-smoke-port-zero.md).
+        let config = config(
+            &scratch,
+            "127.0.0.1:0".parse().unwrap(),
+            Some(plain),
+            &["rikuri01.local"],
+        );
         let booted = boot::boot_with_clock(&config, Started::now(), None, read_clock).unwrap();
         let (stop, stopped) = tokio::sync::watch::channel(false);
         let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
@@ -132,7 +140,7 @@ impl Node {
         ));
         let redirect = tokio::spawn(serve_plain(
             plain_listener,
-            plain_router(booted.app.clone()),
+            plain_router(booted.app.clone(), https.port()),
             wait(stopped),
         ));
         Node {
