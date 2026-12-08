@@ -200,7 +200,6 @@ pub fn boot_with_clock(
         sessions,
         identity.ca_pem.clone(),
         identity.ca_fingerprint.clone(),
-        config.https.port(),
         claim_wrong_tries,
         config.hostname_file.clone(),
         config.bus_socket.clone(),
@@ -246,7 +245,6 @@ mod tests {
             "an unclaimed node arms a code at its first start"
         );
         assert_eq!(booted.app.0.sessions.issuer(), booted.node.instance_id);
-        assert_eq!(booted.app.0.https_port, 8443);
     }
 
     #[test]
