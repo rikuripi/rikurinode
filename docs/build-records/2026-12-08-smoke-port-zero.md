@@ -6,7 +6,7 @@
 | **Author / session** | builder (Hermes conductor, unattended), claude-opus-5-5 |
 | **Branch** | `b0.3/smoke-port-zero` (worktree `/home/hermes/wt/rikurinode-smoke-port-zero`) |
 | **Commits** | `bcc55ca` (red), `6c5ae1c` (fix), `1ce761b` (tests from mutants, evidence), then this record |
-| **Status** | IN PROGRESS: draft PR open; waiting for `Full gate (Ubuntu)` and the verifier pass; the owner merges (high-risk) |
+| **Status** | DONE, awaiting the owner's merge (high-risk): PR #205 ready for review; verifier PASS round 1 at `8c207ce`; `Full gate (Ubuntu)` green |
 | **Change type** | fix (quality control and the control plane's plain listener) |
 
 ## Task Contract
@@ -41,8 +41,8 @@
 - [x] Targeted tests: `SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest scripts/quality/tests/test_smoke.py scripts/quality/tests/test_workflows.py` → OK; `cargo test --locked -p rikuri-control --test plain_listener --test ui_pages` inside `safe-run.sh` → 4 + 9 passed.
 - [x] Hand mutants (`scripts/mutate.sh` from the verifier skill): 14 mutants, 12 caught on the first run; the two survivors ("redirect: prefix match", "probe: redirect checked against the plain port") were caught after two tests were added in `1ce761b` (a location that extends the wanted one; `probe` judging a fake node's redirect against the HTTPS address it was given). The `main.rs` mutant (passing the configured port again) is caught by the smoke run, the gate's own command, since `main.rs` has no test harness. `evidence/2026-12-08-smoke-port-zero/hand-mutants.out`.
 - [x] Local full gate at `1ce761b` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server, all 11 steps run here, UI built in Docker): `full-gate: all 11 steps passed`, exit 0; step 4 `debt-ratchet: ok, 10 counters at their floors`; step 9 `smoke: RESULT PASS 29/29 checks`; step 11 only warned (no token in this shell). `evidence/2026-12-08-smoke-port-zero/full-gate-1ce761b.out` (passing test lines dropped). CI stays the reference run.
-- [ ] `Full gate (Ubuntu)` on the PR: not yet observed (the conductor waits for it).
-- [ ] Verifier pass (high-risk): not yet run (the conductor runs it at the PR's head).
+- [x] `Full gate (Ubuntu)` on the PR: pass at `8c207ce` (https://github.com/rikuripi/rikurinode/actions/runs/48148600362) and at `4abdbbf` (GitHub's merge of `main` into the branch, 20:24Z, docs only: owner-decision record, platform plan, threat model; https://github.com/rikuripi/rikurinode/actions/runs/48153332373). `Rust mutants (changed lines)`: pass at both heads (`8c207ce`: 4 mutants, 3 caught, 1 unviable, 0 missed; https://github.com/rikuripi/rikurinode/actions/runs/48148600488).
+- [x] Verifier pass (high-risk): **PASS**, round 1, `openai-codex/gpt-5.6-sol`, at `8c207ce`; report `~/reviews/rikurinode/pr205-8c207cea1-r1.md` (outside git). No Important findings, no nits. Used: 1 of 2 review rounds, 0 of 2 repair cycles. The verifier's local `cargo mutants` could not run (`error: no such command: mutants`); it took CI's `Rust mutants (changed lines)` run at that head as the mutation evidence. After the reviewed head: the `main` merge `4abdbbf` (docs only, touches no file of this change) and this record update; no code, test or control changed.
 - **Not proven:** a run of the Rust harness change against the pre-fix code (it would not compile there: `plain_router`'s signature changed). The red is the real-entry-point run above.
 
 ## Test changes after the red commit (reasons, AGENTS.md §5)
@@ -60,3 +60,4 @@ The smoke run's redirect check now requires the exact `https://localhost:<bound 
 - 2026-12-08 19:49Z: red run, `red-before-fix.out`.
 - 2026-12-08 ~19:52Z: hand mutants, green runs, `hand-mutants.out`, `green-after-fix.out`.
 - 2026-12-08: local full gate at `1ce761b`, `full-gate-1ce761b.out`.
+- 2026-12-08 20:28Z: verifier PASS round 1 at `8c207ce` (report above); `Full gate (Ubuntu)` green at `8c207ce` and `4abdbbf`.
