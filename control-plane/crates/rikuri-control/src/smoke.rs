@@ -861,6 +861,147 @@ mod tests {
         }
     }
 
+    /// Repair 2 (verifier round 2, findings 1-3): a chunk must be followed by
+    /// its whole data and CRLF; one byte short is refused, never sliced past
+    /// (a wrong bound panics instead of refusing).
+    #[test]
+    fn a_chunk_needs_its_whole_data_and_line_end() {
+        let chunked = |rest: &[u8]| {
+            let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+            raw.extend_from_slice(rest);
+            parse_answer(&raw)
+        };
+        assert_eq!(
+            chunked(b"5\r\nabcde\r\n1\r\nf\r\n0\r\n\r\n").unwrap().body,
+            b"abcdef"
+        );
+        for short in [&b"5\r\nabcde"[..], b"5\r\nabcde\r", b"1\r\na\r", b"1\r\na"] {
+            assert_eq!(
+                chunked(short).unwrap_err(),
+                "the body ended inside a chunk",
+                "{short:?}"
+            );
+        }
+        // A whole chunk, then nothing: the next size line is what is missing.
+        assert_eq!(
+            chunked(b"2\r\nhi\r\n").unwrap_err(),
+            "a chunk without its size line"
+        );
+    }
+
+    /// A stream that yields `data` in pieces, then ends as `end` says
+    /// (`None`: a clean end), and accepts every write.
+    struct Peer {
+        data: Vec<u8>,
+        at: usize,
+        end: Option<std::io::ErrorKind>,
+    }
+
+    impl Peer {
+        fn new(data: Vec<u8>, end: Option<std::io::ErrorKind>) -> Self {
+            Self { data, at: 0, end }
+        }
+    }
+
+    impl AsyncRead for Peer {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            let left = self.data.len() - self.at;
+            if left > 0 {
+                let n = left.min(buf.remaining()).min(64 * 1024);
+                let at = self.at;
+                buf.put_slice(&self.data[at..at + n]);
+                self.at += n;
+                return std::task::Poll::Ready(Ok(()));
+            }
+            std::task::Poll::Ready(match self.end {
+                None => Ok(()),
+                Some(kind) => Err(std::io::Error::new(kind, "peer")),
+            })
+        }
+    }
+
+    impl AsyncWrite for Peer {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    const OK_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\n\r\n";
+
+    async fn over(data: Vec<u8>, end: Option<std::io::ErrorKind>) -> Result<Answer, String> {
+        exchange(Peer::new(data, end), &get("/", "localhost".to_owned())).await
+    }
+
+    /// An answer of exactly `len` bytes, its body read to the end.
+    fn answer_of(len: usize) -> Vec<u8> {
+        let mut raw = OK_HEAD.to_vec();
+        raw.resize(len, b'x');
+        raw
+    }
+
+    /// Repair 2 (findings 6, 7, 11, 12 and the MAX_ANSWER nit): the limit is
+    /// 8 MiB, an answer of exactly that much is read whole, one byte more is
+    /// refused.
+    #[tokio::test]
+    async fn an_answer_is_read_whole_up_to_the_limit_and_refused_past_it() {
+        assert_eq!(MAX_ANSWER, 8_388_608);
+        let a = over(answer_of(MAX_ANSWER), None).await.unwrap();
+        assert_eq!(a.body.len(), MAX_ANSWER - OK_HEAD.len());
+        assert_eq!(
+            over(answer_of(MAX_ANSWER + 1), None).await.unwrap_err(),
+            "an answer over 8388608 bytes"
+        );
+        assert_eq!(
+            over(answer_of(MAX_ANSWER + 4096), None).await.unwrap_err(),
+            "an answer over 8388608 bytes"
+        );
+    }
+
+    /// Repair 2 (findings 4, 5, 8, 9, 10): only a TLS peer's missing
+    /// close_notify after an answer is forgiven; any other read error, or that
+    /// one before any byte, fails the fetch.
+    #[tokio::test]
+    async fn only_an_unclean_end_after_the_answer_is_forgiven() {
+        use std::io::ErrorKind::{ConnectionReset, UnexpectedEof};
+        let whole = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi".to_vec();
+        let a = over(whole.clone(), Some(UnexpectedEof)).await.unwrap();
+        assert_eq!((a.status, a.body.as_slice()), (200, &b"hi"[..]));
+        let a = over(whole.clone(), None).await.unwrap();
+        assert_eq!(a.body, b"hi");
+        assert_eq!(
+            over(whole, Some(ConnectionReset)).await.unwrap_err(),
+            "read: peer"
+        );
+        assert_eq!(
+            over(Vec::new(), Some(UnexpectedEof)).await.unwrap_err(),
+            "read: peer"
+        );
+        assert_eq!(
+            over(Vec::new(), Some(ConnectionReset)).await.unwrap_err(),
+            "read: peer"
+        );
+    }
+
     #[test]
     fn a_pem_body_is_exactly_one_certificate() {
         let pem = "-----BEGIN CERTIFICATE-----\nAAEC\n-----END CERTIFICATE-----\n";
@@ -1056,5 +1197,8 @@ mod tests {
         assert_eq!(local(any6), "[::1]:80".parse().unwrap());
         let one: SocketAddr = "192.168.1.5:443".parse().unwrap();
         assert_eq!(local(one), one);
+        // Repair 2 (round-2 nit): only the unspecified IPv6 address moves.
+        let one6: SocketAddr = "[2001:db8::5]:443".parse().unwrap();
+        assert_eq!(local(one6), one6);
     }
 }

@@ -16,7 +16,7 @@ use std::error::Error;
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
-use rikuri_control::config::Config;
+use rikuri_control::config::{Config, ConfigError};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
@@ -239,7 +239,12 @@ fn rearm() -> Result<claim::Code, Box<dyn Error>> {
 /// reports and the result. Exit 0 only when every check passed. It writes
 /// nothing; its unit runs it with the file system read-only.
 fn smoke_run() -> ExitCode {
-    let config = match Config::from_env() {
+    smoke_with(Config::from_env())
+}
+
+/// The smoke run with a configuration already read (the tests' entry).
+fn smoke_with(config: Result<Config, ConfigError>) -> ExitCode {
+    let config = match config {
         Ok(config) => config,
         Err(e) => {
             let _ = writeln!(std::io::stderr(), "smoke: {e}");
@@ -330,5 +335,59 @@ fn claim_screen() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+    use std::net::TcpListener;
+
+    use super::*;
+
+    /// A loopback address nothing listens on: bound, then released.
+    fn closed() -> String {
+        TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .to_string()
+    }
+
+    fn config(vars: &[(&str, String)]) -> Result<Config, ConfigError> {
+        let vars: HashMap<String, OsString> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), OsString::from(v)))
+            .collect();
+        Config::from_vars(|var| vars.get(var).cloned())
+    }
+
+    /// B1 repair 2 (verifier round-2 finding 13): a failed run exits 1, so
+    /// the weekly unit is left failed. A passing run's 0 is
+    /// `Report::exit_code`'s, held by the library's healthy-node tests.
+    #[test]
+    fn a_failed_smoke_run_exits_one() {
+        let state = std::env::temp_dir().join("rikuri-smoke-exit-test-not-made");
+        let nothing = config(&[
+            ("RIKURI_LISTEN", closed()),
+            ("RIKURI_HTTP_LISTEN", closed()),
+            ("RIKURI_STATE_DIR", state.display().to_string()),
+        ]);
+        assert_eq!(smoke_with(nothing), ExitCode::from(1));
+        assert!(!state.exists(), "the smoke run writes nothing");
+        let no_plain = config(&[("RIKURI_LISTEN", closed())]);
+        assert_eq!(smoke_with(no_plain), ExitCode::FAILURE);
+        let bad = config(&[("RIKURI_LISTEN", "not an address".to_owned())]);
+        assert!(bad.is_err());
+        assert_eq!(smoke_with(bad), ExitCode::FAILURE);
+    }
+
+    /// The subcommand's own entry: the test process names no plain listener
+    /// (nothing sets `RIKURI_HTTP_LISTEN` for `cargo test`), so the run
+    /// refuses and exits 1 rather than reporting success.
+    #[test]
+    fn the_smoke_subcommand_fails_without_its_environment() {
+        assert_eq!(smoke_run(), ExitCode::FAILURE);
     }
 }
