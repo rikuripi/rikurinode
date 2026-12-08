@@ -8,6 +8,9 @@
 //! address change, or it expires within 30 days, and served to new
 //! connections without a restart (stage 1 change 5c.2). HTTPS is rustls with
 //! the `ring` provider, TLS 1.3 and 1.2, HTTP/1.1 only.
+//!
+//! Keys are ECDSA P-384 since D28 (2026-12-08); a CA made before then is
+//! P-256, still read and used, and its server certificates get P-384 keys.
 
 use std::fmt;
 use std::net::IpAddr;
@@ -16,7 +19,8 @@ use std::sync::{Arc, RwLock};
 use base64ct::{Base64, Encoding};
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
-    Issuer, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256,
+    Issuer, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256, PKCS_ECDSA_P384_SHA384,
+    SignatureAlgorithm,
 };
 use rustls::ServerConfig;
 use rustls::server::{ClientHello, ResolvesServerCert};
@@ -41,6 +45,21 @@ pub const SERVER_DAYS: i64 = 397;
 pub const RENEW_WITHIN_DAYS: i64 = 30;
 const CA_NAME: &str = "Rikuri Node CA";
 const SERVER_NAME: &str = "Rikuri Node";
+/// Every key the node makes from now on: ECDSA P-384 (D28, owner 2026-12-08).
+const NEW_KEYS: &SignatureAlgorithm = &PKCS_ECDSA_P384_SHA384;
+/// The CA keys the node reads: P-384, and P-256 for a CA made before D28,
+/// which the owner's devices already trust and which is never re-made by
+/// itself (#186 H8). Each tries only its own curve: ring refuses a key whose
+/// curve is not the algorithm's.
+const CA_KEYS: [&SignatureAlgorithm; 2] = [&PKCS_ECDSA_P384_SHA384, &PKCS_ECDSA_P256_SHA256];
+
+/// The CA key in `der`, read with the first algorithm of [`CA_KEYS`] whose
+/// curve it is, or `None`.
+fn read_ca_key(der: &[u8]) -> Option<KeyPair> {
+    CA_KEYS.iter().find_map(|alg| {
+        KeyPair::from_pkcs8_der_and_sign_algo(&PrivatePkcs8KeyDer::from(der.to_vec()), alg).ok()
+    })
+}
 
 /// What the server certificate was issued for, kept beside it so the names and
 /// the dates can be compared without parsing X.509.
@@ -227,10 +246,7 @@ pub fn ca_problem(dir: &StateDir) -> Result<Option<String>, TlsError> {
             missing.join(", ")
         )));
     };
-    let Ok(key) = KeyPair::from_pkcs8_der_and_sign_algo(
-        &PrivatePkcs8KeyDer::from(key.clone()),
-        &PKCS_ECDSA_P256_SHA256,
-    ) else {
+    let Some(key) = read_ca_key(key) else {
         return Ok(Some("the CA key cannot be read".to_owned()));
     };
     // The key's public point appears in the certificate it belongs to.
@@ -281,7 +297,7 @@ fn make_ca(dir: &StateDir, now: OffsetDateTime) -> Result<Vec<u8>, TlsError> {
     for file in [SERVER_META, SERVER_CERT, SERVER_KEY] {
         dir.remove(file)?;
     }
-    let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+    let key = KeyPair::generate_for(NEW_KEYS)?;
     let mut params = ca_params();
     params.not_before = now - Duration::minutes(5);
     params.not_after = now + Duration::days(CA_DAYS);
@@ -309,10 +325,12 @@ pub fn load(
             "a CA file went missing while read".to_owned(),
         ));
     };
-    let ca_key = KeyPair::from_pkcs8_der_and_sign_algo(
-        &PrivatePkcs8KeyDer::from(key),
-        &PKCS_ECDSA_P256_SHA256,
-    )?;
+    // ca_problem read it a moment ago; a key changed in between is a lost CA.
+    let Some(ca_key) = read_ca_key(&key) else {
+        return Err(TlsError::IdentityLost(
+            "the CA key cannot be read".to_owned(),
+        ));
+    };
 
     let wanted = san_names(names, lan);
     let meta: Option<ServerMeta> = dir.read_json(SERVER_META)?;
@@ -331,7 +349,7 @@ pub fn load(
             false,
         ),
         _ => {
-            let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+            let key = KeyPair::generate_for(NEW_KEYS)?;
             let mut params = CertificateParams::new(wanted.clone())?;
             let mut dn = DistinguishedName::new();
             dn.push(DnType::CommonName, SERVER_NAME);
@@ -851,6 +869,26 @@ mod tests {
         // load (a later start) uses it too.
         let again = load(&dir, &names(), None, now()).unwrap();
         assert_eq!(again.ca_der, old);
+    }
+
+    /// `read_ca_key`'s order does not matter because ring refuses a key read
+    /// with another curve's algorithm; this pins that assumption (hand
+    /// mutant M4, the order swapped, is equivalent while it holds).
+    #[test]
+    fn a_key_reads_only_as_its_own_curve() {
+        let p256 = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let p384 = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let read = |key: &KeyPair, alg| {
+            KeyPair::from_pkcs8_der_and_sign_algo(
+                &PrivatePkcs8KeyDer::from(key.serialize_der()),
+                alg,
+            )
+            .is_ok()
+        };
+        assert!(read(&p256, &PKCS_ECDSA_P256_SHA256));
+        assert!(!read(&p256, &PKCS_ECDSA_P384_SHA384));
+        assert!(read(&p384, &PKCS_ECDSA_P384_SHA384));
+        assert!(!read(&p384, &PKCS_ECDSA_P256_SHA256));
     }
 
     #[test]
