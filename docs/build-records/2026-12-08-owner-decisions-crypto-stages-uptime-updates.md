@@ -5,8 +5,8 @@
 | **Date** | 2026-12-08 |
 | **Author / session** | Claude (Opus 5.5, Hermes desktop session on the VPS) for Henry Chen |
 | **Branch** | `plan/owner-decisions-2026-12-08`, from `main` at `899404a`; worktree `/home/hermes/wt/rikurinode-decisions-1208` |
-| **Commits** | (filled at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `cfae41d` (change); close-out commit after the verifier |
+| **Status** | DONE (awaiting the owner's merge) |
 | **Change type** | plan change (owner decisions) |
 
 ## Intent: the owner's words
@@ -81,6 +81,14 @@ me"; the owner did not correct it.
    branch and a draft PR. The owner merges.
 5. **Limits:** one task; two repair cycles; two review rounds.
 
+## Plan
+
+- [x] Task Contract with its tier (high-risk, documentation only), above.
+- [x] Blast radius: three plan documents; no code, data, funds or keys; reversible by a later decision.
+- [x] Characterized before changing: §5 placed Electrs and the explorer "later, after the core"; no D24 or later existed; T26 was the last threat; E7 had no post-quantum condition; the CA's curve read from `tls.rs`.
+- [x] I will know this works when every one of the owner's five answers, and the engine choice, appears as a dated decision quoting the owner, stages 4b and 6b appear in both stage tables with a drill and a security slice, every new row matches its table's columns, and CI's full gate and one verifier pass are green.
+- [x] Files and order: platform plan, then the threat model, then E7, then this record. Riskiest step: a table row with the wrong column count, which would break the rendered table; checked by script.
+
 ## Evidence log
 
 ### Change
@@ -99,6 +107,20 @@ me"; the owner did not correct it.
   §5 rows 6); `git diff --check` clean; the cited requirement IDs (EVID-05,
   PLAT-04, UPG-11, G11) exist in the lessons register.
 
+### CI on `cfae41d`: Pass
+
+- `Full gate (Ubuntu)`: [run 48142867984](https://github.com/rikuripi/rikurinode/actions/runs/48142867984), passed in 4 m 50 s. The OS image jobs skipped by their path filter (no image change).
+
+### The verifier, round 1 at `cfae41d` (GPT-5.6): PASS
+
+- Report: `~/reviews/rikurinode/pr204-cfae41da2-r1.md` (outside git), posted on #204. Important: none.
+- Nits, fixed in the close-out commit: (1) the record lacked a Plan section and its acceptance line, and its close-out: added here; (2) D24's and D28's outside sources were not in the platform plan's §9: added, with links; the NSA page refused the verifier's fetch (HTTP 403), so it is cited beside the CISA copy of the joint statement; (3) a missing period in E7's cell: fixed.
+- The close-out changes only wording, sources and this record; no decision changed, so no second round.
+
 ## Outcome
 
-(filled at close-out)
+- **Outcome:** decisions D24 to D28 and T27 recorded; stages 4b and 6b in both stage tables.
+- **Evidence:** full gate green on `cfae41d`; verifier PASS round 1; nits fixed in place.
+- **Safety:** documentation only; no funds, keys, data or node touched.
+- **Status:** DONE, awaiting the owner's merge (high-risk).
+- **Next:** D28 part 2, the node's CA and certificates on P-384, a high-risk task in stage 1's identity code (not started).
