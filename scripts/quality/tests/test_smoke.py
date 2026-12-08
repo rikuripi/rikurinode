@@ -132,7 +132,7 @@ class Checks(unittest.TestCase):
         self.assertIn("want 'https://localhost:42147/api/status'", smoke.check_redirect(resp(308, loc), 42147))
         for wrong in ("https://localhost:8443/api/status", "https://localhost/api/status",
                       "https://localhost:42147/", "https://evil.example:42147/api/status",
-                      "https://localhost:421470/api/status"):
+                      "https://localhost:421470/api/status", "https://localhost:42147/api/status/x"):
             with self.subTest(location=wrong):
                 self.assertIsNotNone(smoke.check_redirect(resp(308, {"Location": wrong}), 42147))
         # 443 is named by no port, as a browser writes it.
@@ -302,6 +302,35 @@ class Runs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             results = dict(smoke.probe("127.0.0.1:1", addr, state_dir=state, out=io.StringIO()))
         self.assertIn("unreadable", results["the served CA is the state folder's"])
+
+    def test_the_redirect_is_judged_against_the_https_port(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/ca.crt":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-x509-ca-cert")
+                    self.end_headers()
+                    self.wfile.write(PEM.encode())
+                elif self.path == "/api/status":
+                    self.send_response(308)
+                    self.send_header("Location", "https://localhost:1/api/status")
+                    self.end_headers()
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        addr = f"127.0.0.1:{server.server_address[1]}"
+        name = "plain /api/status is not served in the clear (redirect to HTTPS)"
+        self.assertIsNone(dict(smoke.probe("127.0.0.1:1", addr, out=io.StringIO()))[name])
+        self.assertIn("want 'https://localhost:2/api/status'",
+                      dict(smoke.probe("127.0.0.1:2", addr, out=io.StringIO()))[name])
 
     def test_nothing_listening_is_a_failed_check(self):
         results = smoke.probe("127.0.0.1:1", "127.0.0.1:1", out=io.StringIO())
