@@ -6,7 +6,7 @@
 | **Author / session** | Hermes builder (Claude), unattended under the conductor |
 | **Branch** | `b0.3/debt-ratchet` (worktree `/home/hermes/wt/rikurinode-debt-ratchet`) |
 | **Commits** | see the PR |
-| **Status** | IN PROGRESS: PR #200 merged by the owner (2026-12-07T23:09:33Z, `2f3a35a`) 24 s after the verifier's round-1 FAIL; repair 1 (I1) is in a follow-up PR from `b0.3/debt-ratchet-one-way` (worktree `/home/hermes/wt/rikurinode-debt-ratchet-one-way`); `main` lacks the repair until it merges. Follow-up PR #201: `Full gate (Ubuntu)` green and verifier round 2 PASS at `af2beeb`; READY, waiting for the owner's merge (high-risk control change) |
+| **Status** | DONE: PR #200 merged by the owner (2026-12-07T23:09:33Z, `2f3a35a`) 24 s after the verifier's round-1 FAIL; repair 1 (I1) in follow-up PR #201 (`Full gate (Ubuntu)` green and verifier round 2 PASS at `af2beeb`), merged by the owner (2026-12-07T23:59:49Z, head `5a331f2`, merge `9f64ae5`). Closed out in `docs/build-records/2026-12-08-b0-3-closeout.md`. Open for the owner: the `AGENTS.md` wording under "Please confirm" |
 | **Change type** | feature (quality control) |
 
 ## Task Contract
