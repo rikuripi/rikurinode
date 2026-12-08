@@ -1,0 +1,10 @@
+$ systemd-analyze --version | head -1
+systemd 259 (259.9-0ubuntu0.1)
+# copies of rikuri-smoke.service/.timer and rikuri-control-plane.service, ExecStart pointed at /bin/true (the program is not installed on this host)
+$ systemd-analyze verify --man=no rikuri-smoke.timer rikuri-smoke.service
+/usr/lib/systemd/system/system-xfs_scrub.slice:15: Support for option CPUAccounting= has been removed and it is ignored
+/usr/lib/systemd/system/xfs_scrub_all.service:26: Support for option CPUAccounting= has been removed and it is ignored
+exit 0
+$ systemd-analyze calendar weekly
+  Original form: weekly
+Normalized form: Mon *-*-* 00:00:00

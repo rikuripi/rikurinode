@@ -34,6 +34,7 @@ pub mod random;
 pub mod restart;
 pub mod serve;
 pub mod session;
+pub mod smoke;
 pub mod state;
 pub mod status;
 pub mod stepup;

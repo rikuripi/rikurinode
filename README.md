@@ -42,6 +42,11 @@ that it cannot tell), from a record a small boot service keeps on the node.
 A new image's boots count against it from its first, so one that never
 reaches its health checks is still rolled back, while a single power cut
 during its trial does not count.
+Once a week the node runs the control plane's own smoke run against itself
+(`rikuri-control-plane smoke`, started by `rikuri-smoke.timer`): every port,
+page and API answer probed by its marker, as CI's smoke run probes the built
+daemon, from the same list; a failed run leaves its unit failed, with the
+failing check in the journal (the hub does not show it yet).
 Its Bitcoin, Lightning and backup steps come with later updates.
 Nothing here is ready to run on a node. The
 [platform and architecture plan](docs/architecture/platform-plan.md) says how

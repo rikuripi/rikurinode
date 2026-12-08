@@ -64,6 +64,9 @@ CP_UNIT = "usr/lib/systemd/system/rikuri-control-plane.service"
 CP_WANTS = "usr/lib/systemd/system/multi-user.target.wants/rikuri-control-plane.service"
 SCREEN_UNIT = "usr/lib/systemd/system/rikuri-claim-screen.service"
 SCREEN_WANTS = "usr/lib/systemd/system/multi-user.target.wants/rikuri-claim-screen.service"
+SMOKE_UNIT = "usr/lib/systemd/system/rikuri-smoke.service"
+SMOKE_TIMER = "usr/lib/systemd/system/rikuri-smoke.timer"
+SMOKE_TIMER_WANTS = "usr/lib/systemd/system/timers.target.wants/rikuri-smoke.timer"
 CP_USER = "usr/lib/sysusers.d/rikuri-control-plane.conf"
 TTY2_MASKS = ("usr/lib/systemd/system/getty@tty2.service", "usr/lib/systemd/system/autovt@tty2.service",
               "usr/lib/systemd/system/kmsconvt@tty2.service")
@@ -201,11 +204,12 @@ class Root:
             self.write_bytes(rel, shipped_file(rel))
         if os.path.exists(os.path.join(HERE, "..", "rootfs", CP_UNIT)):
             self.write_bytes(CP_BIN, ELF64, mode=0o755)
-            for rel in (CP_UNIT, SCREEN_UNIT, CP_USER, FIREWALL_POLICY):
+            for rel in (CP_UNIT, SCREEN_UNIT, CP_USER, FIREWALL_POLICY, SMOKE_UNIT, SMOKE_TIMER):
                 self.write_bytes(rel, shipped_file(rel))
             self.write_bytes(CP_REQUIRED, shipped_file(CP_REQUIRED), mode=0o755)
             self.link(CP_WANTS, "../rikuri-control-plane.service")
             self.link(SCREEN_WANTS, "../rikuri-claim-screen.service")
+            self.link(SMOKE_TIMER_WANTS, "../rikuri-smoke.timer")
             for rel in TTY2_MASKS:
                 self.link(rel, "/dev/null")
         if os.path.exists(os.path.join(HERE, "..", "rootfs", NO_LLMNR)):
@@ -1435,6 +1439,61 @@ class ControlPlane(unittest.TestCase):
     def test_the_claim_screen_must_be_enabled(self):
         self.root.remove(SCREEN_WANTS)
         self.assertFinds(SCREEN_WANTS + ": not a link")
+
+    # --- the weekly smoke run (B1): reads, never writes; loopback only -------
+    def test_the_shipped_smoke_run_is_the_daemons_user_writing_nothing(self):
+        keys = cir.SMOKE_KEYS["[Service]"]
+        self.assertEqual(keys["ExecStart"], "/" + CP_BIN + " smoke")
+        self.assertEqual(keys["User"], "rikuri-control")
+        self.assertEqual(keys["Environment"], cir.CP_KEYS["[Service]"]["Environment"])
+        self.assertEqual(keys["CapabilityBoundingSet"], "")
+        self.assertEqual(keys["IPAddressAllow"], "localhost")
+        self.assertEqual(keys["IPAddressDeny"], "any")
+        self.assertEqual(keys["ProtectSystem"], "strict")
+        for writable in ("StateDirectory", "ReadWritePaths", "AmbientCapabilities", "LogsDirectory",
+                         "CacheDirectory", "RuntimeDirectory"):
+            self.assertNotIn(writable, keys)
+        self.assertNotIn("[Install]", cir.SMOKE_KEYS, "the timer starts it")
+        self.assertEqual(cir.SMOKE_TIMER_KEYS["[Timer]"]["OnCalendar"], "weekly")
+        self.assertEqual(cir.SMOKE_TIMER_KEYS["[Timer]"]["Persistent"], "yes")
+        self.assertEqual(cir.SMOKE_TIMER_KEYS["[Install]"], {"WantedBy": "timers.target"})
+
+    def test_the_smoke_run_is_a_closed_world(self):
+        good = shipped_file(SMOKE_UNIT).decode("ascii")
+        for old, new, why in (
+                ("IPAddressDeny=any\n", "", "traffic beyond loopback"),
+                ("IPAddressAllow=localhost\n", "IPAddressAllow=any\n", "traffic anywhere"),
+                ("CapabilityBoundingSet=\n", "CapabilityBoundingSet=CAP_NET_RAW\n", "a capability"),
+                ("User=rikuri-control\n", "", "as root"),
+                ("ProtectSystem=strict\n", "ProtectSystem=strict\nStateDirectory=rikuri/control-plane\n",
+                 "a writable state folder"),
+                ("ExecStart=/usr/bin/rikuri-control-plane smoke",
+                 "ExecStart=/usr/bin/rikuri-control-plane rearm-claim", "another subcommand"),
+                ("RIKURI_LISTEN=0.0.0.0:443", "RIKURI_LISTEN=0.0.0.0:8443", "another daemon's address")):
+            with self.subTest(why=why):
+                self.assertIn(old, good)
+                self.root.write(SMOKE_UNIT, good.replace(old, new, 1))
+                self.assertFinds(SMOKE_UNIT + ": ")
+        self.root.write(SMOKE_UNIT, good)
+        timer = shipped_file(SMOKE_TIMER).decode("ascii")
+        for old, new, why in (
+                ("OnCalendar=weekly", "OnCalendar=yearly", "not weekly"),
+                ("Persistent=yes\n", "", "a week missed while off is never run"),
+                ("WantedBy=timers.target", "WantedBy=multi-user.target", "another target")):
+            with self.subTest(why=why):
+                self.assertIn(old, timer)
+                self.root.write(SMOKE_TIMER, timer.replace(old, new, 1))
+                self.assertFinds(SMOKE_TIMER + ": ")
+
+    def test_the_smoke_timer_must_be_enabled(self):
+        self.root.remove(SMOKE_TIMER_WANTS)
+        self.assertFinds(SMOKE_TIMER_WANTS + ": not a link")
+        self.root.link(SMOKE_TIMER_WANTS, "../rikuri-smoke.service")
+        self.assertFinds(SMOKE_TIMER_WANTS + ": points to ../rikuri-smoke.service")
+
+    def test_the_smoke_unit_may_not_be_overridden(self):
+        self.root.write("etc/systemd/system/rikuri-smoke.service.d/50-x.conf", "[Service]\nUser=root\n")
+        self.assertFinds("etc/systemd/system/rikuri-smoke.service.d: overrides the unit")
 
     def test_no_login_may_take_tty2(self):
         # The kmscon lesson (docs/build-records/2026-11-04-installer-kmscon.md): a login

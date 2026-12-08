@@ -1,7 +1,9 @@
 //! The control plane daemon. Serves the API over TLS (and, if configured, the
 //! CA certificate and a redirect in the clear) until SIGTERM or SIGINT, and
 //! offers two console subcommands: `rearm-claim`, and `claim-screen`, the
-//! claim screen on `tty2` (stage 1 change 5c.1). Logs go to stderr (the
+//! claim screen on `tty2` (stage 1 change 5c.1); and `smoke`, the smoke run
+//! against the daemon its environment names (B1; the image's weekly
+//! `rikuri-smoke.timer`). Logs go to stderr (the
 //! journal, under systemd), filtered by `RUST_LOG` (default `info`).
 //!
 //! Environment: `RIKURI_LISTEN` (HTTPS, default `127.0.0.1:8443`),
@@ -19,7 +21,7 @@ use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
     address, api_router, boot, claim, console, heartbeat, identity, owner, plain_router,
-    serve_plain, serve_tls,
+    serve_plain, serve_tls, smoke,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -27,7 +29,7 @@ use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
-const USAGE: &str = "usage: rikuri-control-plane             serve (the default)\n       rikuri-control-plane rearm-claim   arm a new claim code at the console\n       rikuri-control-plane claim-screen  the claim screen (its unit runs it on tty2)\n";
+const USAGE: &str = "usage: rikuri-control-plane             serve (the default)\n       rikuri-control-plane rearm-claim   arm a new claim code at the console\n       rikuri-control-plane claim-screen  the claim screen (its unit runs it on tty2)\n       rikuri-control-plane smoke         probe the running daemon (its timer runs it weekly)\n";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -35,7 +37,8 @@ fn main() -> ExitCode {
         (None, _) => daemon(),
         (Some("rearm-claim"), None) => rearm_claim(),
         (Some("claim-screen"), None) => claim_screen(),
-        (Some(sub @ ("rearm-claim" | "claim-screen")), Some(extra)) => {
+        (Some("smoke"), None) => smoke_run(),
+        (Some(sub @ ("rearm-claim" | "claim-screen" | "smoke")), Some(extra)) => {
             let _ = write!(
                 std::io::stderr(),
                 "{sub} takes no argument (got {extra:?})\n{USAGE}"
@@ -221,6 +224,50 @@ fn rearm() -> Result<claim::Code, Box<dyn Error>> {
         return Err("the node is claimed: a claim code cannot be re-armed".into());
     }
     Ok(claim::arm(&dir, status::unix_now().unwrap_or(0))?)
+}
+
+/// The smoke run (B1): probes the daemon at the addresses its environment
+/// names (on loopback when it listens on every address), with its state
+/// folder's CA, and prints one line per check, the configuration the process
+/// reports and the result. Exit 0 only when every check passed. It writes
+/// nothing; its unit runs it with the file system read-only.
+fn smoke_run() -> ExitCode {
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "smoke: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(http) = config.http else {
+        let _ = writeln!(
+            std::io::stderr(),
+            "smoke: RIKURI_HTTP_LISTEN is not set: the plain listener serves the CA the probes trust"
+        );
+        return ExitCode::FAILURE;
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "smoke: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let report = runtime.block_on(smoke::probe(
+        smoke::local(config.https),
+        smoke::local(http),
+        Some(&config.state_dir),
+        None,
+    ));
+    let mut out = std::io::stdout().lock();
+    for line in report.lines() {
+        let _ = writeln!(out, "{line}");
+    }
+    let _ = out.flush();
+    ExitCode::from(report.exit_code())
 }
 
 /// Clears the console and puts the cursor at its top left.

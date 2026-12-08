@@ -1,0 +1,48 @@
+#!/bin/bash
+# B1 hand mutants of smoke.rs and the image check; one call per mutant.
+cd /home/hermes/wt/rikurinode-node-smoke/control-plane || exit 1
+M="bash /home/hermes/.hermes/skills/software-development/rikuri-verifier/scripts/mutate.sh"
+F=crates/rikuri-control/src/smoke.rs
+T=(-- bash -c 'SAFE_RUN_ALLOW_NO_NAMESPACE=1 ../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked -p rikuri-control --lib smoke:: && SAFE_RUN_ALLOW_NO_NAMESPACE=1 ../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked -p rikuri-control --test smoke')
+$M "ca: status not checked" $F 'if a.status != 200 {
+        return Some(format!("status {}, want 200", a.status));
+    }
+    if a.header("content-type") != Some("application/x-x509-ca-cert")' 'if a.header("content-type") != Some("application/x-x509-ca-cert")' "${T[@]}"
+$M "state-folder CA compare inverted" $F '(on_disk != ca_fp).then' '(on_disk == ca_fp).then' "${T[@]}"
+$M "state-folder CA check dropped" $F 'if let Some(dir) = state_dir {' 'if let Some(dir) = state_dir.filter(|_| false) {' "${T[@]}"
+$M "page marker ignored" $F 'if !a.text().contains(&marker) {' 'if false && !a.text().contains(&marker) {' "${T[@]}"
+$M "csp not checked" $F '.is_some_and(|v| v.starts_with(csp.as_str()))' '.is_some_or(|v| v.starts_with(csp.as_str()))' "${T[@]}"
+$M "frame options not checked" $F 'if a.header("x-frame-options") != Some("DENY") {' 'if a.header("x-frame-options") == Some("x") {' "${T[@]}"
+$M "html fallback accepted" $F 'if head.starts_with(b"<!doctype html") || head.starts_with(b"<html") {' 'if head.starts_with(b"<!doctype html") && head.starts_with(b"<html") {' "${T[@]}"
+$M "asset type not compared" $F 'if a.header("content-type") != Some(want.as_str()) {' 'if a.header("content-type").is_none() {' "${T[@]}"
+$M "svg body unchecked" $F 'if want == "image/svg+xml" && !a.body.windows(4).any(|w| w == b"<svg") {' 'if false {' "${T[@]}"
+$M "redirect to http accepted" $F 'if !location.starts_with("https://") {' 'if !location.starts_with("http") {' "${T[@]}"
+$M "setup fingerprint not compared" $F 'if reported != Some(ca_fp) {' 'if reported.is_none() {' "${T[@]}"
+$M "setup names: localhost not required" $F 'if !list.contains(&host) {' 'if list.contains(&"nope") {' "${T[@]}"
+$M "status pid not compared" $F 'if got != Some(u64::from(pid)) {' 'if got.is_none() {' "${T[@]}"
+$M "status components not compared" $F 'if got != definition().components {' 'if got.is_empty() {' "${T[@]}"
+$M "refusal status not compared" $F 'if a.status != want {
+        return Some(format!("status {}, want {want}", a.status));' 'if a.status == 0 {
+        return Some(format!("status {}, want {want}", a.status));' "${T[@]}"
+$M "refusal body not required" $F 'Some(serde_json::Value::Object(o)) if o.contains_key("error") => None,' '_ => None,' "${T[@]}"
+$M "loads-script: css enough" $F 'if assets.iter().any(|a| a.ends_with(".js")) {' 'if !assets.is_empty() {' "${T[@]}"
+$M "passed: empty run passes" $F '!self.checks.is_empty() && self.checks' 'self.checks' "${T[@]}"
+$M "exit code inverted" $F 'if self.passed() { 0 } else { 1 }' 'if self.passed() { 1 } else { 0 }' "${T[@]}"
+$M "a failed fetch is not recorded" $F 'Err(e) => {
+                self.record(name, Some(e));' 'Err(_e) => {' "${T[@]}"
+$M "local: unspecified not mapped" $F 'std::net::IpAddr::V4(v4) if v4.is_unspecified() => {' 'std::net::IpAddr::V4(v4) if v4.is_loopback() => {' "${T[@]}"
+$M "content-length ignored" $F 'rest[..len].to_vec()' 'rest.to_vec()' "${T[@]}"
+$M "chunked not decoded" $F 'answer.body = if chunked {' 'answer.body = if false {' "${T[@]}"
+$M "pem: any text accepted" $F 'if inner.is_empty()
+        ||' 'if inner.is_empty()
+        && ' "${T[@]}"
+$M "evil host check skipped" $F 'r.record(name, check_refused(&got, 421));' 'r.record(name, None);' "${T[@]}"
+$M "definition load failure ignored" $F 'if let Err(e) = load() {' 'if let Err(e) = load().and(Err::<(), _>("x")).or(Ok(())) {' "${T[@]}"
+cd ..
+IT=(-- env SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest image/tests/test_check_image_root.py)
+$M "image: smoke unit not checked" image/check_image_root.py '    found += _unit_found(root, SMOKE_UNIT, SMOKE_KEYS,' '    found += [] or _unit_found(root, CP_UNIT, CP_KEYS,' "${IT[@]}"
+$M "image: timer not enabled-checked" image/check_image_root.py ', (SMOKE_TIMER_WANTS, SMOKE_TIMER)):' '):' "${IT[@]}"
+$M "image: loopback allow-list relaxed" image/check_image_root.py '"IPAddressAllow": "localhost", ' '"IPAddressAllow": None, ' "${IT[@]}"
+PT=(-- env SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest scripts/quality/tests/test_smoke.py)
+$M "smoke.py: fixed files back to a literal" scripts/quality/smoke.py 'FIXED_FILES = DEFINITION["fixed_files"]' 'FIXED_FILES = ["/favicon.svg"]' "${PT[@]}"
+$M "smoke.py: routes back to a literal" scripts/quality/smoke.py 'SECURE_ROUTES = DEFINITION["secure_routes"]' 'SECURE_ROUTES = ["/setup"]' "${PT[@]}"

@@ -1,0 +1,15 @@
+# Starts the node's smoke run (rikuri-smoke.service) once a week, as
+# BUILD-PROCEDURE's weekly smoke run asks. Persistent: a week missed while the
+# node was off runs soon after the next boot. Each key appears once, as
+# image/check_image_root.py requires (a closed world).
+# Record: docs/build-records/2026-12-08-node-smoke.md
+[Unit]
+Description=Rikuri Node weekly smoke run
+
+[Timer]
+OnCalendar=weekly
+Persistent=yes
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
