@@ -5,8 +5,8 @@
 | **Date** | 2026-12-08 |
 | **Author / session** | builder (Hermes conductor, unattended), claude-opus-5-5 |
 | **Branch** | `b0.3/smoke-port-zero` (worktree `/home/hermes/wt/rikurinode-smoke-port-zero`) |
-| **Commits** | (filled at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `bcc55ca` (red), `6c5ae1c` (fix), `1ce761b` (tests from mutants, evidence), then this record |
+| **Status** | IN PROGRESS: draft PR open; waiting for `Full gate (Ubuntu)` and the verifier pass; the owner merges (high-risk) |
 | **Change type** | fix (quality control and the control plane's plain listener) |
 
 ## Task Contract
@@ -29,8 +29,34 @@
 - **Checks.** `check_redirect` now requires the exact location `https://localhost:<bound HTTPS port>/api/status`, so a redirect to another port fails.
 - **Rejected:** binding HTTPS before boot (would change the lost-identity behaviour: an unbound HTTPS port refuses, which is the symptom greenboot reads); a port file or stdout line in the daemon (a new production interface for a test's sake); keeping `free_port()` with retries (narrows the race, does not close it).
 
+## Please confirm (owner)
+
+- **The smoke run reads the bound ports from the daemon's log.** It relies on the two `info` lines `main.rs` already writes (`HTTPS listener: … bound=…`, `plain listener: … bound=…`) and starts the daemon with `RUST_LOG=info` so a filter cannot hide them. Rewording either message breaks the smoke run loudly (it fails "the daemon starts and listens"), never silently; the unit tests hold a copy of the real lines. Undo: revert `bcc55ca`'s `run_started` hunk (back to `free_port()`).
+- **`plain_router` takes the HTTPS port as an argument; `App` lost its `https_port` field.** The only reader was the redirect. Undo: revert `6c5ae1c`.
+
 ## Verification
 
-(filled as the work happens)
+- [x] **Red first, through the real entry point** (`bcc55ca`, the smoke side only, control plane unchanged): the gate's step-9 command against the daemon built from `origin/main` `899404a`: `FAIL plain /api/status is not served in the clear (redirect to HTTPS): location 'https://localhost:0/api/status', want 'https://localhost:42147/api/status'`, `smoke: RESULT FAIL 1/29`, exit 1. `evidence/2026-12-08-smoke-port-zero/red-before-fix.out`. Its log shows the daemon already bound port 0 and logged the ports; only the redirect was wrong.
+- [x] **Fix** `6c5ae1c`. Green at the real entry point, the same command twice: `smoke: RESULT PASS 29/29 checks`, exit 0, each run on different system-chosen ports (`37641/37155`, `40397/46205`). `evidence/2026-12-08-smoke-port-zero/green-after-fix.out`.
+- [x] Targeted tests: `SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest scripts/quality/tests/test_smoke.py scripts/quality/tests/test_workflows.py` → OK; `cargo test --locked -p rikuri-control --test plain_listener --test ui_pages` inside `safe-run.sh` → 4 + 9 passed.
+- [x] Hand mutants (`scripts/mutate.sh` from the verifier skill): 14 mutants, 12 caught on the first run; the two survivors ("redirect: prefix match", "probe: redirect checked against the plain port") were caught after two tests were added in `1ce761b` (a location that extends the wanted one; `probe` judging a fake node's redirect against the HTTPS address it was given). The `main.rs` mutant (passing the configured port again) is caught by the smoke run, the gate's own command, since `main.rs` has no test harness. `evidence/2026-12-08-smoke-port-zero/hand-mutants.out`.
+- [x] Local full gate at `1ce761b` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server, all 11 steps run here, UI built in Docker): `full-gate: all 11 steps passed`, exit 0; step 4 `debt-ratchet: ok, 10 counters at their floors`; step 9 `smoke: RESULT PASS 29/29 checks`; step 11 only warned (no token in this shell). `evidence/2026-12-08-smoke-port-zero/full-gate-1ce761b.out` (passing test lines dropped). CI stays the reference run.
+- [ ] `Full gate (Ubuntu)` on the PR: not yet observed (the conductor waits for it).
+- [ ] Verifier pass (high-risk): not yet run (the conductor runs it at the PR's head).
+- **Not proven:** a run of the Rust harness change against the pre-fix code (it would not compile there: `plain_router`'s signature changed). The red is the real-entry-point run above.
+
+## Test changes after the red commit (reasons, AGENTS.md §5)
+
+- `test_smoke.py` (`1ce761b`): two additions asked for by surviving hand mutants; no assertion loosened.
+- `boot.rs` unit test: the assertion `booted.app.0.https_port == 8443` is gone with the field; the port is no longer boot's to know. `tests/plain_listener.rs`' new test pins the redirect's port choice instead.
+- `tests/common/mod.rs`: the harness boots with the configured HTTPS address `127.0.0.1:0` and passes the bound port to `plain_router`, as `main.rs` does; before, it booted with the bound address, which hid the defect (the verifier skill's "restart tests must do what the real boot does"). The existing `everything_else_is_a_redirect_to_https_never_an_api_response` now proves the bound port reaches the redirect.
+
+## Deterministic check that would catch it again
+
+The smoke run's redirect check now requires the exact `https://localhost:<bound port>/api/status`, and gate step 9 starts the daemon on port 0, so a redirect that names the configured port fails the full gate.
 
 ## Evidence log
+
+- 2026-12-08 19:49Z: red run, `red-before-fix.out`.
+- 2026-12-08 ~19:52Z: hand mutants, green runs, `hand-mutants.out`, `green-after-fix.out`.
+- 2026-12-08: local full gate at `1ce761b`, `full-gate-1ce761b.out`.

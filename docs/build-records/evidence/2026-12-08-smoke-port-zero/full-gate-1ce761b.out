@@ -1,0 +1,662 @@
+# local full gate at 1ce761b: RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh (this server; passing test lines dropped)
+
+== 1/11 pinned tools
+
+== 2/11 AI-session guard: wired to the tools in its matcher, hooks on; policy as generated; every example and failure mode
+...fix-lock ENGAGED for docs/build-records/a.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/a.md)
+fix-lock ENGAGED for docs/build-records/b.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/b.md)
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/x.md)
+usage: guard.py fix-lock on <build-record> | off [--session <id> | --global] | status
+.fix-lock NOT engaged — cannot read /home/hermes/.hermes/cache/scratch/tmpqu1_if4l/guard-config.json: guard-config.json: 'fix_lock_preflight' must be a list of argv lists, e.g. [["node", "scripts/quality-ratchet.mjs"]]
+Nothing was changed. Fix it first, then engage.
+.fix-lock NOT engaged — preflight /home/hermes/.hermes/installs/019d0d114d22b7e6/environments/1ec14a1d7ab9451483e633e7a11269cc/venv/bin/python3 -c import sys; sys.exit(3) failed (exit 3):
+
+Nothing was changed. Fix it first, then engage.
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+..............................................................fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+..fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/a.md)
+...fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/b.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/owner.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/b.md)
+fix-lock released (docs/build-records/a.md)
+fix-lock released (docs/build-records/owner.md)
+...fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/b.md (this session) — test files, inline tests and baselines are now read-only
+.fix-lock ENGAGED for docs/build-records/owner.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+.......profile: stable
+profile: stable -> development
+profile: development -> stable
+usage: guard.py profile [stable | development]
+.....
+----------------------------------------------------------------------
+Ran 91 tests in 27.604s
+
+OK
+
+== 3/11 the quality tools' own tests (hygiene, guard wiring, guard policy, test-safety layer), and the OS image check's
+................................................claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions must be an object
+.claude/settings.local.json: permissions.allow must be a list of rules
+.claude/settings.local.json: env must be an object
+.claude/settings.local.json: hooks must be an object
+.claude/settings.local.json: hooks.PreToolUse must be a list
+.claude/settings.local.json: permissions.defaultMode ["default"] is not one this check allows (allowed: acceptEdits, default, manual, plan)
+.claude/settings.local.json: permissions.defaultMode {"default": true} is not one this check allows (allowed: acceptEdits, default, manual, plan)
+..claude/settings.local.json: apiKeyHelper is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: statusLine is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: fileSuggestion is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: enabledPlugins is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: extraKnownMarketplaces is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: enableAllProjectMcpServers is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: otelHeadersHelper is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: newKey is not a settings key this check knows to leave the guard and the sandbox alone
+.....claude/settings.local.json: the local settings may not add a PreToolUse hook
+.claude/settings.local.json: the local settings may not add a PreToolUse hook
+.claude/settings.local.json: a PermissionRequest hook could answer the guard's ask
+.claude/settings.local.json: a Stop hook is refused: only the guard's PreToolUse hook is wired here (a hook may run a command, a prompt, an agent, an HTTP request or an MCP tool)
+....claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions.allow Edit(//home/junc/rikuri/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch(domain:*): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+...claude/settings.local.json: env.CLAUDE_CODE_DISABLE_SANDBOX names the sandbox or hooks
+.claude/settings.local.json: env.SANDBOX_RUNTIME names the sandbox or hooks
+.claude/settings.local.json: env.CLAUDE_CODE_HOOKS names the sandbox or hooks
+...claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions.additionalDirectories is refused: it adds directories to the permission scope
+.....claude/settings.local.json: permissions.allow Edit: no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Edit(//home/junc/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Write(/tmp/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow MultiEdit(**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow NotebookEdit(**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch: no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch(domain:*): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Read(//home/junc/rikuri/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+...claude/settings.local.json: disableAllHooks is set — no hook runs, the guard included
+.....claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+./dev/null: cannot read the settings (Expecting value: line 1 column 1 (char 0))
+........................................................................................................................................................../home/hermes/.hermes/tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 503: 'down'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.................................
+----------------------------------------------------------------------
+Ran 257 tests in 27.098s
+
+OK
+rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 1790050000); no clean shutdown after the last heartbeat at 1790050000
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-gg6lkfug/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: this boot's cause could not be written to /home/hermes/.hermes/cache/scratch/boot-cause-gg6lkfug/run/rikuri-boot-cause/this-boot.json ([Errno 17] File exists: '/home/hermes/.hermes/cache/scratch/boot-cause-gg6lkfug/run/rikuri-boot-cause'); the owner will be told it is unknown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; the heartbeat cannot be read: Too many levels of symbolic links
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: this boot (11111111-1111-4111-8111-111111111111) is already recorded
+.rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-esk8vt0b/var/lib/rikuri/boot-cause/history.jsonl cannot be read (not a regular file); nothing recorded
+rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-esk8vt0b/var/lib/rikuri/boot-cause/history.jsonl cannot be read (longer than 4194304 bytes); nothing recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-bq0hk84f/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: update-applied (last alive at 2000); the deployment changed from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-415i7eh8/var/lib/rikuri/boot-cause/shutdown
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-zz43qk1_/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 2600); no clean shutdown after the last heartbeat at 2600
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+.rikuri-boot-cause: the boot id cannot be read; nothing recorded
+rikuri-boot-cause: the boot id cannot be read; no shutdown mark written
+.rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-jio1qsdt/var/lib/rikuri/boot-cause/history.jsonl cannot be read (not a regular file); nothing recorded
+rikuri-boot-cause: the boot id cannot be read; nothing recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 2600); no clean shutdown after the last heartbeat at 2600
+.rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-cwdakk24/var/lib/rikuri/boot-cause/shutdown
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-nf4a6qx3/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-cwe9q61f/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: this boot (11111111-1111-4111-8111-111111111111) is already recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat; 1 history line(s) did not read
+............................rikuri-boot-cause: FAILED to write the shutdown mark: [Errno 30] Read-only file system
+.rikuri-boot-cause: FAILED to record why the last boot ended: RuntimeError('boom')
+.usage: boot-cause boot|shutdown
+usage: boot-cause boot|shutdown
+usage: boot-cause boot|shutdown
+....................................................................................................................................................................................................................................................rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpnvhp3q0g/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpnvhp3q0g/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpnvhp3q0g/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpnvhp3q0g/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpnvhp3q0g/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpnvhp3q0g/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpnvhp3q0g/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp4z6o8vn4/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp4z6o8vn4/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmp4z6o8vn4/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+.rikuri-unapplied-update: FAILED to arm boot_counter (exit 1); boots counted as greenboot counts them
+.rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: no update noted at this shutdown; nothing to arm
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmphg6w54cz/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+.rikuri-unapplied-update: the trigger 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' no longer names the noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing armed
+.rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmpq6pvjpdt/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=failed Result=exit-code ActiveEnterTimestampMonotonic=1500000 InactiveEnterTimestampMonotonic=9000000); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=inactive Result=success ActiveEnterTimestampMonotonic=0 InactiveEnterTimestampMonotonic=0); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=active Result=success ActiveEnterTimestampMonotonic=1500000 InactiveEnterTimestampMonotonic=9000000); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (kept staged: locked for finalization, downloaded only); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmpub4f7zz4/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmpub4f7zz4/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: the trigger '' no longer names the noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing armed
+.rikuri-unapplied-update: no update noted at this shutdown; nothing to arm
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (systemctl exit 1); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); boots counted as greenboot counts them
+..............................rikuri-unapplied-update: FAILED to note update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in /home/hermes/.hermes/cache/scratch/tmp1d3xw8cy/run/rikuri-boot-counter/staged: [Errno 20] Not a directory: '/home/hermes/.hermes/cache/scratch/tmp1d3xw8cy/run/rikuri-boot-counter'; nothing will be armed
+.rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+.rikuri-unapplied-update: the trigger sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc does not name the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted
+.rikuri-unapplied-update: bootc status names no deployment for the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted, so nothing will be armed
+rikuri-unapplied-update: bootc status names no deployment for the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted, so nothing will be armed
+.rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpxhyhdou0/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpxhyhdou0/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpxhyhdou0/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpxhyhdou0/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+.rikuri-unapplied-update: no rollback trigger set; nothing to note
+.rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+...rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); nothing noted, so nothing will be armed
+.rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+.....rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+..rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp4sql6tjg/lib/rikuri/update-not-applied
+rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp4sql6tjg/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpurwona66/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to remount /boot writable (exit 32); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); greenboot decides
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); greenboot decides
+.rikuri-unapplied-update: unknown: no deployments listed
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: no rollback trigger set; nothing to do
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+rikuri-unapplied-update: no rollback trigger set; nothing to do
+rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to remount /boot writable (exit 32); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpclem038h/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpkhnwep30/lib/rikuri/update-not-applied
+..rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp6y58lvec/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: unknown: no deployments listed
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpxdcb1m9r/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: this boot followed a clean; it counts
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: FAILED to give back a boot (exit 1); this boot counts against update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 1 -> 2 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmpxme_o33c/lib/rikuri/boot-count-given-back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: given back, but the record /home/hermes/.hermes/cache/scratch/tmpky8lug3p/lib/rikuri/boot-count-given-back could not be written: [Errno 21] Is a directory: '/home/hermes/.hermes/cache/scratch/tmpky8lug3p/lib/rikuri/boot-count-given-back'
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmps2f9v2ac/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 0 -> 1 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmp28gaoun5/lib/rikuri/boot-count-given-back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 1 -> 2 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmpy13e287p/lib/rikuri/boot-count-given-back
+.......................................................### Install test
+....................................................................................................................................................................................................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 867 tests in 35.960s
+
+OK
+
+== 4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors
+debt-ratchet: rust_lint_allows: 11 (floor 11) in 51 files
+debt-ratchet: rust_ignored_tests: 0 (floor 0) in 51 files
+debt-ratchet: python_test_skips: 4 (floor 4) in 40 files
+debt-ratchet: python_noqa: 36 (floor 36) in 40 files
+debt-ratchet: python_shell_calls: 2 (floor 2) in 40 files
+debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+debt-ratchet: ts_any: 0 (floor 0) in 38 files
+debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+debt-ratchet: todo_markers: 0 (floor 0) in 141 files
+debt-ratchet: ok, 10 counters at their floors
+
+== 5/11 shell lint
+
+== 6/11 whitespace errors in every tracked file, committed or not
+
+== 7/11 secret scan of history
+[90m7:55PM[0m [32mINF[0m [1m917 commits scanned.[0m
+[90m7:55PM[0m [32mINF[0m [1mscanned ~21870215 bytes (21.87 MB) in 1.28s[0m
+[90m7:55PM[0m [32mINF[0m [1mno leaks found[0m
+
+== 8/11 the setup pages: locked packages, type check and build, then the render tests at phone, tablet and desktop widths (pinned images, no network after the install)
+
+added 53 packages in 2s
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm_audit: npm audit: 0 advisories, all recorded exceptions
+
+> rikuri-ui@0.0.0 check
+> svelte-check --fail-on-warnings
+
+Loading svelte-check in workspace: /ui
+Getting Svelte diagnostics...
+
+svelte-check found 0 errors and 0 warnings
+
+> rikuri-ui@0.0.0 build
+> vite build
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./src/csp" without a file extension (vite.config.ts:7:21). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+vite v8.3.5 building client environment for production...
+transforming...
+rendering chunks...
+computing gzip size...
+dist/index.html                                       0.65 kB │ gzip:  0.35 kB
+dist/cert.html                                        0.68 kB │ gzip:  0.37 kB
+dist/assets/fredoka-latin-600-normal-C4zohCW5.woff2  16.46 kB
+dist/assets/inter-latin-400-normal-C38fXH4l.woff2    23.66 kB
+dist/assets/inter-latin-600-normal-LgqL8muc.woff2    24.45 kB
+dist/assets/cert-D_X7HbnA.css                         2.07 kB │ gzip:  0.67 kB
+dist/assets/Header-B4NU95sj.css                       3.90 kB │ gzip:  1.29 kB
+dist/assets/index-B0k95Qy3.css                        5.49 kB │ gzip:  1.08 kB
+dist/assets/cert-DUF3nrbJ.js                          2.44 kB │ gzip:  1.20 kB
+dist/assets/index-DkZf2fqs.js                        23.05 kB │ gzip:  7.35 kB
+dist/assets/Header-Djs2dTo7.js                       50.79 kB │ gzip: 19.47 kB
+
+
+> rikuri-ui@0.0.0 test:render
+> playwright test
+
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./src/csp" without a file extension (vite.config.ts:7:21). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+Running 607 tests using 2 workers
+
+
+  607 passed (2.5m)
+
+== 9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer; then the smoke run against the built daemon
+    Checking cfg-if v1.0.5
+    Checking libc v0.2.190
+    Checking pin-project-lite v0.2.19
+    Checking bytes v1.12.1
+    Checking itoa v1.0.18
+    Checking futures-core v0.3.34
+    Checking zeroize v1.9.1
+    Checking once_cell v1.21.4
+    Checking typenum v1.20.1
+    Checking cmov v0.5.4
+    Checking ctutils v0.4.4
+    Checking http v1.5.0
+    Checking serde_core v1.0.229
+    Checking hybrid-array v0.4.15
+    Checking http-body v1.1.0
+    Checking errno v0.3.14
+    Checking socket2 v0.6.5
+    Checking signal-hook-registry v1.4.8
+    Checking mio v1.2.4
+    Checking getrandom v0.2.17
+    Checking untrusted v0.9.0
+    Checking rustls-pki-types v1.15.1
+    Checking ring v0.17.14
+    Checking tokio v1.53.3
+    Checking smallvec v1.16.3
+    Checking tower-service v0.3.3
+    Checking httparse v1.10.1
+    Checking block-buffer v0.12.1
+    Checking crypto-common v0.2.2
+    Checking tracing-core v0.1.36
+    Checking cpufeatures v0.3.1
+    Checking powerfmt v0.2.1
+    Checking time-core v0.1.9
+    Checking num-conv v0.2.2
+    Checking atomic-waker v1.1.2
+    Checking regex-syntax v0.8.11
+    Checking deranged v0.5.9
+    Checking httpdate v1.0.3
+    Checking base64ct v1.8.3
+    Checking futures-task v0.3.34
+    Checking slab v0.4.12
+    Checking sync_wrapper v1.0.2
+    Checking tower-layer v0.3.3
+    Checking futures-util v0.3.34
+    Checking time v0.3.55
+    Checking phc v0.6.1
+    Checking rustls-webpki v0.103.16
+    Checking digest v0.11.3
+    Checking zmij v1.0.23
+    Checking http-body-util v0.1.5
+    Checking mime v0.3.17
+    Checking memchr v2.8.3
+    Checking base64 v0.23.1
+    Checking rand_core v0.10.1
+    Checking hyper v1.12.0
+    Checking subtle v2.6.1
+    Checking rustls v0.23.46
+    Checking serde_json v1.0.157
+    Checking pem v4.0.0
+    Checking tower v0.5.3
+    Checking hyper-util v0.1.21
+    Checking axum-core v0.5.6
+    Checking serde v1.0.229
+    Checking tracing v0.1.44
+    Checking blake2 v0.11.0
+    Checking password-hash v0.6.1
+    Checking yasna v0.6.0
+    Checking regex-automata v0.4.18
+    Checking serde_path_to_error v0.1.20
+    Checking lazy_static v1.5.1
+    Checking log v0.4.34
+    Checking matchit v0.8.4
+    Checking percent-encoding v2.3.2
+    Checking tracing-log v0.2.0
+    Checking axum v0.8.9
+    Checking sharded-slab v0.1.7
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-smoke-port-zero/control-plane/crates/rikuri-control)
+    Checking rcgen v0.14.10
+    Checking matchers v0.2.0
+    Checking argon2 v0.6.0
+    Checking tokio-rustls v0.26.6
+    Checking secrecy v0.10.3
+    Checking thread_local v1.1.10
+    Checking nu-ansi-term v0.50.3
+    Checking getrandom v0.4.3
+    Checking thiserror v2.0.21
+    Checking tracing-subscriber v0.3.23
+    Checking rand v0.10.4
+    Checking num-traits v0.2.19
+    Checking chacha20 v0.10.2
+    Checking rand_xorshift v0.5.0
+    Checking bitflags v2.13.2
+    Checking core_detect v1.0.0
+    Checking unarray v0.1.4
+    Checking ts-rs v12.0.1
+    Checking proptest v1.12.0
+    Checking rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-smoke-port-zero/control-plane/apps/rikuri-control-plane)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.09s
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-smoke-port-zero/control-plane/crates/rikuri-control)
+   Compiling rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-smoke-port-zero/control-plane/apps/rikuri-control-plane)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.42s
+     Running unittests src/lib.rs (control-plane/target/debug/deps/rikuri_control-efc9a53a96155dc2)
+
+running 274 tests
+
+test result: ok. 274 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.32s
+
+     Running tests/address_change.rs (control-plane/target/debug/deps/address_change-ca5863647086a72b)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/hub_route.rs (control-plane/target/debug/deps/hub_route-f7ad31f733e1df33)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests/identity.rs (control-plane/target/debug/deps/identity-50b13d16b665d2a7)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/plain_listener.rs (control-plane/target/debug/deps/plain_listener-34129bb7dd5779da)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/rename.rs (control-plane/target/debug/deps/rename-7b05ead27e0eb749)
+
+running 22 tests
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.33s
+
+     Running tests/sign_in.rs (control-plane/target/debug/deps/sign_in-a3d5658ad51029bc)
+
+running 20 tests
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.23s
+
+     Running tests/status_route.rs (control-plane/target/debug/deps/status_route-3f237e9009f9da07)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/ui_pages.rs (control-plane/target/debug/deps/ui_pages-526fa4940d9ea8a6)
+
+running 9 tests
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running unittests src/main.rs (control-plane/target/debug/deps/rikuri_control_plane-6f8baef25dfd5f91)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests rikuri_control
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+safe-run: no live node containers found here; the start-time check had nothing to compare
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-smoke-port-zero/control-plane/crates/rikuri-control)
+   Compiling rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-smoke-port-zero/control-plane/apps/rikuri-control-plane)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.92s
+PASS plain 127.0.0.1:44779 /ca.crt serves one PEM CA certificate
+PASS the served CA is the state folder's
+PASS plain 127.0.0.1:44779 / is the certificate page
+PASS plain / loads a built script
+PASS plain /assets/Header-B4NU95sj.css
+PASS plain /assets/Header-Djs2dTo7.js
+PASS plain /assets/cert-DUF3nrbJ.js
+PASS plain /assets/cert-D_X7HbnA.css
+PASS plain /api/status is not served in the clear (redirect to HTTPS)
+PASS HTTPS 127.0.0.1:44305 certificate for localhost chains to the served CA
+PASS HTTPS 127.0.0.1:44305 / is the setup page
+PASS HTTPS / loads a built script
+PASS HTTPS /assets/Header-B4NU95sj.css
+PASS HTTPS /assets/Header-Djs2dTo7.js
+PASS HTTPS /assets/index-B0k95Qy3.css
+PASS HTTPS /assets/index-DkZf2fqs.js
+PASS HTTPS /setup is the setup page
+PASS HTTPS /claim is the setup page
+PASS HTTPS /signin is the setup page
+PASS HTTPS /home is the setup page
+PASS HTTPS /name is the setup page
+PASS HTTPS /favicon.svg
+PASS HTTPS /licenses.txt
+PASS HTTPS /api/setup reports the served CA and the node's names
+PASS HTTPS /api/status comes from the running process
+PASS HTTPS /api/hub without a session is refused (401)
+PASS HTTPS a host that is not the node is refused (421)
+PASS HTTPS a sign-in from another origin is refused (403)
+config: version 0.1.0 pid 4 https 127.0.0.1:44305 http 127.0.0.1:44779 state /home/hermes/.hermes/cache/scratch/rikuri-smoke-bcwjq_ws/state
+config: names ['localhost', 'srv2208811.local'] claimed False claim armed overall unknown
+config: CA fingerprint BB:59:45:FE:3E:83:95:B8:28:5F:7B:E8:E3:BD:FE:51:3B:4B:07:C2:65:DD:9A:42:8A:14:94:FB:D3:C1:B5:9E
+PASS the daemon stops cleanly on SIGTERM
+smoke: RESULT PASS 29/29 checks
+safe-run: no live node containers found here; the start-time check had nothing to compare
+
+== 10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)
+advisories ok, bans ok, licenses ok, sources ok
+
+== 11/11 the weekly advisory audit's last run on main (TEST-05: warns when older than eight days, failed or unreadable; never fails the gate)
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+
+full-gate: all 11 steps passed
+gate exit=0
