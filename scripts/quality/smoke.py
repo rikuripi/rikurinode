@@ -5,9 +5,10 @@ a content marker of its own (never only "the port answers"), and echoes the
 configuration the running process reports.
 
     smoke.py --start BINARY
-        Starts BINARY (the daemon) on two free loopback ports with a scratch
-        state folder, probes it, stops it with SIGTERM and expects a clean
-        exit. The full gate runs this inside the test-safety layer (step 9).
+        Starts BINARY (the daemon) with a scratch state folder and both
+        listeners on loopback port 0, reads the ports it bound from its log,
+        probes it, stops it with SIGTERM and expects a clean exit. The full
+        gate runs this inside the test-safety layer (step 9).
     smoke.py --https HOST:PORT --http HOST:PORT [--state-dir DIR]
         Probes a daemon that is already running, from the same machine: the
         status report answers without a session on loopback only.
@@ -24,7 +25,8 @@ node whose identity is lost.
 
 Output: one PASS or FAIL line per check, the configuration lines, then
 `smoke: RESULT PASS n/n checks` (exit 0) or `smoke: RESULT FAIL ...` (exit 1).
-Record: docs/build-records/2026-12-08-b0-3-smoke.md
+Record: docs/build-records/2026-12-08-b0-3-smoke.md; port 0:
+docs/build-records/2026-12-08-smoke-port-zero.md
 """
 import argparse
 import base64
@@ -56,6 +58,9 @@ HOST = "localhost"  # always one of the node's names (config.rs)
 # The secure page's routes besides "/" (ui.rs secure_routes).
 SECURE_ROUTES = ["/setup", "/claim", "/signin", "/home", "/name"]
 START_SECONDS = 60
+# The lines main.rs logs at info once a listener is bound, and the field that
+# holds the address the system gave it.
+BOUND = re.compile(r"\b(HTTPS listener|plain listener): .*?\bbound=(\S+)")
 
 
 class Response:
@@ -152,13 +157,16 @@ def check_asset(resp, path):
     return None
 
 
-def check_redirect(resp):
-    """The plain listener has no API: anything else redirects to HTTPS."""
+def check_redirect(resp, https_port):
+    """The plain listener has no API: anything else redirects to HTTPS, on
+    the port the HTTPS listener is bound to (none named for 443)."""
     if resp.status not in (301, 302, 307, 308):
         return f"status {resp.status}, want a redirect"
     location = resp.headers.get("location", "")
-    if not location.startswith("https://"):
-        return f"location {location!r} is not https"
+    port = "" if https_port == 443 else f":{https_port}"
+    want = f"https://{HOST}{port}/api/status"
+    if location != want:
+        return f"location {location!r}, want {want!r}"
     return None
 
 
@@ -227,6 +235,34 @@ def split(addr):
     return host, int(port)
 
 
+def bound_addresses(log_text):
+    """The (https, plain) addresses the daemon's log says it bound; either is
+    None until its line is there. The first line of each counts."""
+    found = {}
+    for line in log_text.splitlines():
+        m = BOUND.search(line)
+        if m:
+            found.setdefault(m.group(1), m.group(2))
+    return found.get("HTTPS listener"), found.get("plain listener")
+
+
+def wait_bound(log_path, proc, seconds):
+    """Waits for both bound addresses in the log at log_path; returns
+    (https, plain, problem-or-None)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            https, plain = bound_addresses(f.read())
+        if https and plain:
+            return https, plain, None
+        if proc.poll() is not None:
+            return None, None, f"the daemon exited with {proc.returncode} before it listened"
+        if time.monotonic() >= deadline:
+            missing = " and ".join(n for n, a in (("HTTPS", https), ("plain", plain)) if not a)
+            return None, None, f"the daemon's log names no bound {missing} address within {seconds} s"
+        time.sleep(0.1)
+
+
 def wait_for(addr, proc, seconds):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -287,7 +323,7 @@ def _probe(https, http_addr, state_dir, pid, out, record):
     for a in assets:
         record(f"plain {a}", check_asset(fetch(plain, "GET", a, host_plain), a))
     record("plain /api/status is not served in the clear (redirect to HTTPS)",
-           check_redirect(fetch(plain, "GET", "/api/status", host_plain)))
+           check_redirect(fetch(plain, "GET", "/api/status", host_plain), split(https)[1]))
 
     # Trusts this CA only, and checks the certificate for the name a browser
     # uses, whatever address the probe connects to.
@@ -349,23 +385,21 @@ def _probe(https, http_addr, state_dir, pid, out, record):
     print(f"config: CA fingerprint {ca_fp}", file=out)
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def run_started(binary, out=sys.stdout):
     with tempfile.TemporaryDirectory(prefix="rikuri-smoke-") as tmp:
         state = os.path.join(tmp, "state")
-        https, plain = f"127.0.0.1:{free_port()}", f"127.0.0.1:{free_port()}"
-        env = dict(os.environ, RIKURI_LISTEN=https, RIKURI_HTTP_LISTEN=plain, RIKURI_STATE_DIR=state)
+        # Port 0: the system picks free ports and the daemon says which, so
+        # no port is chosen here and lost before the daemon binds it.
+        env = dict(os.environ, RIKURI_LISTEN="127.0.0.1:0", RIKURI_HTTP_LISTEN="127.0.0.1:0",
+                   RIKURI_STATE_DIR=state, RUST_LOG="info")
         log_path = os.path.join(tmp, "daemon.log")
         with open(log_path, "wb") as log:
             proc = subprocess.Popen([binary], env=env, stdout=log, stderr=subprocess.STDOUT)
         results = []
         try:
-            problem = wait_for(https, proc, START_SECONDS) or wait_for(plain, proc, START_SECONDS)
+            https, plain, problem = wait_bound(log_path, proc, START_SECONDS)
+            if not problem:
+                problem = wait_for(https, proc, START_SECONDS) or wait_for(plain, proc, START_SECONDS)
             if problem:
                 results.append(("the daemon starts and listens", problem))
                 print(f"FAIL the daemon starts and listens: {problem}", file=out)

@@ -67,7 +67,6 @@ pub struct Inner {
     pub sessions: Store,
     pub ca_pem: String,
     pub ca_fingerprint: String,
-    pub https_port: u16,
     /// Where the node's name is read (5c.4a; `Config`).
     pub hostname_file: PathBuf,
     /// Where hostnamed is asked to rename the node (5c.4b-1; `Config`).
@@ -108,7 +107,6 @@ impl App {
         sessions: Store,
         ca_pem: String,
         ca_fingerprint: String,
-        https_port: u16,
         claim_wrong_tries: u32,
         hostname_file: PathBuf,
         bus_socket: PathBuf,
@@ -125,7 +123,6 @@ impl App {
             sessions,
             ca_pem,
             ca_fingerprint,
-            https_port,
             hostname_file,
             bus_socket,
             restart_file,
@@ -223,12 +220,14 @@ pub fn api_router(app: App) -> Router {
 
 /// The plain listener's router: the CA certificate, the certificate screen
 /// and its files, and a redirect for everything else. No API route exists
-/// here by construction.
-pub fn plain_router(app: App) -> Router {
+/// here by construction. The redirect names `https_port`, the port the HTTPS
+/// listener is bound to: the caller passes the bound one, never the
+/// configured one, which may be 0 (the system's choice).
+pub fn plain_router(app: App, https_port: u16) -> Router {
     Router::new()
         .route("/ca.crt", get(ca_certificate))
         .merge(ui::plain_routes())
-        .fallback(redirect_to_https)
+        .fallback(move |req: Request| redirect_to_https(https_port, req))
         .layer(middleware::from_fn_with_state(app.clone(), host_check))
         .with_state(app)
 }
@@ -1011,12 +1010,12 @@ fn authority_host(host: &str) -> &str {
     }
 }
 
-async fn redirect_to_https(State(app): State<App>, req: Request) -> Response {
+async fn redirect_to_https(https_port: u16, req: Request) -> Response {
     let host = header_str(req.headers(), header::HOST).map_or("localhost", authority_host);
-    let authority = if app.0.https_port == 443 {
+    let authority = if https_port == 443 {
         host.to_owned()
     } else {
-        format!("{host}:{}", app.0.https_port)
+        format!("{host}:{https_port}")
     };
     let path = req.uri().path_and_query().map_or("/", |p| p.as_str());
     let location = format!("https://{authority}{path}");

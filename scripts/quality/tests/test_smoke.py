@@ -14,6 +14,8 @@ import importlib.util
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -120,9 +122,22 @@ class Checks(unittest.TestCase):
                       smoke.check_asset(resp(200, {"Content-Type": "text/html"}, b"x"), "/assets/a.map"))
 
     def test_redirect(self):
-        self.assertIsNone(smoke.check_redirect(resp(308, {"Location": "https://localhost:8443/api/status"})))
-        self.assertIn("redirect", smoke.check_redirect(resp(200)))
-        self.assertIn("https", smoke.check_redirect(resp(308, {"Location": "http://localhost/api/status"})))
+        self.assertIsNone(smoke.check_redirect(resp(308, {"Location": "https://localhost:8443/api/status"}), 8443))
+        self.assertIn("redirect", smoke.check_redirect(resp(200), 8443))
+        self.assertIn("https", smoke.check_redirect(resp(308, {"Location": "http://localhost/api/status"}), 8443))
+
+    def test_redirect_names_the_bound_https_port(self):
+        # A daemon told to bind port 0 once redirected to ":0" (port-zero record).
+        loc = {"Location": "https://localhost:0/api/status"}
+        self.assertIn("want 'https://localhost:42147/api/status'", smoke.check_redirect(resp(308, loc), 42147))
+        for wrong in ("https://localhost:8443/api/status", "https://localhost/api/status",
+                      "https://localhost:42147/", "https://evil.example:42147/api/status",
+                      "https://localhost:421470/api/status", "https://localhost:42147/api/status/x"):
+            with self.subTest(location=wrong):
+                self.assertIsNotNone(smoke.check_redirect(resp(308, {"Location": wrong}), 42147))
+        # 443 is named by no port, as a browser writes it.
+        self.assertIsNone(smoke.check_redirect(resp(308, {"Location": "https://localhost/api/status"}), 443))
+        self.assertIsNotNone(smoke.check_redirect(resp(308, {"Location": "https://localhost:443/api/status"}), 443))
 
     def test_setup(self):
         self.assertIsNone(smoke.check_setup(resp(200, body=setup_body()), FP))
@@ -178,6 +193,65 @@ class Summary(unittest.TestCase):
         self.assertIn("RESULT FAIL no check ran", text)
 
 
+# The daemon's own lines (main.rs, tracing's format), from a real run with both
+# listeners on port 0 (docs/build-records/evidence/2026-12-08-smoke-port-zero).
+LOG = """\
+2026-12-08T19:49:24.591266Z  INFO rikuri_control_plane: claim code armed and not shown: press Enter
+2026-12-08T19:49:24.591351Z  INFO rikuri_control_plane: HTTPS listener: the API bound=127.0.0.1:42147 version="0.1.0"
+2026-12-08T19:49:24.591400Z  INFO rikuri_control_plane: plain listener: the CA certificate and a redirect, \
+nothing else bound=127.0.0.1:39065
+"""
+
+
+class Bound(unittest.TestCase):
+    def test_reads_both_bound_addresses_from_the_log(self):
+        self.assertEqual(smoke.bound_addresses(LOG), ("127.0.0.1:42147", "127.0.0.1:39065"))
+
+    def test_an_address_not_yet_logged_is_none(self):
+        lines = LOG.splitlines()
+        self.assertEqual(smoke.bound_addresses(lines[0]), (None, None))
+        self.assertEqual(smoke.bound_addresses("\n".join(lines[:2])), ("127.0.0.1:42147", None))
+        self.assertEqual(smoke.bound_addresses(lines[2]), (None, "127.0.0.1:39065"))
+        # The configured address is no bound one.
+        self.assertEqual(smoke.bound_addresses("RIKURI_LISTEN=127.0.0.1:0 bound later"), (None, None))
+
+    def test_the_first_line_of_each_counts(self):
+        again = LOG + LOG.replace("42147", "1").replace("39065", "2")
+        self.assertEqual(smoke.bound_addresses(again), ("127.0.0.1:42147", "127.0.0.1:39065"))
+
+    def script(self, body):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "daemon")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body)
+        os.chmod(path, 0o755)
+        return d, path
+
+    def test_a_daemon_that_never_says_where_it_listens_fails_in_time(self):
+        d, path = self.script("exec sleep 30\n")
+        log = os.path.join(d, "log")
+        open(log, "w").close()
+        proc = subprocess.Popen([path])
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        with open(log, "w") as f:
+            f.write(LOG.splitlines()[1] + "\n")
+        https, plain, problem = smoke.wait_bound(log, proc, 0.5)
+        self.assertEqual((https, plain), (None, None))
+        self.assertIn("no bound plain address within 0.5 s", problem)
+
+    def test_the_daemon_is_started_on_port_zero_at_info(self):
+        d, path = self.script('echo "$RIKURI_LISTEN $RIKURI_HTTP_LISTEN $RUST_LOG" > "$SMOKE_TEST_ENV"\n')
+        seen = os.path.join(d, "env")
+        os.environ["SMOKE_TEST_ENV"] = seen
+        self.addCleanup(os.environ.pop, "SMOKE_TEST_ENV")
+        results = dict(smoke.run_started(path, io.StringIO()))
+        self.assertIn("exited with 0", results["the daemon starts and listens"])
+        with open(seen) as f:
+            self.assertEqual(f.read(), "127.0.0.1:0 127.0.0.1:0 info\n")
+
+
 class Runs(unittest.TestCase):
     def test_a_daemon_that_never_listens_fails(self):
         out = io.StringIO()
@@ -228,6 +302,35 @@ class Runs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             results = dict(smoke.probe("127.0.0.1:1", addr, state_dir=state, out=io.StringIO()))
         self.assertIn("unreadable", results["the served CA is the state folder's"])
+
+    def test_the_redirect_is_judged_against_the_https_port(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/ca.crt":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-x509-ca-cert")
+                    self.end_headers()
+                    self.wfile.write(PEM.encode())
+                elif self.path == "/api/status":
+                    self.send_response(308)
+                    self.send_header("Location", "https://localhost:1/api/status")
+                    self.end_headers()
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        addr = f"127.0.0.1:{server.server_address[1]}"
+        name = "plain /api/status is not served in the clear (redirect to HTTPS)"
+        self.assertIsNone(dict(smoke.probe("127.0.0.1:1", addr, out=io.StringIO()))[name])
+        self.assertIn("want 'https://localhost:2/api/status'",
+                      dict(smoke.probe("127.0.0.1:2", addr, out=io.StringIO()))[name])
 
     def test_nothing_listening_is_a_failed_check(self):
         results = smoke.probe("127.0.0.1:1", "127.0.0.1:1", out=io.StringIO())
