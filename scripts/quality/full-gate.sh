@@ -66,12 +66,17 @@ step "8/11 the setup pages: locked packages, type check and build, then the rend
 scripts/quality/ui.sh build
 scripts/quality/ui.sh test
 
-step "9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer"
+step "9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer; then the smoke run against the built daemon"
 "${CARGO[@]}" fetch --locked --manifest-path "$MANIFEST"
 "${CARGO[@]}" fmt --all --check --manifest-path "$MANIFEST"
 "${CARGO[@]}" clippy --workspace --all-targets --locked --offline --manifest-path "$MANIFEST" -- -D warnings
 # No network inside the layer: --offline makes a missing crate a failure, not a hang.
 scripts/quality/safe-run.sh "${CARGO[@]}" test --workspace --locked --offline --manifest-path "$MANIFEST"
+# B0.3: the daemon itself, started on loopback with a scratch state folder:
+# every port, page and API answer by its content marker
+# (docs/build-records/2026-12-08-b0-3-smoke.md).
+"${CARGO[@]}" build --locked --offline -p rikuri-control-plane --manifest-path "$MANIFEST"
+scripts/quality/safe-run.sh python3 scripts/quality/smoke.py --start control-plane/target/debug/rikuri-control-plane
 
 step "10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)"
 "${CARGO[@]}" deny --manifest-path "$MANIFEST" --locked check
