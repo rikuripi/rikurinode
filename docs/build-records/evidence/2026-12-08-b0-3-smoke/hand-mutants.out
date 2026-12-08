@@ -1,0 +1,23 @@
+page marker ignored: CAUGHT
+CSP not required: CAUGHT
+framing not checked: CAUGHT
+CA content-type not checked: CAUGHT
+PEM not required: CAUGHT
+no-script page passes: CAUGHT
+empty asset passes: CAUGHT
+redirect to http passes: CAUGHT
+setup fingerprint ignored: CAUGHT
+setup names ignored: CAUGHT
+status pid ignored: CAUGHT
+status components ignored: CAUGHT
+status overall ignored: CAUGHT
+refusal status ignored: CAUGHT
+state folder CA ignored: CAUGHT
+no-CA run carries on: CAUGHT
+summary passes failures: CAUGHT
+summary passes nothing: CAUGHT
+dirty stop passes: CAUGHT
+early exit not seen: CAUGHT
+--start mixes addresses: CAUGHT
+connection failure passes: CAUGHT
+bad CA refusal recorded as a pass: CAUGHT

@@ -1,0 +1,13 @@
+# repair 1 (verifier I1): hand mutants of the new checks, scripts/mutate.sh, each against test_smoke.py inside safe-run
+asset content-type not checked: CAUGHT
+unknown asset type passes: CAUGHT
+HTML body over the right type passes: CAUGHT
+HTML sniff case-sensitive: CAUGHT
+HTML sniff without lstrip: CAUGHT
+HTML sniff misses doctype: CAUGHT
+svg body not checked: CAUGHT
+js type wrong in table: CAUGHT
+names type not checked: CAUGHT
+names element type not checked: CAUGHT
+names membership not checked: CAUGHT
+empty asset passes (moved): CAUGHT

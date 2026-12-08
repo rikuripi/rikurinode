@@ -432,6 +432,19 @@ class Gate(unittest.TestCase):
         self.assertLess(text.index('step "4/11'), text.index("debt_ratchet.py"))
         self.assertLess(text.index("debt_ratchet.py"), text.index('step "5/11'))
 
+    # B0.3: the smoke run starts the daemon the Rust step built, inside the
+    # test-safety layer (docs/build-records/2026-12-08-b0-3-smoke.md).
+    def test_runs_the_smoke_run_after_the_rust_tests_in_step_9(self):
+        text = read(GATE)
+        build = '\n"${CARGO[@]}" build --locked --offline -p rikuri-control-plane --manifest-path "$MANIFEST"\n'
+        run = ("\nscripts/quality/safe-run.sh python3 scripts/quality/smoke.py"
+               " --start control-plane/target/debug/rikuri-control-plane\n")
+        self.assertIn(build, text)
+        self.assertIn(run, text)
+        self.assertLess(text.index('" test --workspace'), text.index(build))
+        self.assertLess(text.index(build), text.index(run))
+        self.assertLess(text.index(run), text.index('step "10/11'))
+
 
 # 5c.3a: the UI's toolchain, pinned by digest, present only in CI and the image's build
 # (docs/build-records/2026-11-11-5c3a-ui-pipeline.md).
