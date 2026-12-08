@@ -80,6 +80,9 @@
    - Boot the owner's computer from a live Linux USB stick with the network
      off and no internal disk mounted; cosign, pinned and its checksum
      verified, comes on a second stick.
+   - Turn swap off first: run `swapoff -a`, and check that `swapon --show`
+     prints nothing. `/dev/shm` is tmpfs, which can be swapped to an internal
+     disk's swap area even when that disk's filesystems are not mounted.
    - Work only in RAM (`cd /dev/shm`): make the key there with `openssl`
      (P-384), import it with `cosign import-key-pair --key <file>
      --output-key-prefix rikuri-main-2`, which writes it encrypted under a
@@ -140,5 +143,11 @@ drill and the verifier.
 - I3: D28's row names pull request #206 and the record's file name instead
   of a path that does not exist yet.
 - Nits: acceptance line added; the upstream sentence rewritten.
+
+### Verifier round 2 at `d41fe92` (GPT-5.6): FAIL, owner decision on Telegram
+
+- Report: `~/reviews/rikurinode/pr207-d41fe9217-r2.md`.
+- R2-I1: `/dev/shm` is tmpfs and can be swapped to a disk, so the plaintext key could still reach a disk. The round cap sent it to the owner, who chose option 1 (add the fix, accept on CI, 2026-12-08). #207 was merged before the fix was pushed, so it goes in this follow-up PR.
+- Fix: step 2 now says to run `swapoff -a` and check that `swapon --show` prints nothing before the key is made. Docs only; no other change.
 
 ## Outcome
