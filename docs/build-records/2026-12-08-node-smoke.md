@@ -69,6 +69,7 @@ Each finding and its disposition (all **fixed** by tests; no shipped behaviour c
 - **Test code changed (reason, per AGENTS.md §5):** five tests added (three in `smoke.rs`, two in `main.rs`), one existing test extended with one more assertion; none loosened.
 - **Real entry point after the split** (`evidence/2026-12-08-node-smoke/repair2-real-entry-point.out`, the same script as before): the same eight cases, the same results: `rikuri-control-plane smoke` `RESULT PASS 28/28`, exit 0, against its own daemon and against one on `0.0.0.0`; a foreign state folder fails exactly the CA check, exit 1; nothing listening, exit 1; no plain listener, exit 1; an extra argument, exit 2; CI's `smoke.py` `RESULT PASS 28/28`.
 - **Deterministic check against recurrence:** the tests above are the check; CI's `Rust mutants (changed lines)` stays the net that found these.
+- **Local full gate at `48a1c5c`** (repair 2 and this record, clean tree; `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, all 11 steps run on this server): `full-gate: all 11 steps passed`, exit 0; lib `302 passed`; CI's smoke run `RESULT PASS 29/29 checks`; step 11 only warned (no token in this shell). The one `smoke: RESULT FAIL 1/1 … 127.0.0.1:<port> /ca.crt` line in step 9 is the output of the passing test `a_failed_smoke_run_exits_one` (the subcommand writes to stdout directly, which the test harness does not capture). Output with passing test lines dropped: `evidence/2026-12-08-node-smoke/full-gate-48a1c5c.out`. CI stays the reference run.
 
 ## Evidence log
 
