@@ -1,0 +1,3 @@
+# repair 1, before the fix (HEAD eac8a76): a secure route added without smoke.json
+unlisted /extra route added to ui::secure_routes: SURVIVED
+exit 1
