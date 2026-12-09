@@ -214,7 +214,9 @@ Now (stage 1 and B0), the full gate runs:
 
 - the guard tests, the quality tools' own tests and the OS image check's;
 - the hygiene check, shell lint, a whitespace check and the secret scan of history;
+- since B0.3 (2026-12-07), the debt ratchet in the hygiene step (`scripts/quality/debt_ratchet.py`): ten counts of known debt forms over tracked files, held to the floors in `scripts/quality/debt-ratchet.json`, which only fall (each is held to `origin/main`'s);
 - since B0.1, the Rust steps: the toolchain (`rust-toolchain.toml`) and cargo-deny at their pinned versions, dependencies fetched as locked, `cargo fmt --check`, clippy on every target with warnings as errors, `cargo test` inside `safe-run.sh`, and `cargo deny` (licences, advisories, bans and sources, `control-plane/deny.toml`);
+- since B0.3 (2026-12-08), the smoke run in step 9 (`scripts/quality/smoke.py --start`): the built control plane started on loopback inside `safe-run.sh`, every port, page and API answer probed by its content marker, and the running process's configuration echoed;
 - since 5c.3a (2026-11-11), the setup pages' build and render tests, in images pinned by digest (`scripts/quality/ui.sh`, before the Rust steps, which embed the build): packages installed as locked with scripts off, `npm audit` read by `scripts/quality/npm_audit.py` against the owner's recorded exceptions (`ui/audit-exceptions.json`), the type check, the build, and Playwright at phone, tablet and desktop widths under the node's own CSP;
 - since 2026-10-21 (S2), a last step that only warns: when the weekly advisory audit's latest successful run on `main` is older than eight days, failed, or cannot be read (`scripts/quality/advisory_audit_age.py`). The audit itself, `.github/workflows/advisory-audit.yml`, runs weekly outside the gate: cargo-deny for RustSec and `scripts/quality/osv_audit.py` for OSV over every locked crate and every pinned action.
 
@@ -223,7 +225,6 @@ Pass, Fail and Not yet proven stay distinct; nothing is called green until it ha
 Not yet part of it:
 
 - `.github/workflows/image.yml` builds and checks the OS image on pull requests that touch it; it is not a required check yet.
-- The smoke script and the debt ratchet come with B0.3.
 
 ## 8. Where things are
 
