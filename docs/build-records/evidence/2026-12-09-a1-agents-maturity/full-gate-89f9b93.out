@@ -1,0 +1,30 @@
+# RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh at 89f9b93 (srv2208811, 2026-12-09); exit 0
+# step banners, step 4, the smoke runs of step 9 (the FAIL is the expected negative unit test a_failed_smoke_run_exits_one), steps 10-11
+2:== 1/11 pinned tools
+4:== 2/11 AI-session guard: wired to the tools in its matcher, hooks on; policy as generated; every example and failure mode
+41:== 3/11 the quality tools' own tests (hygiene, guard wiring, guard policy, test-safety layer), and the OS image check's
+372:== 4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors
+373:debt-ratchet: rust_lint_allows: 11 (floor 11) in 53 files
+374:debt-ratchet: rust_ignored_tests: 0 (floor 0) in 53 files
+375:debt-ratchet: python_test_skips: 4 (floor 4) in 40 files
+376:debt-ratchet: python_noqa: 36 (floor 36) in 40 files
+377:debt-ratchet: python_shell_calls: 2 (floor 2) in 40 files
+378:debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+379:debt-ratchet: ts_any: 0 (floor 0) in 38 files
+380:debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+381:debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+382:debt-ratchet: todo_markers: 0 (floor 0) in 143 files
+383:debt-ratchet: ok, 10 counters at their floors
+385:== 5/11 shell lint
+387:== 6/11 whitespace errors in every tracked file, committed or not
+389:== 7/11 secret scan of history
+394:== 8/11 the setup pages: locked packages, type check and build, then the render tests at phone, tablet and desktop widths (pinned images, no network after the install)
+1056:== 9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer; then the smoke run against the built daemon
+1858:smoke: RESULT FAIL 1/1 checks failed: plain 127.0.0.1:43911 /ca.crt serves one PEM CA certificate
+1861:test tests::a_failed_smoke_run_exits_one ... ok
+1914:smoke: RESULT PASS 29/29 checks
+1917:== 10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)
+1918:advisories ok, bans ok, licenses ok, sources ok
+1920:== 11/11 the weekly advisory audit's last run on main (TEST-05: warns when older than eight days, failed or unreadable; never fails the gate)
+1921:full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+1923:full-gate: all 11 steps passed

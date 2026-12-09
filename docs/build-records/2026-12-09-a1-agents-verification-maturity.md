@@ -48,3 +48,7 @@
 - This PR exists, so the Hermes setting `security.protected_instruction_files` can be set back to `true` (the owner's 2026-12-09 instruction).
 
 ## Evidence log
+
+- 2026-12-09: `git diff --check origin/main` → no output, exit 0; `git diff origin/main --stat` → `AGENTS.md | 3 ++-` (2 insertions, 1 deletion) before this record was added.
+- 2026-12-09: `ls scripts/quality/debt_ratchet.py scripts/quality/debt-ratchet.json scripts/quality/smoke.py scripts/quality/safe-run.sh` → all four exist; `debt-ratchet.json` lists ten floors; `full-gate.sh` line 50 `step "4/11 repository hygiene: ... known debt forms held at their floors"` with line 53 `python3 scripts/quality/debt_ratchet.py --base origin/main .`; line 69 `step "9/11 Rust: ... then the smoke run against the built daemon"` with line 79 `scripts/quality/safe-run.sh python3 scripts/quality/smoke.py --start control-plane/target/debug/rikuri-control-plane`.
+- 2026-12-09: local full gate at `89f9b93` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server, all 11 steps run here, UI built in Docker by `ui.sh`): exit 0, `full-gate: all 11 steps passed`; step 4 `debt-ratchet: ok, 10 counters at their floors`; step 9 `smoke: RESULT PASS 29/29 checks` (the one `RESULT FAIL` line in step 9 is the daemon's unit test `a_failed_smoke_run_exits_one`, which passes); step 11 only warned (no token in this shell). Summary lines: `evidence/2026-12-09-a1-agents-maturity/full-gate-89f9b93.out`. CI stays the reference run.
