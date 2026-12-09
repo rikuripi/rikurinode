@@ -303,13 +303,18 @@ pub fn check_asset(a: &Answer, path: &str) -> Option<String> {
 /// `/api/status` on `host` at the port the HTTPS listener is bound to (none
 /// named for 443), exactly as `smoke.py` requires.
 pub fn check_redirect(a: &Answer, host: &str, https_port: u16) -> Option<String> {
-    let _ = (host, https_port);
     if ![301, 302, 307, 308].contains(&a.status) {
         return Some(format!("status {}, want a redirect", a.status));
     }
     let location = a.header("location").unwrap_or("");
-    if !location.starts_with("https://") {
-        return Some(format!("location {location:?} is not https"));
+    let port = if https_port == 443 {
+        String::new()
+    } else {
+        format!(":{https_port}")
+    };
+    let want = format!("https://{host}{port}/api/status");
+    if location != want {
+        return Some(format!("location {location:?}, want {want:?}"));
     }
     None
 }
@@ -1136,6 +1141,15 @@ mod tests {
         }
         assert!(at(308, "https://localhost:443/api/status", 443).is_some());
         assert!(at(308, "https://localhost:8443/api/status", 443).is_some());
+        let named_host = |loc: &str| {
+            check_redirect(
+                &answer(308, &[("Location", loc)], b""),
+                "rikuri01.local",
+                8443,
+            )
+        };
+        assert_eq!(named_host("https://rikuri01.local:8443/api/status"), None);
+        assert!(named_host("https://localhost:8443/api/status").is_some());
         let named = at(308, "https://evil.example/", 8443).unwrap_or_default();
         assert!(named.contains(want), "{named}");
     }
