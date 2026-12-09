@@ -6,7 +6,7 @@
 | **Author / session** | Hermes builder (Claude), unattended under the conductor |
 | **Branch** | `b1/node-smoke` (worktree `/home/hermes/wt/rikurinode-node-smoke`), merged as #208; correction `b1/smoke-redirect-exact` (worktree `/home/hermes/wt/rikurinode-smoke-redirect`) |
 | **Commits** | see the PRs |
-| **Status** | #208 merged by the owner (2026-12-09); the owner-approved extra pass 1 at `9080e46` FAILed (I1, the redirect check); repair 3 in correction PR #210; its gate failure (the yanked serde, step 10) fixed by #211 and `main` merged in; local full gate passed at `37dc170`; waiting for CI and extra pass 2; high-risk: the owner merges |
+| **Status** | #208 merged by the owner (2026-12-09); the owner-approved extra pass 1 at `9080e46` FAILed (I1, the redirect check); repair 3 in correction PR #210; its gate failure (the yanked serde, step 10) fixed by #211 and `main` merged in; local full gate passed at `37dc170`; owner-approved extra pass 2 at `b15e843` PASSed with `Full gate (Ubuntu)` green; #210 merged by the owner (2026-12-09, `76ea5a9`). DONE |
 | **Change type** | feature (OS image and control plane) |
 
 ## Task Contract
@@ -84,6 +84,14 @@ Extra pass 1 (openai-codex/gpt-5.6-sol, at `9080e46`, report `~/reviews/rikurino
 - **Local full gate at `35a2fa6`** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server, clean tree): **exit 1.** Steps 1-9 passed (step 8 the UI built and render-tested in Docker; step 9 lib `302 passed`, `tests/smoke.rs` `8 passed`, CI's smoke run `RESULT PASS 29/29 checks`); step 10 failed only on the three yanked `serde` crates above (`advisories FAILED, bans ok, licenses ok, sources ok`); step 11 did not run. Output with passing test lines dropped: `evidence/2026-12-08-node-smoke/full-gate-35a2fa6.out`. Not a full-gate pass.
 - **`Full gate (Ubuntu)` on #210 at `3192377` failed, at step 10 only** (run 48202934078: the three `error[yanked]` lines, `advisories FAILED, bans ok, licenses ok, sources ok`; steps 1-9 passed, `Rust mutants (changed lines)` and the image jobs passed). Owner, 2026-12-08: "retry PR #210 … allow 2 more tries after this retry (read the failing step in the Full gate log first)." That step was the yank, not this change, so the retry fixed it at its source: routine lock-only task #211 (`2026-12-09-serde-yanked.md`, serde, serde_core and serde_derive 1.0.229 → 1.0.230, its own CI green on every check, merged as `e569d08` under AGENTS.md §6). `origin/main` was then merged into this branch (`37dc170`, a merge commit, no rebase). No code or test of this change was touched by the retry, and it uses no repair cycle.
 - **Local full gate at `37dc170`** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, this server, clean tree): `full-gate: all 11 steps passed`, exit 0; step 9 lib `302 passed`, `tests/smoke.rs` `8 passed`, every test binary `test result: ok` (12), CI's smoke run `RESULT PASS 29/29 checks`; step 10 `advisories ok, bans ok, licenses ok, sources ok`; step 11 only warned (no token in this shell). The `smoke: RESULT FAIL 1/1 … /ca.crt` line is the passing negative test `a_failed_smoke_run_exits_one`. CI stays the reference run.
+
+## Owner-approved extra pass 2 (on #210)
+
+- **Verdict: PASS**, reviewer `openai-codex/gpt-5.6-sol`, at `b15e843`; report `~/reviews/rikurinode/pr210-b15e843f1-r1.md` on the conductor host (outside git), prior report `~/reviews/rikurinode/pr208-9080e46b4-r1.md`. Important: none open; I1 confirmed fixed.
+- **Mutation evidence:** CI's `Rust mutants (changed lines)` at `b15e843` (run 48209975188): `6 mutants tested in 2m: 6 caught`.
+- **Checks at `b15e843`:** `Full gate (Ubuntu)` green (run 48209975160), with the mutants job and the three image jobs.
+- **Nit (carried over, not new):** the evidence files are not each named in the Task Contract. Disposition: accepted, no change; they sit under `evidence/2026-12-08-node-smoke/` and back this record only, so product scope did not grow.
+- **Rounds used:** two verifier rounds on #208 and the owner's two extra passes (the second PASSed); repairs 1-3, plus the owner's retry, which used no repair cycle. The owner (`rikuripi`) merged #210 at 2026-12-09T03:01:00Z as `76ea5a9`, before this record was updated; this closeout changes only this record.
 
 ## Evidence log
 
