@@ -6,7 +6,7 @@
 | **Author / session** | Hermes builder (Claude), unattended under the conductor |
 | **Branch** | `docs/a1-agents-maturity` (worktree `/home/hermes/wt/rikurinode-a1-agents-maturity`) |
 | **Commits** | see the PR |
-| **Status** | READY: rules text only; PR CI and the verifier pass to observe; the owner merges |
+| **Status** | READY FOR THE OWNER'S MERGE: verifier PASS (round 1, no Important finding), `Full gate (Ubuntu)` green; high-risk rules change, the owner merges |
 | **Change type** | documentation (agent rules) |
 
 ## Task Contract
@@ -35,11 +35,21 @@
 - [x] `git diff --check origin/main`: clean (evidence log).
 - [x] Paths named by the new lines exist; the step numbers match `full-gate.sh` (evidence log).
 - [x] Local full gate: see the evidence log.
-- [ ] `Full gate (Ubuntu)` on the PR: observed by the conductor.
-- [ ] Verifier pass: run by the conductor, not by this builder.
+- [x] `Full gate (Ubuntu)` on the PR: pass at `8fdeb13` (https://github.com/rikuripi/rikurinode/actions/runs/48364060303); rechecked on the final head after this record's closeout commit (PR checks).
+- [x] Verifier pass: PASS, round 1 (see "Independent check").
+
+## Independent check
+
+- Verifier (run by the conductor in its own process, `openai-codex/gpt-5.6-sol`), round 1 at `8fdeb1355853e5a4aaa6d9632ab5765f169330ba`: **PASS**, no Important finding. Report: `/home/hermes/reviews/rikurinode/pr213-8fdeb1355-r1.md` (outside git). Rounds used: 1 of 2; repair cycles used: 0 of 2.
+- Mutation run: N/A (documentation only; the verifier definition requires it for high-risk code).
+- Nit dispositions:
+  - N1 (Scope does not name the full-gate evidence file): accepted. `evidence/2026-12-09-a1-agents-maturity/full-gate-89f9b93.out` is this record's own supporting evidence, covered by "this record"; the contract is not rewritten after the fact.
+  - N2 (no explicit Plan section or "I will know this works when..." wording): accepted. "Done when" and "The wording, and how the two proposals combine" carry the acceptance test and the plan; restructuring a passed record adds nothing.
+- After the verdict only this record changed (closeout commit); `AGENTS.md` is unchanged since the reviewed head.
 
 ## Noted for the backlog (not started)
 
+- `scripts/quality/ui.sh:13` cites the nonexistent `AGENTS.md` heading "The live node." (verifier's note; predates this PR). A quality-script change, so a control task for the owner.
 - `AGENTS.md` "On a host with no live node" still says `srv2208811` blocks user namespaces and gives the agent no Docker, so the gate stops at step 8; on 2026-12-07 the whole gate ran here (conductor note). A rules change for the owner.
 - `control-plane/crates/rikuri-control/src/lib.rs:9` says "systemd, Podman, LND and bitcoind, with fakes, come with B0.3"; B0.3 delivered the smoke script and the debt ratchet instead. A code-comment fix, its own routine task.
 
