@@ -24,7 +24,7 @@
 - **Combined:** the ratchet record's "change the last line to 'The smoke script comes with B0.3.'" was written before the smoke run existed; the later smoke record supersedes it with the deletion, which is what the owner's directive (both records' wording together) gives. No new words were written.
 - **Placement (accepted detail, no owner question):** the smoke record names no position inside "Now". The list follows the gate's steps loosely (hygiene, then the Rust steps, then the UI, then the last warning step), so the smoke line goes right after the Rust steps line, whose `cargo test` it follows in step 9. Moving it changes no meaning.
 
-## Claims checked against the tree (origin/main `d14c9b8`)
+## Claims checked against the tree (origin/main `a60c63d`)
 
 - Debt ratchet in the hygiene step: `full-gate.sh` step 4 runs `debt_ratchet.py . --base origin/main`; `debt-ratchet.json` holds ten counters (evidence log).
 - Smoke run in step 9: `full-gate.sh` step 9 builds `rikuri-control-plane` and runs `safe-run.sh python3 scripts/quality/smoke.py --start ...` (evidence log).
