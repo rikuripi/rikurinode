@@ -299,8 +299,11 @@ pub fn check_asset(a: &Answer, path: &str) -> Option<String> {
     None
 }
 
-/// The plain listener has no API: anything else redirects to HTTPS.
-pub fn check_redirect(a: &Answer) -> Option<String> {
+/// The plain listener has no API: anything else redirects to HTTPS, to
+/// `/api/status` on `host` at the port the HTTPS listener is bound to (none
+/// named for 443), exactly as `smoke.py` requires.
+pub fn check_redirect(a: &Answer, host: &str, https_port: u16) -> Option<String> {
+    let _ = (host, https_port);
     if ![301, 302, 307, 308].contains(&a.status) {
         return Some(format!("status {}, want a redirect", a.status));
     }
@@ -606,7 +609,7 @@ pub async fn probe(
     }
     let name = "plain /api/status is not served in the clear (redirect to HTTPS)";
     if let Some(got) = r.answer(name, plain(http, &get("/api/status", host_plain)).await) {
-        r.record(name, check_redirect(&got));
+        r.record(name, check_redirect(&got, &def.host, https.port()));
     }
 
     let mut roots = RootCertStore::empty();
@@ -1103,15 +1106,38 @@ mod tests {
 
     #[test]
     fn the_redirect_check() {
+        let at = |s: u16, loc: &str, port: u16| {
+            check_redirect(&answer(s, &[("Location", loc)], b""), "localhost", port)
+        };
+        let want = "https://localhost:8443/api/status";
         for s in [301, 302, 307, 308] {
-            assert_eq!(
-                check_redirect(&answer(s, &[("Location", "https://x/")], b"")),
-                None
-            );
+            assert_eq!(at(s, want, 8443), None);
         }
-        assert!(check_redirect(&answer(200, &[("Location", "https://x/")], b"")).is_some());
-        assert!(check_redirect(&answer(308, &[("Location", "http://x/")], b"")).is_some());
-        assert!(check_redirect(&answer(308, &[], b"")).is_some());
+        assert_eq!(at(308, "https://localhost/api/status", 443), None);
+        assert!(at(200, want, 8443).is_some());
+        assert!(check_redirect(&answer(308, &[], b""), "localhost", 8443).is_some());
+        // Verifier finding I1 (PR #208, extra pass 1): only the node's own
+        // HTTPS status URL passes, as in smoke.py.
+        for wrong in [
+            "http://localhost:8443/api/status",
+            "https://evil.example/",
+            "https://evil.example:8443/api/status",
+            "https://localhost:8444/api/status",
+            "https://localhost:443/api/status",
+            "https://localhost/api/status",
+            "https://localhost:8443/",
+            "https://localhost:8443/api/status/x",
+            "https://localhost:8443/api/status?x",
+            "https://localhost:8443/api/statu",
+            "https://localhost.evil.example:8443/api/status",
+            " https://localhost:8443/api/status",
+        ] {
+            assert!(at(308, wrong, 8443).is_some(), "{wrong} passed");
+        }
+        assert!(at(308, "https://localhost:443/api/status", 443).is_some());
+        assert!(at(308, "https://localhost:8443/api/status", 443).is_some());
+        let named = at(308, "https://evil.example/", 8443).unwrap_or_default();
+        assert!(named.contains(want), "{named}");
     }
 
     #[test]

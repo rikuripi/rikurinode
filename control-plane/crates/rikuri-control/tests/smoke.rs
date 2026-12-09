@@ -193,3 +193,22 @@ async fn each_refusal_the_daemon_drops_fails_its_own_check() {
     }
     node.stop().await;
 }
+
+#[tokio::test]
+async fn a_redirect_to_another_port_fails_the_redirect_check() {
+    // Verifier finding I1 (PR #208, extra pass 1): the plain listener's
+    // redirect names the node's HTTPS port; probed at another port serving
+    // the same API, the redirect no longer leads there and must fail.
+    let node = Node::start().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let https = listener.local_addr().unwrap();
+    bent(&node, listener, https.port(), |req, _| req);
+    let report = smoke::probe(https, node.plain, Some(&node.scratch.0), None).await;
+    assert_eq!(
+        failed(&report),
+        ["plain /api/status is not served in the clear (redirect to HTTPS)"],
+        "{:#?}",
+        report.lines()
+    );
+    node.stop().await;
+}
