@@ -255,6 +255,22 @@ SCREEN_KEYS = {"[Unit]": {"Description": None, "After": "rikuri-control-plane.se
                              "TTYVTDisallocate": "yes", "CapabilityBoundingSet": "", "IPAddressDeny": "any",
                              **_HARDENING, "Restart": "always", "RestartSec": "1"},
                "[Install]": {"WantedBy": "multi-user.target"}}
+# The weekly smoke run (B1, docs/build-records/2026-12-08-node-smoke.md): the
+# control plane's program probes its daemon as its user (to read the CA), with
+# no state directory (so it writes nothing), no capability and loopback
+# traffic only, started by an enabled weekly timer.
+SMOKE_UNIT = "usr/lib/systemd/system/rikuri-smoke.service"
+SMOKE_TIMER = "usr/lib/systemd/system/rikuri-smoke.timer"
+SMOKE_TIMER_WANTS = "usr/lib/systemd/system/timers.target.wants/rikuri-smoke.timer"
+SMOKE_KEYS = {"[Unit]": {"Description": None, "After": "rikuri-control-plane.service"},
+              "[Service]": {"Type": "oneshot", "User": "rikuri-control", "Group": "rikuri-control",
+                            "ExecStart": "/" + CP_BIN + " smoke",
+                            "Environment": CP_KEYS["[Service]"]["Environment"],
+                            "CapabilityBoundingSet": "", "PrivateDevices": "yes",
+                            "IPAddressAllow": "localhost", "IPAddressDeny": "any", **_HARDENING}}
+SMOKE_TIMER_KEYS = {"[Unit]": {"Description": None},
+                    "[Timer]": {"OnCalendar": "weekly", "Persistent": "yes", "RandomizedDelaySec": "1h"},
+                    "[Install]": {"WantedBy": "timers.target"}}
 CP_USER = "usr/lib/sysusers.d/rikuri-control-plane.conf"
 CP_USER_LINES = ['u! rikuri-control - "Rikuri Node control plane; no login" - -']
 CP_USER_OVERRIDES = ("etc/sysusers.d/rikuri-control-plane.conf", "run/sysusers.d/rikuri-control-plane.conf")
@@ -926,7 +942,10 @@ def check_control_plane(root: str) -> list:
     found += _unit_found(root, CP_UNIT, CP_KEYS, "is not the control plane as its own user, with one capability")
     found += _unit_found(root, SCREEN_UNIT, SCREEN_KEYS, "is not the claim screen on tty2, as the control "
                                                          "plane's user, with no capability and no traffic")
-    for wants, unit in ((CP_WANTS, CP_UNIT), (SCREEN_WANTS, SCREEN_UNIT)):
+    found += _unit_found(root, SMOKE_UNIT, SMOKE_KEYS, "is not the smoke run as the control plane's user, "
+                                                       "writing nothing, with no capability and loopback only")
+    found += _unit_found(root, SMOKE_TIMER, SMOKE_TIMER_KEYS, "does not start the smoke run every week")
+    for wants, unit in ((CP_WANTS, CP_UNIT), (SCREEN_WANTS, SCREEN_UNIT), (SMOKE_TIMER_WANTS, SMOKE_TIMER)):
         problem = _enabled_problem(root, wants, unit)
         if problem:
             found.append(problem)

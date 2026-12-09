@@ -172,6 +172,33 @@ class Checks(unittest.TestCase):
         self.assertIn("error body", smoke.check_refused(resp(401, body=b"{}"), 401))
 
 
+class SharedDefinition(unittest.TestCase):
+    """B1: what to probe comes from the file the node's run embeds."""
+
+    def test_the_probe_lists_are_the_shared_files(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+                               "control-plane", "crates", "rikuri-control", "src", "smoke.json"),
+                  encoding="utf-8") as f:
+            shared = json.load(f)
+        self.assertEqual(smoke.COMPONENTS, shared["components"])
+        self.assertEqual(smoke.SECURE_ROUTES, shared["secure_routes"])
+        self.assertEqual(smoke.FIXED_FILES, shared["fixed_files"])
+        self.assertEqual(smoke.ASSET_TYPES, shared["asset_types"])
+        self.assertEqual(smoke.CSP_START, shared["csp_start"])
+        self.assertEqual(smoke.HOST, shared["host"])
+        self.assertEqual(smoke.CA_CERT, shared["ca_cert_file"])
+
+    def test_the_shared_file_still_says_what_ci_probed_before(self):
+        # The values the script held before B1, so moving them changed nothing.
+        self.assertEqual(smoke.COMPONENTS, ["bitcoind", "lnd", "os", "tor"])
+        self.assertEqual(smoke.SECURE_ROUTES, ["/setup", "/claim", "/signin", "/home", "/name"])
+        self.assertEqual(smoke.FIXED_FILES, ["/favicon.svg", "/licenses.txt"])
+        self.assertEqual(smoke.CSP_START, "default-src 'none';")
+        self.assertEqual(smoke.HOST, "localhost")
+        self.assertEqual(smoke.CA_CERT, "ca.crt.der")
+        self.assertEqual(sorted(smoke.ASSET_TYPES), ["css", "js", "svg", "txt", "woff2"])
+
+
 class Summary(unittest.TestCase):
     def run_summary(self, results):
         out = io.StringIO()

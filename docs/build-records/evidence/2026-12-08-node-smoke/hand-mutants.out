@@ -1,0 +1,37 @@
+ca: status not checked: CAUGHT
+state-folder CA compare inverted: CAUGHT
+state-folder CA check dropped: CAUGHT
+page marker ignored: CAUGHT
+csp not checked: CAUGHT
+frame options not checked: CAUGHT
+html fallback accepted: CAUGHT
+asset type not compared: CAUGHT
+svg body unchecked: CAUGHT
+redirect to http accepted: CAUGHT
+setup fingerprint not compared: CAUGHT
+setup names: localhost not required: CAUGHT
+status pid not compared: CAUGHT
+status components not compared: CAUGHT
+refusal status not compared: CAUGHT
+refusal body not required: CAUGHT
+loads-script: css enough: CAUGHT
+passed: empty run passes: CAUGHT
+exit code inverted: CAUGHT
+a failed fetch is not recorded: CAUGHT
+local: unspecified not mapped: CAUGHT
+content-length ignored: CAUGHT
+chunked not decoded: CAUGHT
+pem: any text accepted: CAUGHT
+evil host check skipped: SURVIVED
+definition load failure ignored: CAUGHT
+image: smoke unit not checked: CAUGHT
+image: timer not enabled-checked: CAUGHT
+image: loopback allow-list relaxed: CAUGHT
+smoke.py: fixed files back to a literal: CAUGHT
+smoke.py: routes back to a literal: CAUGHT
+--- batch 2
+evil host check skipped: CAUGHT
+foreign origin check skipped: CAUGHT
+no-session check skipped: CAUGHT
+csp not checked (compiling form): CAUGHT
+definition load not checked: CAUGHT

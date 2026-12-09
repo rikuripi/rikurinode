@@ -1,0 +1,38 @@
+## before the repair (the reviewed head's tests)
+# HEAD b31f343; uncommitted: (none; the repair stashed)
+1 dechunk < -> <=: SURVIVED
+2 dechunk + -> -: SURVIVED
+3 dechunk + -> *: SURVIVED
+4 EOF guard -> true: SURVIVED
+5 EOF guard -> false: SURVIVED
+6 take limit + -> -: SURVIVED
+7 take limit + -> *: SURVIVED
+8 EOF guard && -> ||: SURVIVED
+9 EOF guard == -> !=: SURVIVED
+10 EOF guard delete !: SURVIVED
+11 max check > -> ==: SURVIVED
+12 max check > -> >=: SURVIVED
+13 smoke_run -> ExitCode::default(): SURVIVED
+nit MAX_ANSWER * -> +: SURVIVED
+nit IPv6 unspecified guard -> true: SURVIVED
+## after the repair
+# HEAD b31f343; uncommitted:  3 files changed, 206 insertions(+), 3 deletions(-)
+1 dechunk < -> <=: CAUGHT
+2 dechunk + -> -: CAUGHT
+3 dechunk + -> *: CAUGHT
+4 EOF guard -> true: CAUGHT
+5 EOF guard -> false: CAUGHT
+6 take limit + -> -: CAUGHT
+7 take limit + -> *: CAUGHT
+8 EOF guard && -> ||: CAUGHT
+9 EOF guard == -> !=: CAUGHT
+10 EOF guard delete !: CAUGHT
+11 max check > -> ==: CAUGHT
+12 max check > -> >=: CAUGHT
+13 smoke_run -> ExitCode::default(): CAUGHT
+nit MAX_ANSWER * -> +: CAUGHT
+nit IPv6 unspecified guard -> true: CAUGHT
+ M apps/rikuri-control-plane/src/main.rs
+ M crates/rikuri-control/src/smoke.rs
+ M ../docs/build-records/2026-12-08-node-smoke.md
+?? ../docs/build-records/evidence/2026-12-08-node-smoke/repair2-mutants.sh.txt

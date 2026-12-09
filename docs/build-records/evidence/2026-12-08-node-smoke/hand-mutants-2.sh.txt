@@ -1,0 +1,12 @@
+#!/bin/bash
+# B1 hand mutants, batch 2: the survivor of batch 1 and its siblings, and a
+# compiling form of the CSP mutant (batch 1's used a method that does not exist).
+cd /home/hermes/wt/rikurinode-node-smoke/control-plane || exit 1
+M="bash /home/hermes/.hermes/skills/software-development/rikuri-verifier/scripts/mutate.sh"
+F=crates/rikuri-control/src/smoke.rs
+T=(-- bash -c 'SAFE_RUN_ALLOW_NO_NAMESPACE=1 ../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked -p rikuri-control --lib smoke:: && SAFE_RUN_ALLOW_NO_NAMESPACE=1 ../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked -p rikuri-control --test smoke')
+$M "evil host check skipped" $F 'r.record(name, check_refused(&got, 421));' 'r.record(name, None);' "${T[@]}"
+$M "foreign origin check skipped" $F 'r.record(name, check_refused(&got, 403));' 'r.record(name, None);' "${T[@]}"
+$M "no-session check skipped" $F 'r.record(name, check_refused(&got, 401));' 'r.record(name, None);' "${T[@]}"
+$M "csp not checked (compiling form)" $F '.is_some_and(|v| v.starts_with(csp.as_str()))' '.is_some_and(|v| v.starts_with(""))' "${T[@]}"
+$M "definition load not checked" $F 'if let Err(e) = load() {' 'if let Err(e) = Err::<(), &str>("x").and(load().map(|_| ())) {' "${T[@]}"

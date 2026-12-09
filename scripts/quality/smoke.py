@@ -43,20 +43,22 @@ import sys
 import tempfile
 import time
 
-CA_CERT = "ca.crt.der"  # control-plane/crates/rikuri-control/src/tls.rs CA_CERT
-# The type each built file is served with (rikuri-control build.rs content_type).
-ASSET_TYPES = {
-    "js": "text/javascript; charset=utf-8",
-    "css": "text/css; charset=utf-8",
-    "woff2": "font/woff2",
-    "svg": "image/svg+xml",
-    "txt": "text/plain; charset=utf-8",
-}
-COMPONENTS = ["bitcoind", "lnd", "os", "tor"]  # status.rs Component::ALL
-CSP_START = "default-src 'none';"  # ui.rs CSP
-HOST = "localhost"  # always one of the node's names (config.rs)
-# The secure page's routes besides "/" (ui.rs secure_routes).
-SECURE_ROUTES = ["/setup", "/claim", "/signin", "/home", "/name"]
+# What to probe, shared with the node's own run (`rikuri-control-plane smoke`,
+# smoke.rs), whose tests hold it to the code it describes (B1, record
+# docs/build-records/2026-12-08-node-smoke.md).
+DEFINITION_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..",
+    "control-plane", "crates", "rikuri-control", "src", "smoke.json",
+)
+with open(DEFINITION_FILE, encoding="utf-8") as _f:
+    DEFINITION = json.load(_f)
+CA_CERT = DEFINITION["ca_cert_file"]  # tls.rs CA_CERT
+ASSET_TYPES = DEFINITION["asset_types"]  # build.rs content_type
+COMPONENTS = DEFINITION["components"]  # status.rs Component::ALL
+CSP_START = DEFINITION["csp_start"]  # ui.rs CSP
+HOST = DEFINITION["host"]  # always one of the node's names (config.rs)
+SECURE_ROUTES = DEFINITION["secure_routes"]  # ui.rs secure_routes, besides "/"
+FIXED_FILES = DEFINITION["fixed_files"]  # ui.rs shared routes
 START_SECONDS = 60
 # The lines main.rs logs at info once a listener is bound, and the field that
 # holds the address the system gave it.
@@ -359,7 +361,7 @@ def _probe(https, http_addr, state_dir, pid, out, record):
     for route in SECURE_ROUTES:
         record(f"HTTPS {route} is the setup page",
                check_page(fetch(secure, "GET", route, host_tls), "secure"))
-    for path in ("/favicon.svg", "/licenses.txt"):
+    for path in FIXED_FILES:
         record(f"HTTPS {path}", check_asset(fetch(secure, "GET", path, host_tls), path))
     setup = fetch(secure, "GET", "/api/setup", host_tls)
     record("HTTPS /api/setup reports the served CA and the node's names", check_setup(setup, ca_fp))

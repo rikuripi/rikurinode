@@ -1,0 +1,27 @@
+# Repair 2 (verifier round 2, findings 1-13 and two nits): the round's
+# surviving mutants, by hand. Run from control-plane/ as:
+#   bash repair2-mutants.sh.txt
+# once with the repair stashed (the reviewed head b31f343's tests: expect
+# SURVIVED) and once with it (expect CAUGHT).
+S=~/.hermes/skills/software-development/rikuri-verifier/scripts
+SM=crates/rikuri-control/src/smoke.rs
+MAIN=apps/rikuri-control-plane/src/main.rs
+T="../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked --offline -p rikuri-control --lib"
+TB="../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked --offline -p rikuri-control-plane"
+echo "# HEAD $(git rev-parse --short HEAD); uncommitted: $(git diff --stat | tail -1)"
+m() { bash $S/mutate.sh "$@"; }
+m "1 dechunk < -> <=" $SM 'if rest.len() < size + 2 {' 'if rest.len() <= size + 2 {' -- $T
+m "2 dechunk + -> -" $SM 'if rest.len() < size + 2 {' 'if rest.len() < size - 2 {' -- $T
+m "3 dechunk + -> *" $SM 'if rest.len() < size + 2 {' 'if rest.len() < size * 2 {' -- $T
+m "4 EOF guard -> true" $SM 'if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() =>' 'if true =>' -- $T
+m "5 EOF guard -> false" $SM 'if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() =>' 'if false =>' -- $T
+m "6 take limit + -> -" $SM '.take(MAX_ANSWER as u64 + 1)' '.take(MAX_ANSWER as u64 - 1)' -- $T
+m "7 take limit + -> *" $SM '.take(MAX_ANSWER as u64 + 1)' '.take(MAX_ANSWER as u64 * 1)' -- $T
+m "8 EOF guard && -> ||" $SM 'UnexpectedEof && !raw.is_empty()' 'UnexpectedEof || !raw.is_empty()' -- $T
+m "9 EOF guard == -> !=" $SM 'e.kind() == std::io::ErrorKind::UnexpectedEof' 'e.kind() != std::io::ErrorKind::UnexpectedEof' -- $T
+m "10 EOF guard delete !" $SM '&& !raw.is_empty()' '&& raw.is_empty()' -- $T
+m "11 max check > -> ==" $SM 'if raw.len() > MAX_ANSWER {' 'if raw.len() == MAX_ANSWER {' -- $T
+m "12 max check > -> >=" $SM 'if raw.len() > MAX_ANSWER {' 'if raw.len() >= MAX_ANSWER {' -- $T
+m "13 smoke_run -> ExitCode::default()" $MAIN 'fn smoke_run() -> ExitCode {' 'fn smoke_run() -> ExitCode { if true { return ExitCode::default(); }' -- $TB
+m "nit MAX_ANSWER * -> +" $SM 'const MAX_ANSWER: usize = 8 * 1024 * 1024;' 'const MAX_ANSWER: usize = 8 + 1024 * 1024;' -- $T
+m "nit IPv6 unspecified guard -> true" $SM 'std::net::IpAddr::V6(v6) if v6.is_unspecified() =>' 'std::net::IpAddr::V6(v6) if v6.is_unspecified() || true =>' -- $T

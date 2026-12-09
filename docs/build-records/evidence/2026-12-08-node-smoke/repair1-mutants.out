@@ -1,0 +1,7 @@
+# HEAD eac8a76 plus the repair, uncommitted at run time:  2 files changed, 48 insertions(+), 19 deletions(-)
+unlisted literal /extra route in secure_routes: CAUGHT
+a page added to SECURE_PAGE_ROUTES, not to smoke.json: CAUGHT
+a page dropped from SECURE_PAGE_ROUTES, still in smoke.json: CAUGHT
+a file added to FIXED_FILES, not to smoke.json: CAUGHT
+a page dropped from smoke.json only: CAUGHT
+a literal fixed-file route in shared: CAUGHT

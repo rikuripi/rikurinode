@@ -1,0 +1,42 @@
+# The node's weekly smoke run (B1): the control plane's own program probes the
+# running daemon on loopback, every port, page and API answer by its marker,
+# with the CA in its state folder (control-plane/crates/rikuri-control/src/smoke.rs).
+# Started by rikuri-smoke.timer. As the control plane's user, to read its CA;
+# no state directory and ProtectSystem=strict, so it writes nothing; no
+# capability; traffic to loopback only. A failed run leaves this unit failed,
+# its lines in the journal. Each key appears once, as image/check_image_root.py
+# requires (a closed world). Record: docs/build-records/2026-12-08-node-smoke.md
+[Unit]
+Description=Rikuri Node smoke run (the control plane probes itself)
+After=rikuri-control-plane.service
+
+[Service]
+Type=oneshot
+User=rikuri-control
+Group=rikuri-control
+ExecStart=/usr/bin/rikuri-control-plane smoke
+Environment=RIKURI_LISTEN=0.0.0.0:443 RIKURI_HTTP_LISTEN=0.0.0.0:80 RIKURI_STATE_DIR=/var/lib/rikuri/control-plane
+CapabilityBoundingSet=
+PrivateDevices=yes
+IPAddressAllow=localhost
+IPAddressDeny=any
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

@@ -1,0 +1,8 @@
+test a_healthy_node_passes_every_check ... ok
+test another_nodes_https_fails_the_handshake ... ok
+test another_nodes_state_folder_fails_the_ca_check ... ok
+test nothing_listening_fails_and_says_why ... ok
+test a_claimed_node_passes_every_check ... ok
+test another_process_fails_the_status_check ... ok
+test each_refusal_the_daemon_drops_fails_its_own_check ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s

@@ -1,0 +1,22 @@
+# Repair 1 (verifier finding I1): hand mutants after the fix.
+# Run from control-plane/ as: bash repair1-mutants.sh.txt
+S=~/.hermes/skills/software-development/rikuri-verifier/scripts
+UI=crates/rikuri-control/src/ui.rs
+JSON=crates/rikuri-control/src/smoke.json
+T="../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked --offline -p rikuri-control --lib"
+echo "# HEAD $(git rev-parse --short HEAD) plus the repair, uncommitted at run time: $(git diff --stat | tail -1)"
+# The finding's own case, as before the fix: a literal route besides the list.
+bash $S/mutate.sh "unlisted literal /extra route in secure_routes" $UI \
+  'let mut router = Router::new().route("/", get(secure_page));' \
+  'let mut router = Router::new().route("/", get(secure_page)).route("/extra", get(secure_page));' -- $T
+bash $S/mutate.sh "a page added to SECURE_PAGE_ROUTES, not to smoke.json" $UI \
+  '"/home", "/name"]' '"/home", "/name", "/extra"]' -- $T
+bash $S/mutate.sh "a page dropped from SECURE_PAGE_ROUTES, still in smoke.json" $UI \
+  '"/home", "/name"]' '"/home"]' -- $T
+bash $S/mutate.sh "a file added to FIXED_FILES, not to smoke.json" $UI \
+  '&["/favicon.svg", "/licenses.txt"]' '&["/favicon.svg", "/licenses.txt", "/robots.txt"]' -- $T
+bash $S/mutate.sh "a page dropped from smoke.json only" $JSON \
+  '"/home", "/name"]' '"/home"]' -- $T
+bash $S/mutate.sh "a literal fixed-file route in shared" $UI \
+  'let mut router = router.route("/assets/{*rest}", get(asset));' \
+  'let mut router = router.route("/assets/{*rest}", get(asset)).route("/robots.txt", get(asset));' -- $T
