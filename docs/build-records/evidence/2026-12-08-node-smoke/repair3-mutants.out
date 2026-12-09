@@ -1,0 +1,8 @@
+exact match back to an https prefix: CAUGHT
+prefix match of the wanted URL: CAUGHT
+443 never drops the port: CAUGHT
+443 test inverted: CAUGHT
+path not required: CAUGHT
+host not required: CAUGHT
+probe passes the plain port: CAUGHT
+check result dropped: CAUGHT

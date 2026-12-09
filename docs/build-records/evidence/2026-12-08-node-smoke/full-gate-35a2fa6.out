@@ -1,0 +1,1227 @@
+$ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh   # at 35a2fa6, this server; exit 1 (step 10); passing test lines dropped
+
+== 1/11 pinned tools
+
+== 2/11 AI-session guard: wired to the tools in its matcher, hooks on; policy as generated; every example and failure mode
+...fix-lock ENGAGED for docs/build-records/a.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/a.md)
+fix-lock ENGAGED for docs/build-records/b.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/b.md)
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/x.md)
+usage: guard.py fix-lock on <build-record> | off [--session <id> | --global] | status
+.fix-lock NOT engaged — cannot read /home/hermes/.hermes/cache/scratch/tmp_x4ypg1z/guard-config.json: guard-config.json: 'fix_lock_preflight' must be a list of argv lists, e.g. [["node", "scripts/quality-ratchet.mjs"]]
+Nothing was changed. Fix it first, then engage.
+.fix-lock NOT engaged — preflight /home/hermes/.hermes/installs/019d0d114d22b7e6/environments/1ec14a1d7ab9451483e633e7a11269cc/venv/bin/python3 -c import sys; sys.exit(3) failed (exit 3):
+
+Nothing was changed. Fix it first, then engage.
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+.fix-lock ENGAGED for docs/build-records/x.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+..............................................................fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+..fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/a.md)
+...fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/b.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/owner.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+fix-lock released (docs/build-records/b.md)
+fix-lock released (docs/build-records/a.md)
+fix-lock released (docs/build-records/owner.md)
+...fix-lock ENGAGED for docs/build-records/a.md (this session) — test files, inline tests and baselines are now read-only
+fix-lock ENGAGED for docs/build-records/b.md (this session) — test files, inline tests and baselines are now read-only
+.fix-lock ENGAGED for docs/build-records/owner.md (EVERY session (global lock)) — test files, inline tests and baselines are now read-only
+.......profile: stable
+profile: stable -> development
+profile: development -> stable
+usage: guard.py profile [stable | development]
+.....
+----------------------------------------------------------------------
+Ran 91 tests in 27.881s
+
+OK
+
+== 3/11 the quality tools' own tests (hygiene, guard wiring, guard policy, test-safety layer), and the OS image check's
+................................................claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions must be an object
+.claude/settings.local.json: permissions.allow must be a list of rules
+.claude/settings.local.json: env must be an object
+.claude/settings.local.json: hooks must be an object
+.claude/settings.local.json: hooks.PreToolUse must be a list
+.claude/settings.local.json: permissions.defaultMode ["default"] is not one this check allows (allowed: acceptEdits, default, manual, plan)
+.claude/settings.local.json: permissions.defaultMode {"default": true} is not one this check allows (allowed: acceptEdits, default, manual, plan)
+..claude/settings.local.json: apiKeyHelper is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: statusLine is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: fileSuggestion is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: enabledPlugins is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: extraKnownMarketplaces is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: enableAllProjectMcpServers is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: otelHeadersHelper is not a settings key this check knows to leave the guard and the sandbox alone
+.claude/settings.local.json: newKey is not a settings key this check knows to leave the guard and the sandbox alone
+.....claude/settings.local.json: the local settings may not add a PreToolUse hook
+.claude/settings.local.json: the local settings may not add a PreToolUse hook
+.claude/settings.local.json: a PermissionRequest hook could answer the guard's ask
+.claude/settings.local.json: a Stop hook is refused: only the guard's PreToolUse hook is wired here (a hook may run a command, a prompt, an agent, an HTTP request or an MCP tool)
+....claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions.allow Edit(//home/junc/rikuri/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch(domain:*): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+...claude/settings.local.json: env.CLAUDE_CODE_DISABLE_SANDBOX names the sandbox or hooks
+.claude/settings.local.json: env.SANDBOX_RUNTIME names the sandbox or hooks
+.claude/settings.local.json: env.CLAUDE_CODE_HOOKS names the sandbox or hooks
+...claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+.claude/settings.local.json: permissions.additionalDirectories is refused: it adds directories to the permission scope
+.....claude/settings.local.json: permissions.allow Edit: no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Edit(//home/junc/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Write(/tmp/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow MultiEdit(**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow NotebookEdit(**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch: no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow WebFetch(domain:*): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+.claude/settings.local.json: permissions.allow Read(//home/junc/rikuri/**): no allow rule for Edit, MultiEdit, NotebookEdit, Read, WebFetch, Write here (the settings schema merges Edit allow rules into the sandbox's writable paths and WebFetch ones into its domains; the others are refused as a precaution)
+...claude/settings.local.json: disableAllHooks is set — no hook runs, the guard included
+.....claude/settings.local.json: the local settings may not set the sandbox (only .claude/settings.json does)
+./dev/null: cannot read the settings (Expecting value: line 1 column 1 (char 0))
+............................................................................................................................................................/home/hermes/.hermes/tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 503: 'down'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.................................
+----------------------------------------------------------------------
+Ran 259 tests in 30.676s
+
+OK
+rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 1790050000); no clean shutdown after the last heartbeat at 1790050000
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-o48t7gly/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: this boot's cause could not be written to /home/hermes/.hermes/cache/scratch/boot-cause-o48t7gly/run/rikuri-boot-cause/this-boot.json ([Errno 17] File exists: '/home/hermes/.hermes/cache/scratch/boot-cause-o48t7gly/run/rikuri-boot-cause'); the owner will be told it is unknown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; the heartbeat cannot be read: Too many levels of symbolic links
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: this boot (11111111-1111-4111-8111-111111111111) is already recorded
+.rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-po8ly0zd/var/lib/rikuri/boot-cause/history.jsonl cannot be read (not a regular file); nothing recorded
+rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-po8ly0zd/var/lib/rikuri/boot-cause/history.jsonl cannot be read (longer than 4194304 bytes); nothing recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-ph18utdl/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: update-applied (last alive at 2000); the deployment changed from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-zeqwj2ry/var/lib/rikuri/boot-cause/shutdown
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-cgeb0t12/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 2600); no clean shutdown after the last heartbeat at 2600
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat
+.rikuri-boot-cause: the boot id cannot be read; nothing recorded
+rikuri-boot-cause: the boot id cannot be read; no shutdown mark written
+.rikuri-boot-cause: the history /home/hermes/.hermes/cache/scratch/boot-cause-0__hznj6/var/lib/rikuri/boot-cause/history.jsonl cannot be read (not a regular file); nothing recorded
+rikuri-boot-cause: the boot id cannot be read; nothing recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: power-cut (last alive at 2600); no clean shutdown after the last heartbeat at 2600
+.rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-6vbjwxkh/var/lib/rikuri/boot-cause/shutdown
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-4q287ug_/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: the last boot ended: clean (last alive at 1500); the last boot shut down cleanly at 1500; no heartbeat
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: clean shutdown of boot 11111111-1111-4111-8111-111111111111 marked in /home/hermes/.hermes/cache/scratch/boot-cause-h8d7_91v/var/lib/rikuri/boot-cause/shutdown
+rikuri-boot-cause: this boot (11111111-1111-4111-8111-111111111111) is already recorded
+.rikuri-boot-cause: the last boot ended: first-boot; no record of an earlier boot
+rikuri-boot-cause: the last boot ended: unknown; no clean shutdown, and no heartbeat from the last boot; no heartbeat; 1 history line(s) did not read
+............................rikuri-boot-cause: FAILED to write the shutdown mark: [Errno 30] Read-only file system
+.rikuri-boot-cause: FAILED to record why the last boot ended: RuntimeError('boom')
+.usage: boot-cause boot|shutdown
+usage: boot-cause boot|shutdown
+usage: boot-cause boot|shutdown
+........................................................................................................................................................................................................................................................rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpk7cuumm3/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpk7cuumm3/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpk7cuumm3/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpk7cuumm3/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpk7cuumm3/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpk7cuumm3/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: the deployment of update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not in /home/hermes/.hermes/cache/scratch/tmpk7cuumm3/sysroot/ostree/deploy/default/deploy/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0 (cancelled during the shutdown, or unreadable); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpd7xdvbfm/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpd7xdvbfm/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpd7xdvbfm/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+.rikuri-unapplied-update: FAILED to arm boot_counter (exit 1); boots counted as greenboot counts them
+.rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: no update noted at this shutdown; nothing to arm
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+rikuri-unapplied-update: unknown: the note /home/hermes/.hermes/cache/scratch/tmpcw0lee9d/run/rikuri-boot-counter/staged is not one digest and its deployment; nothing armed
+.rikuri-unapplied-update: the trigger 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' no longer names the noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing armed
+.rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmpmav7v5k7/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=failed Result=exit-code ActiveEnterTimestampMonotonic=1500000 InactiveEnterTimestampMonotonic=9000000); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=inactive Result=success ActiveEnterTimestampMonotonic=0 InactiveEnterTimestampMonotonic=0); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (ActiveState=active Result=success ActiveEnterTimestampMonotonic=1500000 InactiveEnterTimestampMonotonic=9000000); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (kept staged: locked for finalization, downloaded only); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmplaxho0fs/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+rikuri-unapplied-update: ostree's finalize did not take update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (its staged state /home/hermes/.hermes/cache/scratch/tmplaxho0fs/ostree-run/staged-deployment not known); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: the trigger '' no longer names the noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing armed
+.rikuri-unapplied-update: no update noted at this shutdown; nothing to arm
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: armed boot_counter=3 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, applied: every boot of it counts from its first
+.rikuri-unapplied-update: ostree did not finish applying update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (systemctl exit 1); nothing armed: the image the node keeps is not counted
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); boots counted as greenboot counts them
+..............................rikuri-unapplied-update: FAILED to note update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in /home/hermes/.hermes/cache/scratch/tmpm58zwg6k/run/rikuri-boot-counter/staged: [Errno 20] Not a directory: '/home/hermes/.hermes/cache/scratch/tmpm58zwg6k/run/rikuri-boot-counter'; nothing will be armed
+.rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+.rikuri-unapplied-update: the trigger sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc does not name the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted
+.rikuri-unapplied-update: bootc status names no deployment for the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted, so nothing will be armed
+rikuri-unapplied-update: bootc status names no deployment for the staged update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; nothing noted, so nothing will be armed
+.rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpzjxlyqia/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpzjxlyqia/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpzjxlyqia/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+rikuri-unapplied-update: ostree's staged state /home/hermes/.hermes/cache/scratch/tmpzjxlyqia/ostree-run/staged-deployment is not its file; nothing noted, so nothing will be armed
+.rikuri-unapplied-update: no rollback trigger set; nothing to note
+.rikuri-unapplied-update: noted update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; its counter is armed once ostree has applied it
+...rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); nothing noted, so nothing will be armed
+.rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+rikuri-unapplied-update: nothing staged at this shutdown (or bootc status unreadable); nothing noted
+.....rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+..rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp6qllr5ho/lib/rikuri/update-not-applied
+rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp6qllr5ho/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpozbijhyh/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to remount /boot writable (exit 32); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to clear greenboot_next_deployment_id (exit 1); greenboot will roll this healthy node back
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); greenboot decides
+.rikuri-unapplied-update: cannot read /boot/grub2/grubenv (exit 1); greenboot decides
+.rikuri-unapplied-update: unknown: no deployments listed
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: no rollback trigger set; nothing to do
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+rikuri-unapplied-update: no rollback trigger set; nothing to do
+rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: FAILED to remount /boot writable (exit 32); greenboot will roll this healthy node back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmprsm781qd/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpmw95bgqz/lib/rikuri/update-not-applied
+..rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp_ua3_1ve/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: unknown: no deployments listed
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmpms9p6ye4/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: this boot followed a clean; it counts
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: FAILED to give back a boot (exit 1); this boot counts against update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 1 -> 2 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmpazdyn9oh/lib/rikuri/boot-count-given-back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: given back, but the record /home/hermes/.hermes/cache/scratch/tmpjp1tgg0t/lib/rikuri/boot-count-given-back could not be written: [Errno 21] Is a directory: '/home/hermes/.hermes/cache/scratch/tmpjp1tgg0t/lib/rikuri/boot-count-given-back'
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa was never applied: the default deployment sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb booted unchanged
+rikuri-unapplied-update: cleared greenboot_next_deployment_id; the node stays on sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; recorded in /home/hermes/.hermes/cache/scratch/tmp0tmrz0xc/lib/rikuri/update-not-applied
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: boot_counter not set: greenboot is not counting; nothing to give back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 0 -> 1 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmpfdnjip9q/lib/rikuri/boot-count-given-back
+.rikuri-unapplied-update: update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa booted and is on trial; greenboot decides
+rikuri-unapplied-update: a first power cut in a row (the boot before followed a update-applied): given back
+rikuri-unapplied-update: boot_counter 1 -> 2 for update sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; recorded in /home/hermes/.hermes/cache/scratch/tmpwmu9686a/lib/rikuri/boot-count-given-back
+.......................................................### Install test
+....................................................................................................................................................................................................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 871 tests in 36.313s
+
+OK
+
+== 4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors
+debt-ratchet: rust_lint_allows: 11 (floor 11) in 53 files
+debt-ratchet: rust_ignored_tests: 0 (floor 0) in 53 files
+debt-ratchet: python_test_skips: 4 (floor 4) in 40 files
+debt-ratchet: python_noqa: 36 (floor 36) in 40 files
+debt-ratchet: python_shell_calls: 2 (floor 2) in 40 files
+debt-ratchet: ts_suppressions: 0 (floor 0) in 38 files
+debt-ratchet: ts_any: 0 (floor 0) in 38 files
+debt-ratchet: ui_test_skips: 0 (floor 0) in 30 files
+debt-ratchet: shellcheck_disables: 0 (floor 0) in 12 files
+debt-ratchet: todo_markers: 0 (floor 0) in 143 files
+debt-ratchet: ok, 10 counters at their floors
+
+== 5/11 shell lint
+
+== 6/11 whitespace errors in every tracked file, committed or not
+
+== 7/11 secret scan of history
+[90m1:10AM[0m [32mINF[0m [1m953 commits scanned.[0m
+[90m1:10AM[0m [32mINF[0m [1mscanned ~24056923 bytes (24.06 MB) in 1.6s[0m
+[90m1:10AM[0m [32mINF[0m [1mno leaks found[0m
+
+== 8/11 the setup pages: locked packages, type check and build, then the render tests at phone, tablet and desktop widths (pinned images, no network after the install)
+
+added 53 packages in 2s
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm_audit: npm audit: 0 advisories, all recorded exceptions
+
+> rikuri-ui@0.0.0 check
+> svelte-check --fail-on-warnings
+
+Loading svelte-check in workspace: /ui
+Getting Svelte diagnostics...
+
+svelte-check found 0 errors and 0 warnings
+
+> rikuri-ui@0.0.0 build
+> vite build
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./src/csp" without a file extension (vite.config.ts:7:21). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+vite v8.3.5 building client environment for production...
+transforming...
+✓ 134 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                       0.65 kB │ gzip:  0.35 kB
+dist/cert.html                                        0.68 kB │ gzip:  0.37 kB
+dist/assets/fredoka-latin-600-normal-C4zohCW5.woff2  16.46 kB
+dist/assets/inter-latin-400-normal-C38fXH4l.woff2    23.66 kB
+dist/assets/inter-latin-600-normal-LgqL8muc.woff2    24.45 kB
+dist/assets/cert-D_X7HbnA.css                         2.07 kB │ gzip:  0.67 kB
+dist/assets/Header-B4NU95sj.css                       3.90 kB │ gzip:  1.29 kB
+dist/assets/index-B0k95Qy3.css                        5.49 kB │ gzip:  1.08 kB
+dist/assets/cert-DUF3nrbJ.js                          2.44 kB │ gzip:  1.20 kB
+dist/assets/index-DkZf2fqs.js                        23.05 kB │ gzip:  7.35 kB
+dist/assets/Header-Djs2dTo7.js                       50.79 kB │ gzip: 19.47 kB
+
+✓ built in 367ms
+
+> rikuri-ui@0.0.0 test:render
+> playwright test
+
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./src/csp" without a file extension (vite.config.ts:7:21). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+Running 607 tests using 2 workers
+
+  ✓    1 [text] › tests/text-keys.spec.ts:23:1 › English is shipped (6ms)
+  ✓    3 [text] › tests/text-keys.spec.ts:27:1 › every language has exactly English's keys, none empty (5ms)
+  ✓    4 [text] › tests/text-keys.spec.ts:36:1 › every key the code uses exists, and every key is used (7ms)
+  ✓    2 [phone] › tests/owner.spec.ts:91:3 › the secure page leads on by the node's state › an unclaimed node: to the claim (668ms)
+  ✓    6 [phone] › tests/owner.spec.ts:97:3 › the secure page leads on by the node's state › a claimed node, signed out: to sign-in (150ms)
+  ✓    7 [phone] › tests/owner.spec.ts:104:3 › the secure page leads on by the node's state › a claimed node, signed in: to the node (156ms)
+  ✓    5 [phone] › tests/render.spec.ts:44:3 › the certificate screen › offers the certificate, a guide per device, and the way on (1.0s)
+  ✓    9 [phone] › tests/render.spec.ts:64:3 › the certificate screen › never asks for anything and never calls the API (183ms)
+  ✓    8 [phone] › tests/owner.spec.ts:112:3 › the claim › asks for the code and a password typed twice, with the rule, the tip and the warning (228ms)
+  ✓   10 [phone] › tests/render.spec.ts:75:3 › the secure page › says the connection is private, and how to check it against the node (193ms)
+  ✓   12 [phone] › tests/render.spec.ts:88:3 › the secure page › never shows the fingerprint itself: only the browser can vouch for it (154ms)
+  ✓   11 [phone] › tests/owner.spec.ts:131:3 › the claim › submits only when the rule holds and both passwords match (352ms)
+  ✓   13 [phone] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "done" (186ms)
+  ✓   14 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: the fingerprint (275ms)
+  ✓   15 [phone] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "armed" (165ms)
+  ✓   17 [phone] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "expired" (170ms)
+  ✓   16 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a fingerprint line (260ms)
+  ✓   18 [phone] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "retired" (180ms)
+  ✓   19 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: nine symbols (236ms)
+  ✓   20 [phone] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "unarmed" (174ms)
+  ✓   21 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: eleven symbols (267ms)
+  ✓   22 [phone] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API fails, never a default (183ms)
+  ✓   23 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a zero (220ms)
+  ✓   24 [phone] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API is unreachable, never a default (183ms)
+  ✓   26 [phone] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the reply is not a setup report, never a default (186ms)
+  ✓   25 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a one (221ms)
+  ✓   27 [phone] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the claim state is unknown to this page, never a default (182ms)
+  ✓   28 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an O (205ms)
+  ✓   29 [phone] › tests/render.spec.ts:133:3 › the fingerprint check › sends the reader to the CA they installed, by its name, never to the server certificate (220ms)
+  ✓   30 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an I (252ms)
+  ✓   31 [phone] › tests/render.spec.ts:151:5 › the node's policy › /cert.html is drawn under the CSP the node sends, with no violation (194ms)
+  ✓   32 [phone] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an L (222ms)
+  ✓   33 [phone] › tests/render.spec.ts:151:5 › the node's policy › / is drawn under the CSP the node sends, with no violation (171ms)
+  ✓   34 [phone] › tests/owner.spec.ts:176:3 › the claim › no hint while the code is empty, and none for a code the node could take (199ms)
+  ✓   36 [phone] › tests/owner.spec.ts:184:3 › the claim › a code half typed is not scolded until the field is left (171ms)
+  ✓   35 [phone] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (light) (322ms)
+  ✓   37 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: ABCD-EFGH-JK (198ms)
+  ✓   38 [phone] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (dark) (265ms)
+  ✓   39 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: MNPQ-RSTU-VW (199ms)
+  ✓   40 [phone] › tests/render.spec.ts:192:3 › the theme › dark and light differ (168ms)
+  ✓   41 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: XYZ2-3456-78 (173ms)
+  ✓   42 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9ABC-DEFG-HJ (172ms)
+  ✓   43 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: abcd-efgh-jk (198ms)
+  ✓   44 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: mnpq-rstu-vw (188ms)
+  ✓   46 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: xyz2-3456-78 (288ms)
+  ✓   47 [phone] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9abc-defg-hj (155ms)
+  ✓   48 [phone] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: k7qm-4xd9-tr (270ms)
+  ✓   49 [phone] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM 4XD9 TR (251ms)
+  ✓   50 [phone] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM4XD9TR (289ms)
+  ✓   51 [phone] › tests/owner.spec.ts:224:3 › the claim › the words say the fingerprint is not the code, and only the newest code works (1ms)
+  ✓   52 [phone] › tests/owner.spec.ts:230:3 › the claim › the rule counts characters, as the node does, not bytes (176ms)
+  ✓   53 [phone] › tests/owner.spec.ts:239:3 › the claim › the show toggle reveals the passwords and hides them again (196ms)
+  ✓   54 [phone] › tests/owner.spec.ts:249:3 › the claim › a claim sends the code and password once, in the body only, and opens the node (301ms)
+  ✓   55 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a wrong code (258ms)
+  ✓   56 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an already claimed node (260ms)
+  ✓   57 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: the password rule (234ms)
+  ✓   58 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a server failure (244ms)
+  ✓   59 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: no answer (245ms)
+  ✓   45 [phone-webkit] › tests/owner.spec.ts:91:3 › the secure page leads on by the node's state › an unclaimed node: to the claim (1.3s)
+  ✓   60 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an answer that is not the API's (288ms)
+  ✓   61 [phone-webkit] › tests/owner.spec.ts:97:3 › the secure page leads on by the node's state › a claimed node, signed out: to sign-in (519ms)
+  ✓   62 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body too large (372ms)
+  ✓   64 [phone] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body the node cannot read (289ms)
+  ✓   63 [phone-webkit] › tests/owner.spec.ts:104:3 › the secure page leads on by the node's state › a claimed node, signed in: to the node (569ms)
+  ✓   65 [phone] › tests/owner.spec.ts:300:3 › the claim › the node's own words for the password rule are shown (350ms)
+  ✓   67 [phone] › tests/owner.spec.ts:309:3 › the claim › too many tries: the form waits the seconds the node says, counting down (409ms)
+  ✓   66 [phone-webkit] › tests/owner.spec.ts:112:3 › the claim › asks for the code and a password typed twice, with the rule, the tip and the warning (792ms)
+  ✓   68 [phone] › tests/owner.spec.ts:328:3 › the claim › a node already claimed says so on arrival and leads to sign-in (241ms)
+  ✓   70 [phone] › tests/owner.spec.ts:338:3 › sign-in › asks for the password, as a current password (200ms)
+  ✓   71 [phone] › tests/owner.spec.ts:347:3 › sign-in › a right password opens the node; the password is sent once, in the body (358ms)
+  ✓   69 [phone-webkit] › tests/owner.spec.ts:131:3 › the claim › submits only when the rule holds and both passwords match (790ms)
+  ✓   72 [phone] › tests/owner.spec.ts:363:3 › sign-in › a wrong password is said plainly, and the field is cleared (242ms)
+  ✓   74 [phone] › tests/owner.spec.ts:372:3 › sign-in › too many tries: the form waits (263ms)
+  ✓   73 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: the fingerprint (546ms)
+  ✓   75 [phone] › tests/owner.spec.ts:390:3 › sign-in › too many tries: the pass from the node's screen gets past the wait (445ms)
+  ✓   76 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a fingerprint line (561ms)
+  ✓   77 [phone] › tests/owner.spec.ts:420:3 › sign-in › a refused sign-in with a pass says the password or the pass is wrong (389ms)
+  ✓   79 [phone] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a server failure (242ms)
+  ✓   78 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: nine symbols (511ms)
+  ✓   80 [phone] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: no answer (270ms)
+  ✓   82 [phone] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: an answer that is not the API's (253ms)
+  ✓   81 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: eleven symbols (573ms)
+  ✓   83 [phone] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body too large (279ms)
+  ✓   85 [phone] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body the node cannot read (246ms)
+  ✓   86 [phone] › tests/owner.spec.ts:459:3 › sign-in › an unclaimed node leads to the claim instead (181ms)
+  ✓   84 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a zero (534ms)
+  ✓   87 [phone] › tests/owner.spec.ts:468:3 › the node, signed in › says it is yours, until when, and signs out with the CSRF token (318ms)
+  ✓   89 [phone] › tests/owner.spec.ts:486:3 › the node, signed in › signed out already: to sign-in (223ms)
+  ✓   88 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a one (512ms)
+  ✓   90 [phone] › tests/owner.spec.ts:492:3 › the node, signed in › a sign-out that fails is said, and the page stays (247ms)
+  ✓   91 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an O (510ms)
+  ✓   92 [phone] › tests/owner.spec.ts:504:3 › the node, signed in › a sign-out with no answer is said, and the page stays (270ms)
+  ✓   94 [phone] › tests/owner.spec.ts:512:3 › the node, signed in › a sign-out of a session that has already ended: to sign-in (296ms)
+  ✓   93 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an I (461ms)
+  ✓   95 [phone] › tests/owner.spec.ts:525:1 › the secure page guesses no way on when the session cannot be read (162ms)
+  ✓   97 [phone] › tests/owner.spec.ts:542:3 › /claim fits, with every control at least 44 px, under the node's CSP (182ms)
+  ✓   98 [phone] › tests/owner.spec.ts:542:3 › /signin fits, with every control at least 44 px, under the node's CSP (188ms)
+  ✓   96 [phone-webkit] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an L (510ms)
+  ✓   99 [phone] › tests/owner.spec.ts:542:3 › /home fits, with every control at least 44 px, under the node's CSP (218ms)
+  ✓  101 [phone] › tests/owner.spec.ts:573:3 › the SetupHub › lists every step in order, with its state in words, and the node's ID (303ms)
+  ✓  100 [phone-webkit] › tests/owner.spec.ts:176:3 › the claim › no hint while the code is empty, and none for a code the node could take (494ms)
+  ✓  102 [phone] › tests/owner.spec.ts:594:3 › the SetupHub › a step the node could not read says so, and is never shown as done (200ms)
+  ✓  104 [phone] › tests/owner.spec.ts:604:3 › the SetupHub › a named node: the name is done (151ms)
+  ✓  103 [phone-webkit] › tests/owner.spec.ts:184:3 › the claim › a code half typed is not scolded until the field is left (450ms)
+  ✓  105 [phone] › tests/owner.spec.ts:616:3 › the SetupHub › the power step explains the firmware setting, says it can't be checked, and is never done (217ms)
+  ✓  107 [phone] › tests/owner.spec.ts:631:3 › the SetupHub › signed out when the hub is read: to sign-in (243ms)
+  ✓  108 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the node fails: said, never a guess, and sign-out stays (179ms)
+  ✓  106 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: ABCD-EFGH-JK (493ms)
+  ✓  109 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no answer: said, never a guess, and sign-out stays (198ms)
+  ✓  111 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when an answer that is not the hub: said, never a guess, and sign-out stays (191ms)
+  ✓  110 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: MNPQ-RSTU-VW (431ms)
+  ✓  112 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step the page does not know: said, never a guess, and sign-out stays (187ms)
+  ✓  114 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no node ID: said, never a guess, and sign-out stays (214ms)
+  ✓  113 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: XYZ2-3456-78 (435ms)
+  ✓  115 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step listed twice: said, never a guess, and sign-out stays (194ms)
+  ✓  117 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no steps: said, never a guess, and sign-out stays (170ms)
+  ✓  116 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9ABC-DEFG-HJ (430ms)
+  ✓  118 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when some steps missing: said, never a guess, and sign-out stays (203ms)
+  ✓  120 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the steps out of order: said, never a guess, and sign-out stays (198ms)
+  ✓  119 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: abcd-efgh-jk (390ms)
+  ✓  121 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a node ID that is not a UUID: said, never a guess, and sign-out stays (164ms)
+  ✓  123 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no restart at all: said, never a guess, and sign-out stays (151ms)
+  ✓  124 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a cause the page does not know: said, never a guess, and sign-out stays (177ms)
+  ✓  122 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: mnpq-rstu-vw (454ms)
+  ✓  125 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is text: said, never a guess, and sign-out stays (212ms)
+  ✓  127 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time before 1970: said, never a guess, and sign-out stays (196ms)
+  ✓  126 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: xyz2-3456-78 (460ms)
+  ✓  128 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is not whole: said, never a guess, and sign-out stays (203ms)
+  ✓  130 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a power cut with no time: said, never a guess, and sign-out stays (183ms)
+  ✓  129 [phone-webkit] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9abc-defg-hj (491ms)
+  ✓  131 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a clean shutdown with no time: said, never a guess, and sign-out stays (220ms)
+  ✓  133 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a first boot with a time before it: said, never a guess, and sign-out stays (193ms)
+  ✓  134 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart with more than the node writes: said, never a guess, and sign-out stays (172ms)
+  ✓  135 [phone] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart that is a list: said, never a guess, and sign-out stays (199ms)
+  ✓  136 [phone] › tests/owner.spec.ts:702:5 › the last restart › power-cut, with a last-alive time: one sentence (172ms)
+  ✓  132 [phone-webkit] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: k7qm-4xd9-tr (994ms)
+  ✓  137 [phone] › tests/owner.spec.ts:702:5 › the last restart › clean, with a last-alive time: one sentence (209ms)
+  ✓  139 [phone] › tests/owner.spec.ts:702:5 › the last restart › update-applied: one sentence (190ms)
+  ✓  140 [phone] › tests/owner.spec.ts:702:5 › the last restart › update-applied, with a last-alive time: one sentence (208ms)
+  ✓  141 [phone] › tests/owner.spec.ts:702:5 › the last restart › rolled-back: one sentence (198ms)
+  ✓  138 [phone-webkit] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM 4XD9 TR (726ms)
+  ✓  142 [phone] › tests/owner.spec.ts:702:5 › the last restart › rolled-back, with a last-alive time: one sentence (195ms)
+  ✓  144 [phone] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash: one sentence (177ms)
+  ✓  145 [phone] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash, with a last-alive time: one sentence (213ms)
+  ✓  146 [phone] › tests/owner.spec.ts:702:5 › the last restart › watchdog: one sentence (202ms)
+  ✓  143 [phone-webkit] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM4XD9TR (800ms)
+  ✓  148 [phone-webkit] › tests/owner.spec.ts:224:3 › the claim › the words say the fingerprint is not the code, and only the newest code works (2ms)
+  ✓  147 [phone] › tests/owner.spec.ts:702:5 › the last restart › watchdog, with a last-alive time: one sentence (187ms)
+  ✓  150 [phone] › tests/owner.spec.ts:702:5 › the last restart › unknown: one sentence (194ms)
+  ✓  149 [phone-webkit] › tests/owner.spec.ts:230:3 › the claim › the rule counts characters, as the node does, not bytes (506ms)
+  ✓  151 [phone] › tests/owner.spec.ts:702:5 › the last restart › unknown, with a last-alive time: one sentence (207ms)
+  ✓  153 [phone] › tests/owner.spec.ts:702:5 › the last restart › first-boot: one sentence (175ms)
+  ✓  154 [phone] › tests/owner.spec.ts:714:3 › the last restart › every cause the node writes has its sentence (1ms)
+  ✓  155 [phone] › tests/owner.spec.ts:721:3 › the last restart › a restart the node could not read says so, and the steps stay (176ms)
+  ✓  156 [phone] › tests/owner.spec.ts:729:3 › the last restart › no claim the node cannot check (1ms)
+  ✓  157 [phone] › tests/owner.spec.ts:750:3 › naming the node › the hub links to the naming page while the name is next, and not once it is done (258ms)
+  ✓  152 [phone-webkit] › tests/owner.spec.ts:239:3 › the claim › the show toggle reveals the passwords and hides them again (717ms)
+  ✓  159 [phone-webkit] › tests/owner.spec.ts:249:3 › the claim › a claim sends the code and password once, in the body only, and opens the node (678ms)
+  ✓  160 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a wrong code (453ms)
+  ✓  161 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an already claimed node (503ms)
+  ✓  158 [phone] › tests/owner.spec.ts:762:3 › naming the node › suggests the first free name, and renames to it with the CSRF token, once (2.1s)
+  ✓  162 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: the password rule (527ms)
+  ✓  163 [phone] › tests/owner.spec.ts:786:3 › naming the node › the owner may type their own name; it is sent in lower case (241ms)
+  ✓  165 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "" (184ms)
+  ✓  166 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "my node" (214ms)
+  ✓  164 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a server failure (686ms)
+  ✓  167 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "-node" (275ms)
+  ✓  169 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "node-" (219ms)
+  ✓  170 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "rikuri.local" (221ms)
+  ✓  168 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: no answer (714ms)
+  ✓  171 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "riku_ri" (234ms)
+  ✓  173 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "localhost" (180ms)
+  ✓  174 [phone] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "64 letters" (209ms)
+  ✓  175 [phone] › tests/owner.spec.ts:813:3 › naming the node › no free name: the field is empty and the page says to type one (173ms)
+  ✓  172 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an answer that is not the API's (716ms)
+  ✓  176 [phone] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (the node could not check): said, the field empty, never a guess (191ms)
+  ✓  178 [phone] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (no answer): said, the field empty, never a guess (157ms)
+  ✓  179 [phone] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (an answer that is not a suggestion): said, the field empty, never a guess (165ms)
+  ✓  177 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body too large (643ms)
+  ✓  180 [phone] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (a suggestion that is not a name): said, the field empty, never a guess (158ms)
+  ✓  181 [phone-webkit] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body the node cannot read (640ms)
+  ✓  182 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name in use): said, the page stays, never success (754ms)
+  ✓  183 [phone-webkit] › tests/owner.spec.ts:300:3 › the claim › the node's own words for the password rule are shown (611ms)
+  ✓  184 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a node already named): said, the page stays, never success (712ms)
+  ✓  185 [phone-webkit] › tests/owner.spec.ts:309:3 › the claim › too many tries: the form waits the seconds the node says, counting down (636ms)
+  ✓  187 [phone-webkit] › tests/owner.spec.ts:328:3 › the claim › a node already claimed says so on arrival and leads to sign-in (325ms)
+  ✓  186 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name the node refuses): said, the page stays, never success (761ms)
+  ✓  188 [phone-webkit] › tests/owner.spec.ts:338:3 › sign-in › asks for the password, as a current password (395ms)
+  ✓  189 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (the node fails): said, the page stays, never success (753ms)
+  ✓  190 [phone-webkit] › tests/owner.spec.ts:347:3 › sign-in › a right password opens the node; the password is sent once, in the body (662ms)
+  ✓  191 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (an answer that is not the new name): said, the page stays, never success (737ms)
+  ✓  192 [phone-webkit] › tests/owner.spec.ts:363:3 › sign-in › a wrong password is said plainly, and the field is cleared (534ms)
+  ✓  194 [phone-webkit] › tests/owner.spec.ts:372:3 › sign-in › too many tries: the form waits (558ms)
+  ✓  193 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a new name that is not a name): said, the page stays, never success (753ms)
+  ✓  196 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host that is not the name): said, the page stays, never success (743ms)
+  ✓  195 [phone-webkit] › tests/owner.spec.ts:390:3 › sign-in › too many tries: the pass from the node's screen gets past the wait (1.2s)
+  ✓  197 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host of another name): said, the page stays, never success (710ms)
+  ✓  198 [phone-webkit] › tests/owner.spec.ts:420:3 › sign-in › a refused sign-in with a pass says the password or the pass is wrong (718ms)
+  ✓  199 [phone] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (no answer): said, the page stays, never success (764ms)
+  ✓  200 [phone-webkit] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a server failure (658ms)
+  ✓  201 [phone] › tests/owner.spec.ts:870:3 › naming the node › signed out: to sign-in (245ms)
+  ✓  203 [phone] › tests/owner.spec.ts:879:3 › naming the node › a node already named: said, with the way back, and no form (160ms)
+  ✓  204 [phone] › tests/owner.spec.ts:888:3 › naming the node › /name fits, with every control at least 44 px, under the node's CSP (237ms)
+  ✓  202 [phone-webkit] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: no answer (692ms)
+  ✓  205 [phone-webkit] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: an answer that is not the API's (711ms)
+  ✓  207 [phone-webkit] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body too large (708ms)
+  ✓  206 [phone-webkit] › tests/render.spec.ts:44:3 › the certificate screen › offers the certificate, a guide per device, and the way on (1.4s)
+  ✓  208 [phone-webkit] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body the node cannot read (711ms)
+  ✓  209 [phone-webkit] › tests/render.spec.ts:64:3 › the certificate screen › never asks for anything and never calls the API (545ms)
+  ✓  210 [phone-webkit] › tests/owner.spec.ts:459:3 › sign-in › an unclaimed node leads to the claim instead (416ms)
+  ✓  211 [phone-webkit] › tests/render.spec.ts:75:3 › the secure page › says the connection is private, and how to check it against the node (486ms)
+  ✓  212 [phone-webkit] › tests/owner.spec.ts:468:3 › the node, signed in › says it is yours, until when, and signs out with the CSRF token (923ms)
+  ✓  213 [phone-webkit] › tests/render.spec.ts:88:3 › the secure page › never shows the fingerprint itself: only the browser can vouch for it (594ms)
+  ✓  214 [phone-webkit] › tests/owner.spec.ts:486:3 › the node, signed in › signed out already: to sign-in (555ms)
+  ✓  215 [phone-webkit] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "done" (532ms)
+  ✓  217 [phone-webkit] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "armed" (460ms)
+  ✓  216 [phone-webkit] › tests/owner.spec.ts:492:3 › the node, signed in › a sign-out that fails is said, and the page stays (781ms)
+  ✓  218 [phone-webkit] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "expired" (422ms)
+  ✓  220 [phone-webkit] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "retired" (433ms)
+  ✓  219 [phone-webkit] › tests/owner.spec.ts:504:3 › the node, signed in › a sign-out with no answer is said, and the page stays (731ms)
+  ✓  221 [phone-webkit] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "unarmed" (440ms)
+  ✓  222 [phone-webkit] › tests/owner.spec.ts:512:3 › the node, signed in › a sign-out of a session that has already ended: to sign-in (841ms)
+  ✓  223 [phone-webkit] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API fails, never a default (474ms)
+  ✓  224 [phone-webkit] › tests/owner.spec.ts:525:1 › the secure page guesses no way on when the session cannot be read (471ms)
+  ✓  225 [phone-webkit] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API is unreachable, never a default (435ms)
+  ✓  226 [phone-webkit] › tests/owner.spec.ts:542:3 › /claim fits, with every control at least 44 px, under the node's CSP (477ms)
+  ✓  227 [phone-webkit] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the reply is not a setup report, never a default (460ms)
+  ✓  228 [phone-webkit] › tests/owner.spec.ts:542:3 › /signin fits, with every control at least 44 px, under the node's CSP (443ms)
+  ✓  229 [phone-webkit] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the claim state is unknown to this page, never a default (478ms)
+  ✓  230 [phone-webkit] › tests/owner.spec.ts:542:3 › /home fits, with every control at least 44 px, under the node's CSP (443ms)
+  ✓  231 [phone-webkit] › tests/render.spec.ts:133:3 › the fingerprint check › sends the reader to the CA they installed, by its name, never to the server certificate (505ms)
+  ✓  233 [phone-webkit] › tests/render.spec.ts:151:5 › the node's policy › /cert.html is drawn under the CSP the node sends, with no violation (442ms)
+  ✓  232 [phone-webkit] › tests/owner.spec.ts:573:3 › the SetupHub › lists every step in order, with its state in words, and the node's ID (663ms)
+  ✓  234 [phone-webkit] › tests/render.spec.ts:151:5 › the node's policy › / is drawn under the CSP the node sends, with no violation (481ms)
+  ✓  235 [phone-webkit] › tests/owner.spec.ts:594:3 › the SetupHub › a step the node could not read says so, and is never shown as done (445ms)
+  ✓  237 [phone-webkit] › tests/owner.spec.ts:604:3 › the SetupHub › a named node: the name is done (402ms)
+  ✓  236 [phone-webkit] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (light) (580ms)
+  ✓  238 [phone-webkit] › tests/owner.spec.ts:616:3 › the SetupHub › the power step explains the firmware setting, says it can't be checked, and is never done (400ms)
+  ✓  239 [phone-webkit] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (dark) (592ms)
+  ✓  240 [phone-webkit] › tests/owner.spec.ts:631:3 › the SetupHub › signed out when the hub is read: to sign-in (496ms)
+  ✓  241 [phone-webkit] › tests/render.spec.ts:192:3 › the theme › dark and light differ (412ms)
+  ✓  242 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the node fails: said, never a guess, and sign-out stays (367ms)
+  ✓  243 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no answer: said, never a guess, and sign-out stays (387ms)
+  ✓  244 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when an answer that is not the hub: said, never a guess, and sign-out stays (422ms)
+  ✓  245 [tablet] › tests/owner.spec.ts:91:3 › the secure page leads on by the node's state › an unclaimed node: to the claim (250ms)
+  ✓  247 [tablet] › tests/owner.spec.ts:97:3 › the secure page leads on by the node's state › a claimed node, signed out: to sign-in (207ms)
+  ✓  246 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step the page does not know: said, never a guess, and sign-out stays (410ms)
+  ✓  248 [tablet] › tests/owner.spec.ts:104:3 › the secure page leads on by the node's state › a claimed node, signed in: to the node (210ms)
+  ✓  250 [tablet] › tests/owner.spec.ts:112:3 › the claim › asks for the code and a password typed twice, with the rule, the tip and the warning (180ms)
+  ✓  249 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no node ID: said, never a guess, and sign-out stays (437ms)
+  ✓  251 [tablet] › tests/owner.spec.ts:131:3 › the claim › submits only when the rule holds and both passwords match (309ms)
+  ✓  253 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: the fingerprint (216ms)
+  ✓  252 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step listed twice: said, never a guess, and sign-out stays (389ms)
+  ✓  254 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a fingerprint line (273ms)
+  ✓  255 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no steps: said, never a guess, and sign-out stays (400ms)
+  ✓  256 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: nine symbols (259ms)
+  ✓  258 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: eleven symbols (219ms)
+  ✓  257 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when some steps missing: said, never a guess, and sign-out stays (390ms)
+  ✓  259 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a zero (249ms)
+  ✓  260 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the steps out of order: said, never a guess, and sign-out stays (384ms)
+  ✓  261 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a one (250ms)
+  ✓  263 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an O (250ms)
+  ✓  262 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a node ID that is not a UUID: said, never a guess, and sign-out stays (400ms)
+  ✓  264 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an I (219ms)
+  ✓  265 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no restart at all: said, never a guess, and sign-out stays (396ms)
+  ✓  266 [tablet] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an L (223ms)
+  ✓  268 [tablet] › tests/owner.spec.ts:176:3 › the claim › no hint while the code is empty, and none for a code the node could take (200ms)
+  ✓  267 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a cause the page does not know: said, never a guess, and sign-out stays (422ms)
+  ✓  269 [tablet] › tests/owner.spec.ts:184:3 › the claim › a code half typed is not scolded until the field is left (190ms)
+  ✓  271 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: ABCD-EFGH-JK (187ms)
+  ✓  270 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is text: said, never a guess, and sign-out stays (410ms)
+  ✓  272 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: MNPQ-RSTU-VW (212ms)
+  ✓  274 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: XYZ2-3456-78 (220ms)
+  ✓  273 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time before 1970: said, never a guess, and sign-out stays (418ms)
+  ✓  275 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9ABC-DEFG-HJ (216ms)
+  ✓  277 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: abcd-efgh-jk (186ms)
+  ✓  276 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is not whole: said, never a guess, and sign-out stays (418ms)
+  ✓  278 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: mnpq-rstu-vw (208ms)
+  ✓  280 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: xyz2-3456-78 (198ms)
+  ✓  279 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a power cut with no time: said, never a guess, and sign-out stays (413ms)
+  ✓  281 [tablet] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9abc-defg-hj (196ms)
+  ✓  283 [tablet] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: k7qm-4xd9-tr (311ms)
+  ✓  282 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a clean shutdown with no time: said, never a guess, and sign-out stays (412ms)
+  ✓  284 [tablet] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM 4XD9 TR (310ms)
+  ✓  285 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a first boot with a time before it: said, never a guess, and sign-out stays (394ms)
+  ✓  286 [tablet] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM4XD9TR (305ms)
+  ✓  288 [tablet] › tests/owner.spec.ts:224:3 › the claim › the words say the fingerprint is not the code, and only the newest code works (2ms)
+  ✓  287 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart with more than the node writes: said, never a guess, and sign-out stays (381ms)
+  ✓  289 [tablet] › tests/owner.spec.ts:230:3 › the claim › the rule counts characters, as the node does, not bytes (222ms)
+  ✓  291 [tablet] › tests/owner.spec.ts:239:3 › the claim › the show toggle reveals the passwords and hides them again (249ms)
+  ✓  290 [phone-webkit] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart that is a list: said, never a guess, and sign-out stays (427ms)
+  ✓  292 [tablet] › tests/owner.spec.ts:249:3 › the claim › a claim sends the code and password once, in the body only, and opens the node (350ms)
+  ✓  293 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › power-cut, with a last-alive time: one sentence (386ms)
+  ✓  294 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a wrong code (258ms)
+  ✓  296 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an already claimed node (262ms)
+  ✓  295 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › clean, with a last-alive time: one sentence (388ms)
+  ✓  297 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: the password rule (312ms)
+  ✓  298 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › update-applied: one sentence (437ms)
+  ✓  299 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a server failure (284ms)
+  ✓  301 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: no answer (270ms)
+  ✓  300 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › update-applied, with a last-alive time: one sentence (447ms)
+  ✓  302 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an answer that is not the API's (275ms)
+  ✓  303 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › rolled-back: one sentence (440ms)
+  ✓  304 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body too large (261ms)
+  ✓  306 [tablet] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body the node cannot read (315ms)
+  ✓  305 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › rolled-back, with a last-alive time: one sentence (444ms)
+  ✓  307 [tablet] › tests/owner.spec.ts:300:3 › the claim › the node's own words for the password rule are shown (297ms)
+  ✓  308 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash: one sentence (444ms)
+  ✓  309 [tablet] › tests/owner.spec.ts:309:3 › the claim › too many tries: the form waits the seconds the node says, counting down (285ms)
+  ✓  311 [tablet] › tests/owner.spec.ts:328:3 › the claim › a node already claimed says so on arrival and leads to sign-in (185ms)
+  ✓  312 [tablet] › tests/owner.spec.ts:338:3 › sign-in › asks for the password, as a current password (169ms)
+  ✓  310 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash, with a last-alive time: one sentence (448ms)
+  ✓  313 [tablet] › tests/owner.spec.ts:347:3 › sign-in › a right password opens the node; the password is sent once, in the body (308ms)
+  ✓  314 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › watchdog: one sentence (446ms)
+  ✓  315 [tablet] › tests/owner.spec.ts:363:3 › sign-in › a wrong password is said plainly, and the field is cleared (260ms)
+  ✓  317 [tablet] › tests/owner.spec.ts:372:3 › sign-in › too many tries: the form waits (231ms)
+  ✓  316 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › watchdog, with a last-alive time: one sentence (401ms)
+  ✓  318 [tablet] › tests/owner.spec.ts:390:3 › sign-in › too many tries: the pass from the node's screen gets past the wait (386ms)
+  ✓  319 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › unknown: one sentence (430ms)
+  ✓  320 [tablet] › tests/owner.spec.ts:420:3 › sign-in › a refused sign-in with a pass says the password or the pass is wrong (366ms)
+  ✓  321 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › unknown, with a last-alive time: one sentence (426ms)
+  ✓  322 [tablet] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a server failure (239ms)
+  ✓  324 [tablet] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: no answer (226ms)
+  ✓  323 [phone-webkit] › tests/owner.spec.ts:702:5 › the last restart › first-boot: one sentence (431ms)
+  ✓  326 [phone-webkit] › tests/owner.spec.ts:714:3 › the last restart › every cause the node writes has its sentence (3ms)
+  ✓  325 [tablet] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: an answer that is not the API's (252ms)
+  ✓  328 [tablet] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body too large (222ms)
+  ✓  327 [phone-webkit] › tests/owner.spec.ts:721:3 › the last restart › a restart the node could not read says so, and the steps stay (437ms)
+  ✓  330 [phone-webkit] › tests/owner.spec.ts:729:3 › the last restart › no claim the node cannot check (1ms)
+  ✓  329 [tablet] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body the node cannot read (271ms)
+  ✓  332 [tablet] › tests/owner.spec.ts:459:3 › sign-in › an unclaimed node leads to the claim instead (177ms)
+  ✓  331 [phone-webkit] › tests/owner.spec.ts:750:3 › naming the node › the hub links to the naming page while the name is next, and not once it is done (539ms)
+  ✓  333 [tablet] › tests/owner.spec.ts:468:3 › the node, signed in › says it is yours, until when, and signs out with the CSRF token (336ms)
+  ✓  335 [tablet] › tests/owner.spec.ts:486:3 › the node, signed in › signed out already: to sign-in (206ms)
+  ✓  336 [tablet] › tests/owner.spec.ts:492:3 › the node, signed in › a sign-out that fails is said, and the page stays (259ms)
+  ✓  337 [tablet] › tests/owner.spec.ts:504:3 › the node, signed in › a sign-out with no answer is said, and the page stays (185ms)
+  ✓  338 [tablet] › tests/owner.spec.ts:512:3 › the node, signed in › a sign-out of a session that has already ended: to sign-in (217ms)
+  ✓  339 [tablet] › tests/owner.spec.ts:525:1 › the secure page guesses no way on when the session cannot be read (137ms)
+  ✓  340 [tablet] › tests/owner.spec.ts:542:3 › /claim fits, with every control at least 44 px, under the node's CSP (128ms)
+  ✓  341 [tablet] › tests/owner.spec.ts:542:3 › /signin fits, with every control at least 44 px, under the node's CSP (131ms)
+  ✓  342 [tablet] › tests/owner.spec.ts:542:3 › /home fits, with every control at least 44 px, under the node's CSP (155ms)
+  ✓  343 [tablet] › tests/owner.spec.ts:573:3 › the SetupHub › lists every step in order, with its state in words, and the node's ID (202ms)
+  ✓  344 [tablet] › tests/owner.spec.ts:594:3 › the SetupHub › a step the node could not read says so, and is never shown as done (136ms)
+  ✓  345 [tablet] › tests/owner.spec.ts:604:3 › the SetupHub › a named node: the name is done (148ms)
+  ✓  346 [tablet] › tests/owner.spec.ts:616:3 › the SetupHub › the power step explains the firmware setting, says it can't be checked, and is never done (193ms)
+  ✓  334 [phone-webkit] › tests/owner.spec.ts:762:3 › naming the node › suggests the first free name, and renames to it with the CSRF token, once (2.4s)
+  ✓  347 [tablet] › tests/owner.spec.ts:631:3 › the SetupHub › signed out when the hub is read: to sign-in (215ms)
+  ✓  349 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the node fails: said, never a guess, and sign-out stays (173ms)
+  ✓  350 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no answer: said, never a guess, and sign-out stays (176ms)
+  ✓  348 [phone-webkit] › tests/owner.spec.ts:786:3 › naming the node › the owner may type their own name; it is sent in lower case (643ms)
+  ✓  351 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when an answer that is not the hub: said, never a guess, and sign-out stays (181ms)
+  ✓  353 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step the page does not know: said, never a guess, and sign-out stays (168ms)
+  ✓  354 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no node ID: said, never a guess, and sign-out stays (175ms)
+  ✓  355 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step listed twice: said, never a guess, and sign-out stays (164ms)
+  ✓  352 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "" (610ms)
+  ✓  356 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no steps: said, never a guess, and sign-out stays (178ms)
+  ✓  358 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when some steps missing: said, never a guess, and sign-out stays (170ms)
+  ✓  359 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the steps out of order: said, never a guess, and sign-out stays (172ms)
+  ✓  357 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "my node" (613ms)
+  ✓  360 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a node ID that is not a UUID: said, never a guess, and sign-out stays (191ms)
+  ✓  362 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no restart at all: said, never a guess, and sign-out stays (156ms)
+  ✓  363 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a cause the page does not know: said, never a guess, and sign-out stays (185ms)
+  ✓  361 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "-node" (621ms)
+  ✓  364 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is text: said, never a guess, and sign-out stays (172ms)
+  ✓  366 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time before 1970: said, never a guess, and sign-out stays (145ms)
+  ✓  367 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is not whole: said, never a guess, and sign-out stays (176ms)
+  ✓  368 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a power cut with no time: said, never a guess, and sign-out stays (157ms)
+  ✓  365 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "node-" (582ms)
+  ✓  369 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a clean shutdown with no time: said, never a guess, and sign-out stays (198ms)
+  ✓  371 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a first boot with a time before it: said, never a guess, and sign-out stays (190ms)
+  ✓  372 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart with more than the node writes: said, never a guess, and sign-out stays (161ms)
+  ✓  370 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "rikuri.local" (581ms)
+  ✓  373 [tablet] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart that is a list: said, never a guess, and sign-out stays (179ms)
+  ✓  375 [tablet] › tests/owner.spec.ts:702:5 › the last restart › power-cut, with a last-alive time: one sentence (179ms)
+  ✓  376 [tablet] › tests/owner.spec.ts:702:5 › the last restart › clean, with a last-alive time: one sentence (199ms)
+  ✓  374 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "riku_ri" (581ms)
+  ✓  377 [tablet] › tests/owner.spec.ts:702:5 › the last restart › update-applied: one sentence (193ms)
+  ✓  379 [tablet] › tests/owner.spec.ts:702:5 › the last restart › update-applied, with a last-alive time: one sentence (189ms)
+  ✓  380 [tablet] › tests/owner.spec.ts:702:5 › the last restart › rolled-back: one sentence (194ms)
+  ✓  378 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "localhost" (639ms)
+  ✓  381 [tablet] › tests/owner.spec.ts:702:5 › the last restart › rolled-back, with a last-alive time: one sentence (203ms)
+  ✓  383 [tablet] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash: one sentence (160ms)
+  ✓  384 [tablet] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash, with a last-alive time: one sentence (185ms)
+  ✓  382 [phone-webkit] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "64 letters" (608ms)
+  ✓  385 [tablet] › tests/owner.spec.ts:702:5 › the last restart › watchdog: one sentence (186ms)
+  ✓  387 [tablet] › tests/owner.spec.ts:702:5 › the last restart › watchdog, with a last-alive time: one sentence (195ms)
+  ✓  386 [phone-webkit] › tests/owner.spec.ts:813:3 › naming the node › no free name: the field is empty and the page says to type one (394ms)
+  ✓  388 [tablet] › tests/owner.spec.ts:702:5 › the last restart › unknown: one sentence (235ms)
+  ✓  390 [tablet] › tests/owner.spec.ts:702:5 › the last restart › unknown, with a last-alive time: one sentence (181ms)
+  ✓  389 [phone-webkit] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (the node could not check): said, the field empty, never a guess (378ms)
+  ✓  391 [tablet] › tests/owner.spec.ts:702:5 › the last restart › first-boot: one sentence (193ms)
+  ✓  393 [tablet] › tests/owner.spec.ts:714:3 › the last restart › every cause the node writes has its sentence (1ms)
+  ✓  394 [tablet] › tests/owner.spec.ts:721:3 › the last restart › a restart the node could not read says so, and the steps stay (151ms)
+  ✓  395 [tablet] › tests/owner.spec.ts:729:3 › the last restart › no claim the node cannot check (1ms)
+  ✓  392 [phone-webkit] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (no answer): said, the field empty, never a guess (455ms)
+  ✓  396 [tablet] › tests/owner.spec.ts:750:3 › naming the node › the hub links to the naming page while the name is next, and not once it is done (296ms)
+  ✓  397 [phone-webkit] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (an answer that is not a suggestion): said, the field empty, never a guess (373ms)
+  ✓  399 [phone-webkit] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (a suggestion that is not a name): said, the field empty, never a guess (294ms)
+  ✓  400 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name in use): said, the page stays, never success (970ms)
+  ✓  398 [tablet] › tests/owner.spec.ts:762:3 › naming the node › suggests the first free name, and renames to it with the CSRF token, once (2.0s)
+  ✓  402 [tablet] › tests/owner.spec.ts:786:3 › naming the node › the owner may type their own name; it is sent in lower case (183ms)
+  ✓  403 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "" (162ms)
+  ✓  401 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a node already named): said, the page stays, never success (969ms)
+  ✓  404 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "my node" (191ms)
+  ✓  406 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "-node" (239ms)
+  ✓  407 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "node-" (212ms)
+  ✓  408 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "rikuri.local" (165ms)
+  ✓  409 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "riku_ri" (162ms)
+  ✓  405 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name the node refuses): said, the page stays, never success (1.0s)
+  ✓  410 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "localhost" (160ms)
+  ✓  412 [tablet] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "64 letters" (186ms)
+  ✓  413 [tablet] › tests/owner.spec.ts:813:3 › naming the node › no free name: the field is empty and the page says to type one (159ms)
+  ✓  414 [tablet] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (the node could not check): said, the field empty, never a guess (180ms)
+  ✓  415 [tablet] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (no answer): said, the field empty, never a guess (139ms)
+  ✓  416 [tablet] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (an answer that is not a suggestion): said, the field empty, never a guess (128ms)
+  ✓  417 [tablet] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (a suggestion that is not a name): said, the field empty, never a guess (114ms)
+  ✓  411 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (the node fails): said, the page stays, never success (1.0s)
+  ✓  418 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name in use): said, the page stays, never success (747ms)
+  ✓  419 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (an answer that is not the new name): said, the page stays, never success (954ms)
+  ✓  420 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a node already named): said, the page stays, never success (694ms)
+  ✓  421 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a new name that is not a name): said, the page stays, never success (944ms)
+  ✓  422 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name the node refuses): said, the page stays, never success (696ms)
+  ✓  424 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (the node fails): said, the page stays, never success (711ms)
+  ✓  423 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host that is not the name): said, the page stays, never success (1.0s)
+  ✓  425 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (an answer that is not the new name): said, the page stays, never success (721ms)
+  ✓  426 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host of another name): said, the page stays, never success (937ms)
+  ✓  427 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a new name that is not a name): said, the page stays, never success (697ms)
+  ✓  428 [phone-webkit] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (no answer): said, the page stays, never success (939ms)
+  ✓  429 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host that is not the name): said, the page stays, never success (700ms)
+  ✓  430 [phone-webkit] › tests/owner.spec.ts:870:3 › naming the node › signed out: to sign-in (415ms)
+  ✓  432 [phone-webkit] › tests/owner.spec.ts:879:3 › naming the node › a node already named: said, with the way back, and no form (290ms)
+  ✓  431 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host of another name): said, the page stays, never success (723ms)
+  ✓  433 [phone-webkit] › tests/owner.spec.ts:888:3 › naming the node › /name fits, with every control at least 44 px, under the node's CSP (353ms)
+  ✓  434 [tablet] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (no answer): said, the page stays, never success (762ms)
+  ✓  436 [tablet] › tests/owner.spec.ts:870:3 › naming the node › signed out: to sign-in (180ms)
+  ✓  437 [tablet] › tests/owner.spec.ts:879:3 › naming the node › a node already named: said, with the way back, and no form (150ms)
+  ✓  435 [tablet] › tests/render.spec.ts:44:3 › the certificate screen › offers the certificate, a guide per device, and the way on (518ms)
+  ✓  438 [tablet] › tests/owner.spec.ts:888:3 › naming the node › /name fits, with every control at least 44 px, under the node's CSP (182ms)
+  ✓  439 [tablet] › tests/render.spec.ts:64:3 › the certificate screen › never asks for anything and never calls the API (169ms)
+  ✓  440 [tablet] › tests/render.spec.ts:75:3 › the secure page › says the connection is private, and how to check it against the node (191ms)
+  ✓  441 [tablet] › tests/render.spec.ts:88:3 › the secure page › never shows the fingerprint itself: only the browser can vouch for it (140ms)
+  ✓  442 [tablet] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "done" (210ms)
+  ✓  444 [tablet] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "armed" (154ms)
+  ✓  443 [desktop] › tests/owner.spec.ts:91:3 › the secure page leads on by the node's state › an unclaimed node: to the claim (244ms)
+  ✓  445 [tablet] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "expired" (159ms)
+  ✓  446 [desktop] › tests/owner.spec.ts:97:3 › the secure page leads on by the node's state › a claimed node, signed out: to sign-in (178ms)
+  ✓  447 [tablet] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "retired" (172ms)
+  ✓  448 [desktop] › tests/owner.spec.ts:104:3 › the secure page leads on by the node's state › a claimed node, signed in: to the node (186ms)
+  ✓  449 [tablet] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "unarmed" (162ms)
+  ✓  450 [desktop] › tests/owner.spec.ts:112:3 › the claim › asks for the code and a password typed twice, with the rule, the tip and the warning (178ms)
+  ✓  451 [tablet] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API fails, never a default (192ms)
+  ✓  453 [tablet] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API is unreachable, never a default (201ms)
+  ✓  452 [desktop] › tests/owner.spec.ts:131:3 › the claim › submits only when the rule holds and both passwords match (345ms)
+  ✓  454 [tablet] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the reply is not a setup report, never a default (186ms)
+  ✓  455 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: the fingerprint (227ms)
+  ✓  456 [tablet] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the claim state is unknown to this page, never a default (170ms)
+  ✓  457 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a fingerprint line (217ms)
+  ✓  458 [tablet] › tests/render.spec.ts:133:3 › the fingerprint check › sends the reader to the CA they installed, by its name, never to the server certificate (157ms)
+  ✓  460 [tablet] › tests/render.spec.ts:151:5 › the node's policy › /cert.html is drawn under the CSP the node sends, with no violation (177ms)
+  ✓  459 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: nine symbols (250ms)
+  ✓  461 [tablet] › tests/render.spec.ts:151:5 › the node's policy › / is drawn under the CSP the node sends, with no violation (180ms)
+  ✓  462 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: eleven symbols (257ms)
+  ✓  463 [tablet] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (light) (264ms)
+  ✓  464 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a zero (219ms)
+  ✓  465 [tablet] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (dark) (248ms)
+  ✓  466 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: a one (248ms)
+  ✓  467 [tablet] › tests/render.spec.ts:192:3 › the theme › dark and light differ (188ms)
+  ✓  468 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an O (231ms)
+  ✓  469 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an I (196ms)
+  ✓  470 [desktop] › tests/owner.spec.ts:163:5 › the claim › what cannot be a code is said, and nothing is sent: an L (191ms)
+  ✓  471 [desktop] › tests/owner.spec.ts:176:3 › the claim › no hint while the code is empty, and none for a code the node could take (202ms)
+  ✓  473 [desktop] › tests/owner.spec.ts:184:3 › the claim › a code half typed is not scolded until the field is left (155ms)
+  ✓  474 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: ABCD-EFGH-JK (196ms)
+  ✓  472 [desktop] › tests/render.spec.ts:44:3 › the certificate screen › offers the certificate, a guide per device, and the way on (547ms)
+  ✓  475 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: MNPQ-RSTU-VW (164ms)
+  ✓  476 [desktop] › tests/render.spec.ts:64:3 › the certificate screen › never asks for anything and never calls the API (184ms)
+  ✓  477 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: XYZ2-3456-78 (201ms)
+  ✓  478 [desktop] › tests/render.spec.ts:75:3 › the secure page › says the connection is private, and how to check it against the node (208ms)
+  ✓  479 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9ABC-DEFG-HJ (187ms)
+  ✓  480 [desktop] › tests/render.spec.ts:88:3 › the secure page › never shows the fingerprint itself: only the browser can vouch for it (179ms)
+  ✓  481 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: abcd-efgh-jk (214ms)
+  ✓  482 [desktop] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "done" (176ms)
+  ✓  483 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: mnpq-rstu-vw (181ms)
+  ✓  484 [desktop] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "armed" (166ms)
+  ✓  485 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: xyz2-3456-78 (209ms)
+  ✓  486 [desktop] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "expired" (173ms)
+  ✓  487 [desktop] › tests/owner.spec.ts:198:5 › the claim › every symbol the node uses is taken: 9abc-defg-hj (218ms)
+  ✓  488 [desktop] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "retired" (175ms)
+  ✓  490 [desktop] › tests/render.spec.ts:104:5 › the secure page › shows the claim state "unarmed" (155ms)
+  ✓  489 [desktop] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: k7qm-4xd9-tr (331ms)
+  ✓  491 [desktop] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API fails, never a default (173ms)
+  ✓  493 [desktop] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the API is unreachable, never a default (175ms)
+  ✓  492 [desktop] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM 4XD9 TR (336ms)
+  ✓  494 [desktop] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the reply is not a setup report, never a default (190ms)
+  ✓  496 [desktop] › tests/render.spec.ts:117:5 › the secure page › says the state is unknown when the claim state is unknown to this page, never a default (163ms)
+  ✓  495 [desktop] › tests/owner.spec.ts:208:5 › the claim › a right code typed loosely is still sent, as typed: K7QM4XD9TR (340ms)
+  ✓  498 [desktop] › tests/owner.spec.ts:224:3 › the claim › the words say the fingerprint is not the code, and only the newest code works (1ms)
+  ✓  497 [desktop] › tests/render.spec.ts:133:3 › the fingerprint check › sends the reader to the CA they installed, by its name, never to the server certificate (181ms)
+  ✓  499 [desktop] › tests/owner.spec.ts:230:3 › the claim › the rule counts characters, as the node does, not bytes (219ms)
+  ✓  500 [desktop] › tests/render.spec.ts:151:5 › the node's policy › /cert.html is drawn under the CSP the node sends, with no violation (205ms)
+  ✓  502 [desktop] › tests/render.spec.ts:151:5 › the node's policy › / is drawn under the CSP the node sends, with no violation (167ms)
+  ✓  501 [desktop] › tests/owner.spec.ts:239:3 › the claim › the show toggle reveals the passwords and hides them again (268ms)
+  ✓  503 [desktop] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (light) (273ms)
+  ✓  504 [desktop] › tests/owner.spec.ts:249:3 › the claim › a claim sends the code and password once, in the body only, and opens the node (314ms)
+  ✓  505 [desktop] › tests/render.spec.ts:171:5 › the theme › every variable the pages use is defined (dark) (271ms)
+  ✓  506 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a wrong code (273ms)
+  ✓  507 [desktop] › tests/render.spec.ts:192:3 › the theme › dark and light differ (159ms)
+  ✓  508 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an already claimed node (259ms)
+  ✓  509 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: the password rule (226ms)
+  ✓  510 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a server failure (245ms)
+  ✓  511 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: no answer (216ms)
+  ✓  512 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: an answer that is not the API's (212ms)
+  ✓  513 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body too large (226ms)
+  ✓  514 [desktop] › tests/owner.spec.ts:283:5 › the claim › a refused claim: a body the node cannot read (266ms)
+  ✓  515 [desktop] › tests/owner.spec.ts:300:3 › the claim › the node's own words for the password rule are shown (238ms)
+  ✓  516 [desktop] › tests/owner.spec.ts:309:3 › the claim › too many tries: the form waits the seconds the node says, counting down (244ms)
+  ✓  517 [desktop] › tests/owner.spec.ts:328:3 › the claim › a node already claimed says so on arrival and leads to sign-in (118ms)
+  ✓  518 [desktop] › tests/owner.spec.ts:338:3 › sign-in › asks for the password, as a current password (122ms)
+  ✓  519 [desktop] › tests/owner.spec.ts:347:3 › sign-in › a right password opens the node; the password is sent once, in the body (221ms)
+  ✓  520 [desktop] › tests/owner.spec.ts:363:3 › sign-in › a wrong password is said plainly, and the field is cleared (190ms)
+  ✓  521 [desktop] › tests/owner.spec.ts:372:3 › sign-in › too many tries: the form waits (219ms)
+  ✓  522 [desktop] › tests/owner.spec.ts:390:3 › sign-in › too many tries: the pass from the node's screen gets past the wait (320ms)
+  ✓  523 [desktop] › tests/owner.spec.ts:420:3 › sign-in › a refused sign-in with a pass says the password or the pass is wrong (275ms)
+  ✓  524 [desktop] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a server failure (195ms)
+  ✓  525 [desktop] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: no answer (197ms)
+  ✓  526 [desktop] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: an answer that is not the API's (188ms)
+  ✓  527 [desktop] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body too large (191ms)
+  ✓  528 [desktop] › tests/owner.spec.ts:447:5 › sign-in › a refused sign-in: a body the node cannot read (217ms)
+  ✓  529 [desktop] › tests/owner.spec.ts:459:3 › sign-in › an unclaimed node leads to the claim instead (114ms)
+  ✓  530 [desktop] › tests/owner.spec.ts:468:3 › the node, signed in › says it is yours, until when, and signs out with the CSRF token (215ms)
+  ✓  531 [desktop] › tests/owner.spec.ts:486:3 › the node, signed in › signed out already: to sign-in (120ms)
+  ✓  532 [desktop] › tests/owner.spec.ts:492:3 › the node, signed in › a sign-out that fails is said, and the page stays (191ms)
+  ✓  533 [desktop] › tests/owner.spec.ts:504:3 › the node, signed in › a sign-out with no answer is said, and the page stays (169ms)
+  ✓  534 [desktop] › tests/owner.spec.ts:512:3 › the node, signed in › a sign-out of a session that has already ended: to sign-in (241ms)
+  ✓  535 [desktop] › tests/owner.spec.ts:525:1 › the secure page guesses no way on when the session cannot be read (133ms)
+  ✓  536 [desktop] › tests/owner.spec.ts:542:3 › /claim fits, with every control at least 44 px, under the node's CSP (134ms)
+  ✓  537 [desktop] › tests/owner.spec.ts:542:3 › /signin fits, with every control at least 44 px, under the node's CSP (115ms)
+  ✓  538 [desktop] › tests/owner.spec.ts:542:3 › /home fits, with every control at least 44 px, under the node's CSP (132ms)
+  ✓  539 [desktop] › tests/owner.spec.ts:573:3 › the SetupHub › lists every step in order, with its state in words, and the node's ID (216ms)
+  ✓  540 [desktop] › tests/owner.spec.ts:594:3 › the SetupHub › a step the node could not read says so, and is never shown as done (126ms)
+  ✓  541 [desktop] › tests/owner.spec.ts:604:3 › the SetupHub › a named node: the name is done (143ms)
+  ✓  542 [desktop] › tests/owner.spec.ts:616:3 › the SetupHub › the power step explains the firmware setting, says it can't be checked, and is never done (181ms)
+  ✓  543 [desktop] › tests/owner.spec.ts:631:3 › the SetupHub › signed out when the hub is read: to sign-in (233ms)
+  ✓  544 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the node fails: said, never a guess, and sign-out stays (182ms)
+  ✓  545 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no answer: said, never a guess, and sign-out stays (187ms)
+  ✓  546 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when an answer that is not the hub: said, never a guess, and sign-out stays (207ms)
+  ✓  547 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step the page does not know: said, never a guess, and sign-out stays (195ms)
+  ✓  548 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no node ID: said, never a guess, and sign-out stays (207ms)
+  ✓  549 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a step listed twice: said, never a guess, and sign-out stays (189ms)
+  ✓  550 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no steps: said, never a guess, and sign-out stays (179ms)
+  ✓  551 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when some steps missing: said, never a guess, and sign-out stays (158ms)
+  ✓  552 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when the steps out of order: said, never a guess, and sign-out stays (176ms)
+  ✓  553 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a node ID that is not a UUID: said, never a guess, and sign-out stays (155ms)
+  ✓  554 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when no restart at all: said, never a guess, and sign-out stays (159ms)
+  ✓  555 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a cause the page does not know: said, never a guess, and sign-out stays (149ms)
+  ✓  556 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is text: said, never a guess, and sign-out stays (141ms)
+  ✓  557 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time before 1970: said, never a guess, and sign-out stays (151ms)
+  ✓  558 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a time that is not whole: said, never a guess, and sign-out stays (143ms)
+  ✓  559 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a power cut with no time: said, never a guess, and sign-out stays (142ms)
+  ✓  560 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a clean shutdown with no time: said, never a guess, and sign-out stays (138ms)
+  ✓  561 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a first boot with a time before it: said, never a guess, and sign-out stays (142ms)
+  ✓  562 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart with more than the node writes: said, never a guess, and sign-out stays (142ms)
+  ✓  563 [desktop] › tests/owner.spec.ts:665:5 › the SetupHub › the hub unread when a restart that is a list: said, never a guess, and sign-out stays (142ms)
+  ✓  564 [desktop] › tests/owner.spec.ts:702:5 › the last restart › power-cut, with a last-alive time: one sentence (157ms)
+  ✓  565 [desktop] › tests/owner.spec.ts:702:5 › the last restart › clean, with a last-alive time: one sentence (162ms)
+  ✓  566 [desktop] › tests/owner.spec.ts:702:5 › the last restart › update-applied: one sentence (157ms)
+  ✓  567 [desktop] › tests/owner.spec.ts:702:5 › the last restart › update-applied, with a last-alive time: one sentence (157ms)
+  ✓  568 [desktop] › tests/owner.spec.ts:702:5 › the last restart › rolled-back: one sentence (154ms)
+  ✓  569 [desktop] › tests/owner.spec.ts:702:5 › the last restart › rolled-back, with a last-alive time: one sentence (145ms)
+  ✓  570 [desktop] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash: one sentence (150ms)
+  ✓  571 [desktop] › tests/owner.spec.ts:702:5 › the last restart › kernel-crash, with a last-alive time: one sentence (160ms)
+  ✓  572 [desktop] › tests/owner.spec.ts:702:5 › the last restart › watchdog: one sentence (153ms)
+  ✓  573 [desktop] › tests/owner.spec.ts:702:5 › the last restart › watchdog, with a last-alive time: one sentence (143ms)
+  ✓  574 [desktop] › tests/owner.spec.ts:702:5 › the last restart › unknown: one sentence (136ms)
+  ✓  575 [desktop] › tests/owner.spec.ts:702:5 › the last restart › unknown, with a last-alive time: one sentence (159ms)
+  ✓  576 [desktop] › tests/owner.spec.ts:702:5 › the last restart › first-boot: one sentence (166ms)
+  ✓  577 [desktop] › tests/owner.spec.ts:714:3 › the last restart › every cause the node writes has its sentence (0ms)
+  ✓  578 [desktop] › tests/owner.spec.ts:721:3 › the last restart › a restart the node could not read says so, and the steps stay (144ms)
+  ✓  579 [desktop] › tests/owner.spec.ts:729:3 › the last restart › no claim the node cannot check (1ms)
+  ✓  580 [desktop] › tests/owner.spec.ts:750:3 › naming the node › the hub links to the naming page while the name is next, and not once it is done (232ms)
+  ✓  581 [desktop] › tests/owner.spec.ts:762:3 › naming the node › suggests the first free name, and renames to it with the CSRF token, once (2.0s)
+  ✓  582 [desktop] › tests/owner.spec.ts:786:3 › naming the node › the owner may type their own name; it is sent in lower case (198ms)
+  ✓  583 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "" (157ms)
+  ✓  584 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "my node" (198ms)
+  ✓  585 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "-node" (191ms)
+  ✓  586 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "node-" (173ms)
+  ✓  587 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "rikuri.local" (193ms)
+  ✓  588 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "riku_ri" (170ms)
+  ✓  589 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "localhost" (169ms)
+  ✓  590 [desktop] › tests/owner.spec.ts:802:5 › naming the node › a name the node would refuse is not sent: "64 letters" (175ms)
+  ✓  591 [desktop] › tests/owner.spec.ts:813:3 › naming the node › no free name: the field is empty and the page says to type one (131ms)
+  ✓  592 [desktop] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (the node could not check): said, the field empty, never a guess (119ms)
+  ✓  593 [desktop] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (no answer): said, the field empty, never a guess (136ms)
+  ✓  594 [desktop] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (an answer that is not a suggestion): said, the field empty, never a guess (133ms)
+  ✓  595 [desktop] › tests/owner.spec.ts:828:5 › naming the node › a suggestion that fails (a suggestion that is not a name): said, the field empty, never a guess (133ms)
+  ✓  596 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name in use): said, the page stays, never success (688ms)
+  ✓  597 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a node already named): said, the page stays, never success (697ms)
+  ✓  598 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a name the node refuses): said, the page stays, never success (694ms)
+  ✓  599 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (the node fails): said, the page stays, never success (703ms)
+  ✓  600 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (an answer that is not the new name): said, the page stays, never success (735ms)
+  ✓  601 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a new name that is not a name): said, the page stays, never success (689ms)
+  ✓  602 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host that is not the name): said, the page stays, never success (694ms)
+  ✓  603 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (a host of another name): said, the page stays, never success (703ms)
+  ✓  604 [desktop] › tests/owner.spec.ts:851:5 › naming the node › a rename refused (no answer): said, the page stays, never success (707ms)
+  ✓  605 [desktop] › tests/owner.spec.ts:870:3 › naming the node › signed out: to sign-in (156ms)
+  ✓  606 [desktop] › tests/owner.spec.ts:879:3 › naming the node › a node already named: said, with the way back, and no form (118ms)
+  ✓  607 [desktop] › tests/owner.spec.ts:888:3 › naming the node › /name fits, with every control at least 44 px, under the node's CSP (124ms)
+
+  607 passed (2.0m)
+
+== 9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer; then the smoke run against the built daemon
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-smoke-redirect/control-plane/crates/rikuri-control)
+    Checking rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-smoke-redirect/control-plane/apps/rikuri-control-plane)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.50s
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-smoke-redirect/control-plane/crates/rikuri-control)
+   Compiling rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-smoke-redirect/control-plane/apps/rikuri-control-plane)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.11s
+     Running unittests src/lib.rs (control-plane/target/debug/deps/rikuri_control-efc9a53a96155dc2)
+
+running 302 tests
+
+test result: ok. 302 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.52s
+
+     Running tests/address_change.rs (control-plane/target/debug/deps/address_change-ca5863647086a72b)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/hub_route.rs (control-plane/target/debug/deps/hub_route-f7ad31f733e1df33)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/identity.rs (control-plane/target/debug/deps/identity-50b13d16b665d2a7)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/plain_listener.rs (control-plane/target/debug/deps/plain_listener-34129bb7dd5779da)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/rename.rs (control-plane/target/debug/deps/rename-7b05ead27e0eb749)
+
+running 22 tests
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.38s
+
+     Running tests/sign_in.rs (control-plane/target/debug/deps/sign_in-a3d5658ad51029bc)
+
+running 20 tests
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.39s
+
+     Running tests/smoke.rs (control-plane/target/debug/deps/smoke-f54ba183530da1c9)
+
+running 8 tests
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests/status_route.rs (control-plane/target/debug/deps/status_route-3f237e9009f9da07)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/ui_pages.rs (control-plane/target/debug/deps/ui_pages-526fa4940d9ea8a6)
+
+running 9 tests
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running unittests src/main.rs (control-plane/target/debug/deps/rikuri_control_plane-6f8baef25dfd5f91)
+
+running 2 tests
+smoke: RIKURI_HTTP_LISTEN is not set: the plain listener serves the CA the probes trust
+FAIL plain 127.0.0.1:44919 /ca.crt serves one PEM CA certificate: connect 127.0.0.1:44919: Connection refused (os error 111)
+smoke: RESULT FAIL 1/1 checks failed: plain 127.0.0.1:44919 /ca.crt serves one PEM CA certificate
+smoke: RIKURI_HTTP_LISTEN is not set: the plain listener serves the CA the probes trust
+smoke: RIKURI_LISTEN="not an address" is not an ip:port such as 127.0.0.1:8443
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests rikuri_control
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+safe-run: no live node containers found here; the start-time check had nothing to compare
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-smoke-redirect/control-plane/crates/rikuri-control)
+   Compiling rikuri-control-plane v0.1.0 (/home/hermes/wt/rikurinode-smoke-redirect/control-plane/apps/rikuri-control-plane)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.72s
+PASS plain 127.0.0.1:42307 /ca.crt serves one PEM CA certificate
+PASS the served CA is the state folder's
+PASS plain 127.0.0.1:42307 / is the certificate page
+PASS plain / loads a built script
+PASS plain /assets/Header-B4NU95sj.css
+PASS plain /assets/Header-Djs2dTo7.js
+PASS plain /assets/cert-DUF3nrbJ.js
+PASS plain /assets/cert-D_X7HbnA.css
+PASS plain /api/status is not served in the clear (redirect to HTTPS)
+PASS HTTPS 127.0.0.1:45145 certificate for localhost chains to the served CA
+PASS HTTPS 127.0.0.1:45145 / is the setup page
+PASS HTTPS / loads a built script
+PASS HTTPS /assets/Header-B4NU95sj.css
+PASS HTTPS /assets/Header-Djs2dTo7.js
+PASS HTTPS /assets/index-B0k95Qy3.css
+PASS HTTPS /assets/index-DkZf2fqs.js
+PASS HTTPS /setup is the setup page
+PASS HTTPS /claim is the setup page
+PASS HTTPS /signin is the setup page
+PASS HTTPS /home is the setup page
+PASS HTTPS /name is the setup page
+PASS HTTPS /favicon.svg
+PASS HTTPS /licenses.txt
+PASS HTTPS /api/setup reports the served CA and the node's names
+PASS HTTPS /api/status comes from the running process
+PASS HTTPS /api/hub without a session is refused (401)
+PASS HTTPS a host that is not the node is refused (421)
+PASS HTTPS a sign-in from another origin is refused (403)
+config: version 0.1.0 pid 4 https 127.0.0.1:45145 http 127.0.0.1:42307 state /home/hermes/.hermes/cache/scratch/rikuri-smoke-jl5jcgx5/state
+config: names ['localhost', 'srv2208811.local'] claimed False claim armed overall unknown
+config: CA fingerprint CA:58:CE:8C:B4:C5:78:6F:F9:10:CF:E2:32:02:12:20:0D:66:AA:DF:9B:8D:DF:F5:25:43:E3:3D:15:FE:F9:9C
+PASS the daemon stops cleanly on SIGTERM
+smoke: RESULT PASS 29/29 checks
+safe-run: no live node containers found here; the start-time check had nothing to compare
+
+== 10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)
+error[yanked]: detected yanked crate (try `cargo update -p serde`)
+   ┌─ /home/hermes/wt/rikurinode-smoke-redirect/control-plane/Cargo.lock:72:1
+   │
+72 │ serde 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+   │
+   ├ serde v1.0.229
+     ├── rikuri-control v0.1.0
+     │   └── rikuri-control-plane v0.1.0
+     └── secrecy v0.10.3
+         └── rikuri-control v0.1.0 (*)
+
+error[yanked]: detected yanked crate (try `cargo update -p serde_core`)
+   ┌─ /home/hermes/wt/rikurinode-smoke-redirect/control-plane/Cargo.lock:73:1
+   │
+73 │ serde_core 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+   │
+   ├ serde_core v1.0.229
+     ├── axum v0.8.9
+     │   └── rikuri-control v0.1.0
+     │       └── rikuri-control-plane v0.1.0
+     ├── serde v1.0.229
+     │   ├── rikuri-control v0.1.0 (*)
+     │   └── secrecy v0.10.3
+     │       └── rikuri-control v0.1.0 (*)
+     ├── serde_json v1.0.157
+     │   ├── axum v0.8.9 (*)
+     │   └── rikuri-control v0.1.0 (*)
+     └── serde_path_to_error v0.1.20
+         └── axum v0.8.9 (*)
+
+error[yanked]: detected yanked crate (try `cargo update -p serde_derive`)
+   ┌─ /home/hermes/wt/rikurinode-smoke-redirect/control-plane/Cargo.lock:74:1
+   │
+74 │ serde_derive 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+   │
+   ├ serde_derive v1.0.229
+     └── serde v1.0.229
+         ├── rikuri-control v0.1.0
+         │   └── rikuri-control-plane v0.1.0
+         └── secrecy v0.10.3
+             └── rikuri-control v0.1.0 (*)
+
+advisories FAILED, bans ok, licenses ok, sources ok
+gate_exit=1
