@@ -5,7 +5,7 @@
 | **Date** | 2026-12-09 |
 | **Author / session** | Hermes agent (Claude Opus 5.5), unattended under the Hermes conductor, on `srv2208811` (no live node) |
 | **Branch** | `fix/serde-yanked`, from `main` at `74263b4`; worktree `/home/hermes/wt/rikurinode-serde-yanked` |
-| **Status** | IN PROGRESS (red phase) |
+| **Status** | Ready for review: local full gate passed at `61ed513`; waiting for `Full gate (Ubuntu)` on the PR |
 | **Change type** | fix (dependency lock), routine |
 
 ## Task Contract
@@ -47,4 +47,26 @@ No absolute or `../` paths in any archive. `Cargo.toml` diffs: only `version`, t
 $ scripts/cargo.sh deny --manifest-path control-plane/Cargo.toml --locked check   # unchanged tree, fresh .cargo-home
 error[yanked]: ... serde 1.0.229 / serde_core 1.0.229 / serde_derive 1.0.229
 advisories FAILED, bans ok, licenses ok, sources ok   (exit 1)
+
+# control-plane/Cargo.toml: serde "=1.0.229" -> "=1.0.230"
+$ scripts/cargo.sh update --manifest-path control-plane/Cargo.toml -p serde --precise 1.0.230
+    Updating serde v1.0.229 -> v1.0.230
+    Updating serde_core v1.0.229 -> v1.0.230
+    Updating serde_derive v1.0.229 -> v1.0.230
+
+# both locks compared with tomllib, packages keyed by (name, version)
+removed: serde, serde_core, serde_derive 1.0.229
+added:   serde 1.0.230 8437a8b4…, serde_core 1.0.230 10d1b8f4…, serde_derive 1.0.230 b0ae7ca7… (the reviewed archives' checksums)
+unchanged packages: 142, checksum changes among them: none
+
+$ scripts/cargo.sh deny --manifest-path control-plane/Cargo.toml --locked check   # same cache
+advisories ok, bans ok, licenses ok, sources ok
+
+$ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh   # at 61ed513, clean tree, this server
+step 9: lib 302 passed, every test binary "test result: ok" (12), CI's smoke run "RESULT PASS 29/29 checks"
+step 10: advisories ok, bans ok, licenses ok, sources ok
+step 11: warning only (no token in this shell)
+full-gate: all 11 steps passed   (exit 0)
 ```
+
+The one `smoke: RESULT FAIL 1/1 … /ca.crt` line in step 9 is printed by the passing negative test `a_failed_smoke_run_exits_one`. `Full gate (Ubuntu)` on the PR is the reference run.
