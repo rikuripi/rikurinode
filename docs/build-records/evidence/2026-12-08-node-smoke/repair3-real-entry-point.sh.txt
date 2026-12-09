@@ -1,0 +1,32 @@
+#!/bin/bash
+# Repair 3 (PR #208 extra pass 1, I1) real entry point: the built daemon,
+# probed by its own `smoke` subcommand: (1) at its real addresses it passes;
+# (2) with its HTTPS reached through a forwarder on another port, the plain
+# listener's redirect names a port the probe was not told about, and the run
+# fails exactly the redirect check; (3) CI's smoke.py makes the same call.
+# The forwarder is fwd.py beside this script (copied to $TMPDIR to run).
+set -u
+WT=/home/hermes/wt/rikurinode-smoke-redirect
+BIN=$WT/control-plane/target/debug/rikuri-control-plane
+D=$(mktemp -d "$TMPDIR/r3-e2e.XXXXXX")
+RIKURI_STATE_DIR=$D/a RIKURI_LISTEN=127.0.0.1:18443 RIKURI_HTTP_LISTEN=127.0.0.1:18080 \
+  "$BIN" >"$D/a.log" 2>&1 &
+A=$!
+python3 "$TMPDIR/fwd.py" 18445 18443 &
+F=$!
+for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:18080/ca.crt && break; sleep 0.2; done
+echo "== 1. rikuri-control-plane smoke at the daemon's own addresses"
+RIKURI_STATE_DIR=$D/a RIKURI_LISTEN=127.0.0.1:18443 RIKURI_HTTP_LISTEN=127.0.0.1:18080 "$BIN" smoke | grep -E "redirect|RESULT"
+echo "exit ${PIPESTATUS[0]}"
+echo "== the plain listener's answer"
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Host: localhost:18080' http://127.0.0.1:18080/api/status
+echo "== 2. the same daemon's HTTPS reached on 18445 (a forwarder): the redirect names 18443"
+RIKURI_STATE_DIR=$D/a RIKURI_LISTEN=127.0.0.1:18445 RIKURI_HTTP_LISTEN=127.0.0.1:18080 "$BIN" smoke | grep -E "^FAIL|RESULT"
+echo "exit ${PIPESTATUS[0]}"
+echo "== 3. CI's smoke.py, same two calls"
+python3 "$WT/scripts/quality/smoke.py" --https 127.0.0.1:18443 --http 127.0.0.1:18080 --state-dir "$D/a" | grep RESULT
+echo "exit ${PIPESTATUS[0]}"
+python3 "$WT/scripts/quality/smoke.py" --https 127.0.0.1:18445 --http 127.0.0.1:18080 --state-dir "$D/a" | grep -E "^FAIL|RESULT"
+echo "exit ${PIPESTATUS[0]}"
+kill -TERM "$A" "$F"; wait 2>/dev/null
+rm -rf "$D"

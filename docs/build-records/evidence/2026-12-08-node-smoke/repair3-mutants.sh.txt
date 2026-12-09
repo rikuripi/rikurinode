@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Repair 3 (PR #208 extra pass 1, I1): hand mutants of check_redirect, each
+# with scripts/mutate.sh (restores the file every time). Run from control-plane/.
+set -u
+M="bash $HOME/.hermes/skills/software-development/rikuri-verifier/scripts/mutate.sh"
+F=crates/rikuri-control/src/smoke.rs
+T=(-- env SAFE_RUN_ALLOW_NO_NAMESPACE=1 ../scripts/quality/safe-run.sh ../scripts/cargo.sh test --locked --offline -p rikuri-control --lib --test smoke --no-fail-fast)
+$M "exact match back to an https prefix" $F 'if location != want {' 'if !location.starts_with("https://") {' "${T[@]}"
+$M "prefix match of the wanted URL" $F 'if location != want {' 'if !location.starts_with(want.as_str()) {' "${T[@]}"
+$M "443 never drops the port" $F 'let port = if https_port == 443 {' 'let port = if https_port == 0 {' "${T[@]}"
+$M "443 test inverted" $F 'let port = if https_port == 443 {' 'let port = if https_port != 443 {' "${T[@]}"
+$M "path not required" $F 'let want = format!("https://{host}{port}/api/status");' 'let want = format!("https://{host}{port}/");' "${T[@]}"
+$M "host not required" $F 'let want = format!("https://{host}{port}/api/status");' 'let want = format!("https://localhost{port}/api/status");' "${T[@]}"
+$M "probe passes the plain port" $F 'check_redirect(&got, &def.host, https.port())' 'check_redirect(&got, &def.host, http.port())' "${T[@]}"
+$M "check result dropped" $F 'r.record(name, check_redirect(&got, &def.host, https.port()));' 'r.record(name, None);' "${T[@]}"
