@@ -1,0 +1,50 @@
+# Build Record — A1: AGENTS.md "Verification by maturity" brought up to date after B0.3
+
+| | |
+|---|---|
+| **Date** | 2026-12-09 |
+| **Author / session** | Hermes builder (Claude), unattended under the conductor |
+| **Branch** | `docs/a1-agents-maturity` (worktree `/home/hermes/wt/rikurinode-a1-agents-maturity`) |
+| **Commits** | see the PR |
+| **Status** | READY: rules text only; PR CI and the verifier pass to observe; the owner merges |
+| **Change type** | documentation (agent rules) |
+
+## Task Contract
+
+1. **Outcome:** `AGENTS.md` says what the full gate really runs: the debt ratchet and the smoke run, both merged in B0.3, move from "Not yet part of it" into "Now".
+2. **Scope:** `AGENTS.md` §7 "Verification by maturity" (two lines added under "Now", one line removed under "Not yet part of it") and this record. Authorized by the owner: A1 (2026-12-08: "Open a PR that edits AGENTS.md with exactly the wording proposed in the 'Please confirm' sections of docs/build-records/2026-12-07-b0-3-debt-ratchet.md and 2026-12-08-b0-3-smoke.md ... Rules change: the owner merges.") and 2026-12-09 ("A1 first: the owner set security.protected_instruction_files to false in the Hermes config for this task, so you may write AGENTS.md ... After the PR exists, report that so the owner can set the flag back to true."). Tier: **high-risk** (a change to the agent rules; AGENTS.md §6 puts "these rules" with the owner; BUILD-PROCEDURE "Risk tiers": when unsure, high-risk). **Not included:** any other wording in `AGENTS.md` (see "Noted for the backlog"); the Hermes config (the owner's, not touched); `CLAUDE.md` (it imports `AGENTS.md` and needs no change); B0.4 (held by the owner until this merges).
+3. **Done when:** the diff to `AGENTS.md` is exactly the two records' proposed wording; `git diff --check` clean; every path the new lines name exists and each claim matches the gate (`full-gate.sh`); the local full gate passes; `Full gate (Ubuntu)` green on the PR.
+4. **Authority:** the worktree above; git, `gh`, the local gate (Docker only through `scripts/quality/ui.sh`); push the task branch and open a draft PR. Independent check: the conductor's verifier pass (high-risk). No merge: the owner merges.
+5. **Limits:** one task; two repair cycles, two review rounds; this session's 90 minutes.
+
+## The wording, and how the two proposals combine
+
+- From the debt ratchet record's "Please confirm": "in 'Now (stage 1 and B0), the full gate runs', after the hygiene line, add 'since B0.3 (2026-12-07), the debt ratchet in the hygiene step (`scripts/quality/debt_ratchet.py`): ten counts of known debt forms over tracked files, held to the floors in `scripts/quality/debt-ratchet.json`, which only fall (each is held to `origin/main`'s);' and change the last line to 'The smoke script comes with B0.3.'" Added verbatim after the hygiene line.
+- From the smoke record's "Please confirm": add "since B0.3 (2026-12-08), the smoke run in step 9 (`scripts/quality/smoke.py --start`): the built control plane started on loopback inside `safe-run.sh`, every port, page and API answer probed by its content marker, and the running process's configuration echoed;" and in "Not yet part of it" delete "The smoke script and the debt ratchet come with B0.3." (that record says the ratchet's own wording is in its record). Added verbatim; the line is deleted.
+- **Combined:** the ratchet record's "change the last line to 'The smoke script comes with B0.3.'" was written before the smoke run existed; the later smoke record supersedes it with the deletion, which is what the owner's directive (both records' wording together) gives. No new words were written.
+- **Placement (accepted detail, no owner question):** the smoke record names no position inside "Now". The list follows the gate's steps loosely (hygiene, then the Rust steps, then the UI, then the last warning step), so the smoke line goes right after the Rust steps line, whose `cargo test` it follows in step 9. Moving it changes no meaning.
+
+## Claims checked against the tree (origin/main `d14c9b8`)
+
+- Debt ratchet in the hygiene step: `full-gate.sh` step 4 runs `debt_ratchet.py . --base origin/main`; `debt-ratchet.json` holds ten counters (evidence log).
+- Smoke run in step 9: `full-gate.sh` step 9 builds `rikuri-control-plane` and runs `safe-run.sh python3 scripts/quality/smoke.py --start ...` (evidence log).
+- Dates: PR #200 (ratchet) merged 2026-12-07; PR #202 (smoke) merged 2026-12-08 (the two records' Status lines).
+
+## Verification
+
+- [x] `git diff --check origin/main`: clean (evidence log).
+- [x] Paths named by the new lines exist; the step numbers match `full-gate.sh` (evidence log).
+- [x] Local full gate: see the evidence log.
+- [ ] `Full gate (Ubuntu)` on the PR: observed by the conductor.
+- [ ] Verifier pass: run by the conductor, not by this builder.
+
+## Noted for the backlog (not started)
+
+- `AGENTS.md` "On a host with no live node" still says `srv2208811` blocks user namespaces and gives the agent no Docker, so the gate stops at step 8; on 2026-12-07 the whole gate ran here (conductor note). A rules change for the owner.
+- `control-plane/crates/rikuri-control/src/lib.rs:9` says "systemd, Podman, LND and bitcoind, with fakes, come with B0.3"; B0.3 delivered the smoke script and the debt ratchet instead. A code-comment fix, its own routine task.
+
+## For the owner
+
+- This PR exists, so the Hermes setting `security.protected_instruction_files` can be set back to `true` (the owner's 2026-12-09 instruction).
+
+## Evidence log
