@@ -58,3 +58,13 @@ docs/runbooks/install-node.md path docs/build-records/2026-11-11-5c3a-ui-pipelin
 docs/runbooks/install-node.md path docs/runbooks/publish-os-image.md True
 DIFFCHECK_OK
 ```
+
+Local full gate at `0f3e3e9` (the change as committed; the record's later edits are text in this file only), on this server with `RIKURI_UI_LOCAL=1`: exit code 0, all 11 steps run here.
+
+```text
+$ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh; echo rc=$?
+== 11/11 the weekly advisory audit's last run on main (TEST-05: warns when older than eight days, failed or unreadable; never fails the gate)
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+rc=0
+```
