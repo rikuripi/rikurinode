@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `docs/n150-install-1210`, from `main` at `b9a16c4`; worktree `/home/hermes/wt/rikurinode-n150-install-1210` |
 | **Commits** | `0f3e3e9` (record and runbook line), `97ebff8` (local gate evidence), this line; PR #215 |
-| **Status** | IN PROGRESS: PR open, waiting for `Full gate (Ubuntu)` |
+| **Status** | DONE: verifier PASS round 1 at `e9e74c0`, `Full gate (Ubuntu)` green there; merged by the agent under AGENTS.md §6 once green on this closeout commit |
 | **Change type** | observation (the owner ran the runbook) and runbook text; no code |
 
 ## Intent: the owner's words
@@ -68,3 +68,11 @@ full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the 
 full-gate: all 11 steps passed
 rc=0
 ```
+
+## Verification and closeout
+
+- **`Full gate (Ubuntu)` at `e9e74c0`:** pass (5m40s), <https://github.com/rikuripi/rikurinode/actions/runs/48669307937/job/149590825017>. The image jobs were skipped (no image change).
+- **Verifier, round 1:** PASS at `e9e74c0` (base `b9a16c4`), reviewer `openai-codex/gpt-5.6-sol`, run by the conductor in a separate process; report `~/reviews/rikurinode/pr215-e9e74c0f5-r1.md` (outside git). Important findings: none. The Task Contract did not require this pass (documentation only, routine); the conductor ran it anyway, and it is recorded as extra evidence. Rounds used: 1 review, 0 repairs.
+- **Nit 1 (the record has no Plan section from the template):** accepted, not changed. The Task Contract's "Done when" carries the acceptance criteria, and the verifier used it as such; a Plan section added after review would change nothing it checked.
+- **Nit 2 (stale Status line):** fixed in this closeout commit (the Status line above).
+- **Closeout commit:** this section and the Status line only; no runbook or other file changes after review. `Full gate (Ubuntu)` is observed again on this commit before merge.
