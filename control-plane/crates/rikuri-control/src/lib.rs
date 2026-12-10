@@ -10,6 +10,7 @@
 //! Records: docs/build-records/2026-10-12-b0-1-control-plane-workspace.md,
 //! docs/build-records/2026-10-19-b0-2-sign-in.md.
 
+pub mod access;
 pub mod address;
 pub mod boot;
 pub mod claim;
@@ -42,5 +43,5 @@ pub mod tls;
 pub mod trust;
 mod ui;
 
-pub use http::{App, Peer, api_router, plain_router};
+pub use http::{App, Peer, api_router, guarded, plain_router};
 pub use serve::{serve_plain, serve_tls};
