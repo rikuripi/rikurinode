@@ -74,9 +74,29 @@ pub enum Lookup {
 /// The table's answer for `method` at the router's matched path `path`.
 /// Exact comparison only: no case folding, no trimming.
 pub fn lookup(method: &str, path: &str) -> Lookup {
-    // B0.4 red stub: refuses everything.
-    let _ = (method, path);
-    Lookup::Undeclared
+    let mut path_declared = false;
+    for r in ROUTES {
+        if r.path == path {
+            if r.method == method {
+                return Lookup::Declared(r.access);
+            }
+            path_declared = true;
+        }
+    }
+    if path_declared {
+        Lookup::MethodNotDeclared
+    } else {
+        Lookup::Undeclared
+    }
+}
+
+/// The methods declared at `path`, for a 405's `Allow` header.
+pub fn methods_at(path: &str) -> Vec<&'static str> {
+    ROUTES
+        .iter()
+        .filter(|r| r.path == path)
+        .map(|r| r.method)
+        .collect()
 }
 
 #[cfg(test)]
@@ -127,6 +147,13 @@ mod tests {
             assert_eq!(lookup("GET", path), Lookup::Undeclared, "{path}");
             assert_eq!(lookup("PUT", path), Lookup::Undeclared, "{path}");
         }
+    }
+
+    #[test]
+    fn the_allowed_methods_are_the_declared_ones() {
+        assert_eq!(methods_at("/api/session"), ["POST", "GET", "DELETE"]);
+        assert_eq!(methods_at("/api/setup"), ["GET"]);
+        assert!(methods_at("/api/nope").is_empty());
     }
 
     #[test]

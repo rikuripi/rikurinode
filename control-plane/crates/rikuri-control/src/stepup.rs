@@ -85,6 +85,15 @@ impl Grants {
         grant.expires > now && grant.action == *action && grant.session == session
     }
 
+    /// True exactly when [`Grants::consume`] would accept `token` now;
+    /// consumes nothing (B0.4: the shared access check looks, the handler
+    /// consumes after its own checks).
+    pub fn valid(&self, token: &str, action: &Action, session: &str, now: Instant) -> bool {
+        self.tokens
+            .get(token)
+            .is_some_and(|g| g.expires > now && g.action == *action && g.session == session)
+    }
+
     pub fn len(&self) -> usize {
         self.tokens.len()
     }
@@ -238,6 +247,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(g.len(), 2, "a grant lives for its whole lifetime");
+    }
+
+    #[test]
+    fn valid_looks_without_consuming_and_agrees_with_consume() {
+        let mut g = Grants::default();
+        let now = Instant::now();
+        let own = act("PUT", "/api/owner/password");
+        let t = g.issue(own.clone(), SESSION, now).unwrap();
+        assert!(!g.valid(&t, &act("PUT", "/api/node/name"), SESSION, now));
+        assert!(!g.valid(&t, &act("POST", "/api/owner/password"), SESSION, now));
+        assert!(!g.valid(&t, &own, "session-b", now));
+        assert!(!g.valid(&t, &own, SESSION, now + LIFETIME));
+        assert!(!g.valid("not-a-token", &own, SESSION, now));
+        assert!(g.valid(&t, &own, SESSION, now + LIFETIME - Duration::from_secs(1)));
+        assert!(g.valid(&t, &own, SESSION, now), "looking twice is fine");
+        assert_eq!(g.len(), 1, "nothing consumed");
+        assert!(g.consume(&t, &own, SESSION, now));
+        assert!(!g.valid(&t, &own, SESSION, now), "gone once consumed");
     }
 
     #[test]

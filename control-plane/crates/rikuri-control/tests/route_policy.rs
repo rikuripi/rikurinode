@@ -191,6 +191,37 @@ async fn a_method_a_declared_path_does_not_declare_is_refused_and_never_runs() {
 }
 
 #[tokio::test]
+async fn a_refused_method_names_the_declared_ones_in_allow() {
+    let scratch = Scratch::new();
+    let booted = boot_only(&scratch);
+    let runs = Arc::new(AtomicUsize::new(0));
+    let router = guarded(
+        Router::new().route(
+            "/api/session",
+            get(counting(&runs))
+                .post(counting(&runs))
+                .delete(counting(&runs))
+                .put(counting(&runs)),
+        ),
+        booted.app.clone(),
+    );
+    let mut request = Request::builder()
+        .method("PUT")
+        .uri("/api/session")
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "https://localhost")
+        .body(Body::empty())
+        .unwrap();
+    request
+        .extensions_mut()
+        .insert(Peer(LOOPBACK_PEER.parse().unwrap()));
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(response.headers()[header::ALLOW], "POST, GET, DELETE");
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn an_owner_route_whose_handler_checks_nothing_still_needs_a_session() {
     let scratch = Scratch::new();
     let booted = boot_only(&scratch);
@@ -328,18 +359,26 @@ async fn a_stepped_up_route_whose_handler_checks_nothing_still_needs_the_step_up
     call.csrf = Some(&csrf);
     call.step_up = Some(&right);
     assert_eq!(send(router(), call).await.0, StatusCode::UNAUTHORIZED);
-    // Another session's right token: refused.
+    // Another session's right token: refused, and burned, as `consume`
+    // burns a token presented where it is not good (EXEC-03).
     let (cookie_b, csrf_b) = session(&app);
     let mut call = Call::new("PUT", "/api/owner/password");
     call.cookie = Some(&cookie_b);
     call.csrf = Some(&csrf_b);
     call.step_up = Some(&right);
     assert_eq!(send(router(), call).await.0, StatusCode::FORBIDDEN);
+    let mut call = Call::new("PUT", "/api/owner/password");
+    call.cookie = Some(&cookie);
+    call.csrf = Some(&csrf);
+    call.step_up = Some(&right);
+    let (status, body) = send(router(), call).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "burned: {body}");
     assert_eq!(
         runs.load(Ordering::SeqCst),
         0,
         "nothing ran without the step-up"
     );
+    let right = step_up("PUT", "/api/owner/password").await;
     let mut call = Call::new("PUT", "/api/owner/password");
     call.cookie = Some(&cookie);
     call.csrf = Some(&csrf);
@@ -414,6 +453,7 @@ fn method_name(m: &str) -> &'static str {
         "PUT" => "PUT",
         "DELETE" => "DELETE",
         "PATCH" => "PATCH",
+        "HEAD" => "HEAD",
         other => panic!("{other}"),
     }
 }
@@ -482,7 +522,9 @@ async fn every_declared_route_answers_as_declared_in_every_spelling() {
             }
         }
         // Every method the table does not declare at this path: 405.
-        for other in ["GET", "POST", "PUT", "DELETE", "PATCH"] {
+        // HEAD too: the API declares exact methods, and axum's automatic
+        // HEAD for a GET route is not one of them (B0.4).
+        for other in ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"] {
             if ROUTES
                 .iter()
                 .any(|r| r.path == route.path && r.method == other)
