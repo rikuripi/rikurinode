@@ -5,8 +5,8 @@
 | **Date** | 2026-12-10 |
 | **Author / session** | Hermes builder (claude-opus-5-5), unattended under the conductor |
 | **Branch** | `b0.4/route-policy` (worktree `~/wt/rikurinode-b0-4-route-policy`) |
-| **Commits** | `089f5f7` (red), `8c88c12` (the check), `6530f12` (docs), `752f1d6` (ratchet repair), then this record |
-| **Status** | READY FOR REVIEW (draft PR; the owner merges) |
+| **Commits** | `089f5f7` (red), `8c88c12` (the check), `6530f12` (docs), `752f1d6` (ratchet repair), `343dc24` (record; the reviewed head), then the closeout (README nit N1 and this record) |
+| **Status** | VERIFIER PASS round 1; awaiting the owner's merge (high-risk) |
 | **Change type** | feature (security control) |
 
 ## Task Contract
@@ -153,7 +153,10 @@
 - [x] Regression guard proven to fail on the old code: red commit
       `089f5f7`: six of the seven new integration tests and two of the
       four `access.rs` unit tests failed as assertions (evidence log).
-- [ ] Independent verification: run by the conductor after the PR.
+- [x] Independent verification: verifier PASS, round 1 of 2, at
+      `343dc24` (openai-codex/gpt-5.6-sol; report
+      `~/reviews/rikurinode/pr214-343dc24b6-r1.md`, outside git). No
+      Important finding; one nit, N1 (see §5).
 - [x] Diff matches the plan; deviations: accepted details 3 and 4 (found
       while building); test changes after the red commit, each with its
       reason: (a) the step-up test's last case presented a token another
@@ -176,19 +179,24 @@
       `allow-unwrap-in-tests` covers the helpers, so no attribute silences
       a lint; no test changed, the floor is untouched. CI's `Full gate
       (Ubuntu)` stays the authority. Limits used: one repair cycle (this
-      one) of two; no review round yet.
+      one) of two.
 - [x] Scrap sweep: nothing left behind; the mutant and end-to-end scripts
       live in the session's scratch folder, outside the repository.
-- [ ] Reviewed per REVIEW.md: the conductor's verifier pass.
+- [x] Reviewed per REVIEW.md: verifier PASS round 1 at `343dc24`; CI
+      `Full gate (Ubuntu)` green at that head
+      (https://github.com/rikuripi/rikurinode/actions/runs/48659912699).
+      Used: one review round of two, one repair cycle of two.
+- [x] Nit dispositions: N1 (README's control-plane paragraph named three
+      access levels, not the fourth, LoopbackOrOwner for `/api/status`):
+      fixed in the closeout commit, README only. The closeout changes no
+      code, test, workflow or control; CI runs again on the final head,
+      and the review stands for `343dc24`'s code.
 - [x] Lesson loop: N/A (no repeated mistake).
 - [x] Knowledge layer: README (control plane paragraph) and THREAT_MODEL
       T5 describe the control; no help page or runbook covers API access.
 - [x] Commit messages explain why.
 
 ## Skipped items — visible, never silent
-- §4 Independent verification and §5 Reviewed: the conductor runs the
-  verifier at the PR's head after this session (the builder never grades
-  its own work).
 - Backlog, not this task: `lib.rs`'s crate comment still says the
   interfaces to systemd, Podman, LND and bitcoind "come with B0.3".
 
