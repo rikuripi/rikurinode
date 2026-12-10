@@ -5,8 +5,8 @@
 | **Date** | 2026-12-10 |
 | **Author / session** | Hermes builder (claude-opus-5-5), unattended under the conductor |
 | **Branch** | `b0.4/route-policy` (worktree `~/wt/rikurinode-b0-4-route-policy`) |
-| **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `089f5f7` (red), `8c88c12` (the check), `6530f12` (docs), `752f1d6` (ratchet repair), then this record |
+| **Status** | READY FOR REVIEW (draft PR; the owner merges) |
 | **Change type** | feature (security control) |
 
 ## Task Contract
@@ -165,7 +165,18 @@
       `HEAD` (accepted detail 3). No assertion was loosened.
 
 ## 5. Close Out
-- [ ] Full gate:
+- [x] Full gate: `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at
+      `752f1d6` on this server (no live node; Docker for `ui.sh` only):
+      `full-gate: all 11 steps passed`, exit 0; smoke `RESULT PASS 29/29
+      checks` (evidence log). The first run, at `6530f12`, failed step 3:
+      the debt ratchet refused the new test file's
+      `#![allow(clippy::unwrap_used, clippy::expect_used)]`
+      (`rust_lint_allows: 12 is above its floor 11`). Repair `752f1d6`
+      moves the tests into a `#[cfg(test)]` module, where clippy.toml's
+      `allow-unwrap-in-tests` covers the helpers, so no attribute silences
+      a lint; no test changed, the floor is untouched. CI's `Full gate
+      (Ubuntu)` stays the authority. Limits used: one repair cycle (this
+      one) of two; no review round yet.
 - [x] Scrap sweep: nothing left behind; the mutant and end-to-end scripts
       live in the session's scratch folder, outside the repository.
 - [ ] Reviewed per REVIEW.md: the conductor's verifier pass.
@@ -288,3 +299,23 @@ WARN rikuri_control::http: a method the route does not declare refused method=GE
 
 (`/api/status` answers without a session because curl connects from
 loopback, as greenboot and the smoke run do.)
+
+Local full gate at `752f1d6` (`$TMPDIR/b04-gate2.log`, excerpts; the
+`smoke: RESULT FAIL` line inside step 9's `cargo test` is the output of the
+negative test `a_failed_smoke_run_exits_one`):
+
+```
+== 8/11 the setup pages: ... 607 passed (2.0m)
+== 9/11 Rust: ...
+test result: ok. 308 passed; 0 failed   (lib)
+test result: ok. 8 passed; 0 failed     (route_policy)
+test result: ok. 20 passed; 0 failed    (sign_in)
+PASS HTTPS /api/hub without a session is refused (401)
+PASS HTTPS a host that is not the node is refused (421)
+PASS HTTPS a sign-in from another origin is refused (403)
+smoke: RESULT PASS 29/29 checks
+== 10/11 Rust dependencies: licences, advisories, bans and sources
+== 11/11 the weekly advisory audit's last run on main
+full-gate: all 11 steps passed
+gate exit=0
+```
