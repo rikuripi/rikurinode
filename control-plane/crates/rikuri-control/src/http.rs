@@ -2,7 +2,10 @@
 //! plain router, which serves only the CA certificate and a redirect to HTTPS
 //! (D10: the first screen, reached over plain HTTP, offers the certificate).
 //! Every request's `Host` must be this node (421 otherwise); every mutation's
-//! `Origin` too (403); every API response is `no-store`.
+//! `Origin` too (403); every API response is `no-store`. Who may call each
+//! API route is declared in `access::ROUTES` and enforced by one check,
+//! `access_check`, before any handler runs (B0.4): the handlers that need a
+//! session take the one it verified, `Extension<Authenticated>`.
 //!
 //! Routes: `GET /api/setup` (public: claimed or not, the claim's state, the
 //! CA's fingerprint); `POST /api/claim` (the code and the first password);
@@ -19,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::extract::{DefaultBodyLimit, Extension, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -30,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tracing::{error, info, warn};
 
+use crate::access::{self, Access, Lookup};
 use crate::address::Follower;
 use crate::claim::{self, Attempt, ClaimState};
 use crate::clock::{Floor, Reading};
@@ -195,6 +199,11 @@ impl App {
 
 /// The API, served over TLS.
 pub fn api_router(app: App) -> Router {
+    guarded(api_routes(), app)
+}
+
+/// The API's routes, each declared in `access::ROUTES`.
+fn api_routes() -> Router<App> {
     Router::new()
         .route("/api/setup", get(setup))
         .route("/api/claim", post(claim_handler))
@@ -208,6 +217,17 @@ pub fn api_router(app: App) -> Router {
         .route("/api/hub", get(hub_handler))
         .route("/api/node/name", put(rename))
         .route("/api/node/name/suggestion", get(suggestion))
+}
+
+/// `routes` behind the API's checks, then the secure page: what
+/// [`api_router`] serves, with `routes` as the API. Public so that tests can
+/// put a route the table does not declare behind the same checks.
+pub fn guarded(routes: Router<App>, app: App) -> Router {
+    routes
+        // B0.4: who may call each route, from `access::ROUTES`, before any
+        // handler; a route layer, so a path no route matches stays the
+        // router's 404.
+        .route_layer(middleware::from_fn_with_state(app.clone(), access_check))
         .layer(middleware::from_fn_with_state(app.clone(), origin_check))
         // The secure page: read-only, so outside the origin check; a POST to
         // it is the method router's 405.
@@ -322,11 +342,7 @@ async fn host_check(State(app): State<App>, req: Request, next: Next) -> Respons
 }
 
 async fn origin_check(State(app): State<App>, req: Request, next: Next) -> Response {
-    let mutation = matches!(
-        *req.method(),
-        Method::POST | Method::PUT | Method::DELETE | Method::PATCH
-    );
-    if mutation {
+    if is_mutation(req.method()) {
         let allowed = header_str(req.headers(), header::ORIGIN)
             .is_some_and(|o| app.0.follower.names().origin_allowed(o));
         if !allowed {
@@ -335,6 +351,117 @@ async fn origin_check(State(app): State<App>, req: Request, next: Next) -> Respo
         }
     }
     next.run(req).await
+}
+
+fn is_mutation(method: &Method) -> bool {
+    matches!(
+        *method,
+        Method::POST | Method::PUT | Method::DELETE | Method::PATCH
+    )
+}
+
+/// B0.4: the one access check. The router's matched path and the method
+/// look up `access::ROUTES`; what the table does not declare is refused, and
+/// what it declares is admitted only with the access it names. The session
+/// it verified goes to the handler as `Extension<Authenticated>`.
+async fn access_check(State(app): State<App>, mut req: Request, next: Next) -> Response {
+    // Always set by the router for a route layer; a request without one is
+    // looked up as the empty path, which nothing declares.
+    let path = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|p| p.as_str().to_owned())
+        .unwrap_or_default();
+    let access = match access::lookup(req.method().as_str(), &path) {
+        Lookup::Declared(access) => access,
+        Lookup::MethodNotDeclared => {
+            warn!(method = %req.method(), path, "a method the route does not declare refused");
+            let allow = access::methods_at(&path).join(", ");
+            let mut response =
+                refuse(StatusCode::METHOD_NOT_ALLOWED, "method not allowed").into_response();
+            if let Ok(value) = HeaderValue::from_str(&allow) {
+                response.headers_mut().insert(header::ALLOW, value);
+            }
+            return response;
+        }
+        Lookup::Undeclared => {
+            error!(method = %req.method(), path, "a route the access table does not declare refused");
+            return refuse(StatusCode::NOT_FOUND, "no such route").into_response();
+        }
+    };
+    match admit(&app, access, &req, &path) {
+        Ok(Some(auth)) => {
+            req.extensions_mut().insert(auth);
+        }
+        Ok(None) => {}
+        Err(refusal) => return refusal.into_response(),
+    }
+    next.run(req).await
+}
+
+/// Whether `req` has the access `access`; the session behind it when one
+/// was verified.
+fn admit(
+    app: &App,
+    access: Access,
+    req: &Request,
+    path: &str,
+) -> Result<Option<Authenticated>, Refusal> {
+    let headers = req.headers();
+    match access {
+        Access::Anyone => Ok(None),
+        Access::LoopbackOrOwner => {
+            let loopback = req
+                .extensions()
+                .get::<Peer>()
+                .is_some_and(|Peer(addr)| trust::classify(addr.ip()).is_loopback());
+            if loopback {
+                Ok(None)
+            } else {
+                authenticate(app, headers).map(Some)
+            }
+        }
+        Access::Owner | Access::OwnerSteppedUp => {
+            let auth = authenticate(app, headers)?;
+            if is_mutation(req.method()) {
+                csrf_check(&auth, headers)?;
+            }
+            if access == Access::OwnerSteppedUp {
+                step_up_check(app, &auth, headers, req.method().as_str(), path)?;
+            }
+            Ok(Some(auth))
+        }
+    }
+}
+
+/// A live step-up token for exactly this method, path and session, looked
+/// at, not consumed: the handler consumes it after its own checks, as
+/// before. A token that is not good here is burned now, as `consume` burns
+/// a token presented at the wrong route (EXEC-03).
+fn step_up_check(
+    app: &App,
+    auth: &Authenticated,
+    headers: &HeaderMap,
+    method: &str,
+    path: &str,
+) -> Result<(), Refusal> {
+    let token = headers
+        .get(stepup::HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let action = Action::normalize(method, path);
+    let mut grants = app
+        .0
+        .grants
+        .lock()
+        .map_err(|_| internal("step-up grants unavailable"))?;
+    let now = Instant::now();
+    if grants.valid(token, &action, &auth.record.id_sha256, now) {
+        return Ok(());
+    }
+    grants.consume(token, &action, &auth.record.id_sha256, now);
+    warn!(method, path, "refused: no step-up for this action");
+    Err(refuse(StatusCode::FORBIDDEN, "step-up required"))
 }
 
 /// `no-store` on everything the TLS listener sends, refusals included,
@@ -358,6 +485,8 @@ fn now_unix(app: &App) -> Result<u64, Refusal> {
     })
 }
 
+/// A session the access check verified, handed to the handler.
+#[derive(Clone)]
 struct Authenticated {
     id: String,
     record: Record,
@@ -650,21 +779,18 @@ struct SessionInfo {
     expires_unix: u64,
 }
 
-async fn session_get(
-    State(app): State<App>,
-    headers: HeaderMap,
-) -> Result<Json<SessionInfo>, Refusal> {
-    let auth = authenticate(&app, &headers)?;
-    Ok(Json(SessionInfo {
+async fn session_get(Extension(auth): Extension<Authenticated>) -> Json<SessionInfo> {
+    Json(SessionInfo {
         csrf_token: auth.record.csrf,
         issued_unix: auth.record.issued_unix,
         expires_unix: auth.record.expires_unix,
-    }))
+    })
 }
 
-async fn sign_out(State(app): State<App>, headers: HeaderMap) -> Result<Response, Refusal> {
-    let auth = authenticate(&app, &headers)?;
-    csrf_check(&auth, &headers)?;
+async fn sign_out(
+    State(app): State<App>,
+    Extension(auth): Extension<Authenticated>,
+) -> Result<Response, Refusal> {
     app.0.sessions.revoke(&auth.id).map_err(internal)?;
     let cookie = HeaderValue::from_str(&session::clear_cookie()).map_err(internal)?;
     info!("owner signed out");
@@ -689,11 +815,9 @@ struct StepUpGranted {
 
 async fn step_up(
     State(app): State<App>,
-    headers: HeaderMap,
+    Extension(auth): Extension<Authenticated>,
     Json(body): Json<StepUpRequest>,
 ) -> Result<(StatusCode, Json<StepUpGranted>), Refusal> {
-    let auth = authenticate(&app, &headers)?;
-    csrf_check(&auth, &headers)?;
     // Its own limiter (#186 H7): only a signed-in caller feeds it, so a peer's
     // wrong sign-ins never hold the owner's step-up.
     let mut limiter = app.0.stepup_limiter.lock().await;
@@ -739,11 +863,12 @@ struct PasswordChange {
 
 async fn change_password(
     State(app): State<App>,
+    Extension(auth): Extension<Authenticated>,
     headers: HeaderMap,
     Json(body): Json<PasswordChange>,
 ) -> Result<Response, Refusal> {
-    let auth = authenticate(&app, &headers)?;
-    csrf_check(&auth, &headers)?;
+    // The access check verified the step-up without consuming it; it is
+    // consumed here, after the password policy, as before B0.4.
     password::check_policy(body.password.expose_secret()).map_err(policy_refusal)?;
     let token = headers
         .get(stepup::HEADER)
@@ -781,20 +906,12 @@ async fn change_password(
 
 // ---- handlers: status ----------------------------------------------------
 
-async fn status_handler(
-    State(app): State<App>,
-    peer: Option<Extension<Peer>>,
-    headers: HeaderMap,
-) -> Result<Json<status::Report>, Refusal> {
-    let loopback =
-        peer.is_some_and(|Extension(Peer(addr))| trust::classify(addr.ip()).is_loopback());
-    if !loopback {
-        authenticate(&app, &headers)?;
-    }
-    Ok(Json(status::report(
+/// Open to a loopback peer, a session for anyone else: the access check.
+async fn status_handler(State(app): State<App>) -> Json<status::Report> {
+    Json(status::report(
         app.0.started,
         restart::now(&app.0.restart_file),
-    )))
+    ))
 }
 
 // ---- handlers: the node's name (5c.4b-1) ---------------------------------
@@ -824,9 +941,8 @@ struct NameSuggestion {
 /// a time; another gets 429 at once.
 async fn suggestion(
     State(app): State<App>,
-    headers: HeaderMap,
+    Extension(_owner): Extension<Authenticated>,
 ) -> Result<Json<NameSuggestion>, Refusal> {
-    authenticate(&app, &headers)?;
     // After the session check: without one, nothing says a check runs.
     let Ok(_one) = app.0.suggest_lock.try_lock() else {
         return Err(refuse(
@@ -875,11 +991,9 @@ async fn suggestion(
 /// connection it came in on still works.
 async fn rename(
     State(app): State<App>,
-    headers: HeaderMap,
+    Extension(_owner): Extension<Authenticated>,
     Json(body): Json<RenameRequest>,
 ) -> Result<Json<Renamed>, Refusal> {
-    let auth = authenticate(&app, &headers)?;
-    csrf_check(&auth, &headers)?;
     let name = NodeName::parse(&body.name)
         .map_err(|_| refuse(StatusCode::BAD_REQUEST, "not a name for the node"))?;
     let _one = app.0.rename_lock.lock().await;
@@ -959,9 +1073,8 @@ async fn rename(
 /// 5c.4a: the SetupHub, read from the node's state on each request.
 async fn hub_handler(
     State(app): State<App>,
-    headers: HeaderMap,
+    Extension(_owner): Extension<Authenticated>,
 ) -> Result<Json<hub::HubReport>, Refusal> {
-    authenticate(&app, &headers)?;
     let dir = &app.0.dir;
     // A node claimed with 5c.4a has one already. One claimed before it, or
     // whose file was lost, gets it here, and `ensure` logs that it made one.
