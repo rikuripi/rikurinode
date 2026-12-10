@@ -5,7 +5,7 @@
 | **Date** | 2026-12-10 |
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `docs/n150-install-1210`, from `main` at `b9a16c4`; worktree `/home/hermes/wt/rikurinode-n150-install-1210` |
-| **Commits** | this record and the runbook line, one docs-only PR (number filled at close-out) |
+| **Commits** | `0f3e3e9` (record and runbook line), `97ebff8` (local gate evidence), this line; PR #215 |
 | **Status** | IN PROGRESS: PR open, waiting for `Full gate (Ubuntu)` |
 | **Change type** | observation (the owner ran the runbook) and runbook text; no code |
 
