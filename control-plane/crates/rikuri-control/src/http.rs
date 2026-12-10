@@ -195,6 +195,11 @@ impl App {
 
 /// The API, served over TLS.
 pub fn api_router(app: App) -> Router {
+    guarded(api_routes(), app)
+}
+
+/// The API's routes, each declared in `access::ROUTES`.
+fn api_routes() -> Router<App> {
     Router::new()
         .route("/api/setup", get(setup))
         .route("/api/claim", post(claim_handler))
@@ -208,6 +213,13 @@ pub fn api_router(app: App) -> Router {
         .route("/api/hub", get(hub_handler))
         .route("/api/node/name", put(rename))
         .route("/api/node/name/suggestion", get(suggestion))
+}
+
+/// `routes` behind the API's checks, then the secure page: what
+/// [`api_router`] serves, with `routes` as the API. Public so that tests can
+/// put a route the table does not declare behind the same checks.
+pub fn guarded(routes: Router<App>, app: App) -> Router {
+    routes
         .layer(middleware::from_fn_with_state(app.clone(), origin_check))
         // The secure page: read-only, so outside the origin check; a POST to
         // it is the method router's 405.
