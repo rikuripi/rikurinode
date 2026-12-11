@@ -24,6 +24,7 @@ pub mod http;
 pub mod hub;
 pub mod identity;
 pub mod join;
+pub mod join_link;
 pub mod join_wire;
 pub mod limiter;
 pub mod listen;

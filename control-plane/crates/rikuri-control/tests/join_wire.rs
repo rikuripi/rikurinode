@@ -194,3 +194,31 @@ async fn the_host_reaches_a_joiner_with_a_certificate_it_cannot_check() {
 async fn the_host_refuses_tls_1_2() {
     assert!(connect(server_config(true)).await.is_err());
 }
+
+/// The label is part of the protocol: both ends must use these bytes.
+#[tokio::test]
+async fn the_channel_value_is_the_exporter_under_the_join_label() {
+    assert_eq!(join_wire::EXPORTER_LABEL, b"EXPORTER-rikuri-node-join-v1");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = server_config(false);
+    let joiner = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut tls = TlsAcceptor::from(server).accept(tcp).await.unwrap();
+        let mut byte = [0u8; 1];
+        let _ = tls.read(&mut byte).await;
+    });
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    let name = ServerName::try_from("rikurisetup.local").unwrap();
+    let mut host = TlsConnector::from(join_wire::host_client_config())
+        .connect(name, tcp)
+        .await
+        .unwrap();
+    let conn = host.get_ref().1;
+    let expected = conn
+        .export_keying_material([0u8; 48], b"EXPORTER-rikuri-node-join-v1", None)
+        .unwrap();
+    assert_eq!(join_wire::channel(conn).unwrap(), expected);
+    host.write_all(b"x").await.unwrap();
+    joiner.await.unwrap();
+}

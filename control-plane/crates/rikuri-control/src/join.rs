@@ -658,6 +658,19 @@ mod tests {
             ..base
         };
         assert_ne!(transcript(&short), t);
+        // Without the length prefixes these two would hash the same bytes:
+        // one byte moved along from the channel into the joiner's key.
+        let mut moved_commit = [0u8; 48];
+        moved_commit[0] = b'b';
+        moved_commit[1..].copy_from_slice(&c[..47]);
+        let moved_key = [&c[47..], &k[..]].concat();
+        let shifted = Exchange {
+            channel: b"a",
+            commit: &moved_commit,
+            joiner_public: &moved_key,
+            ..base
+        };
+        assert_ne!(transcript(&shifted), t);
     }
 
     /// The session key and the shown check come from different HKDF outputs:
