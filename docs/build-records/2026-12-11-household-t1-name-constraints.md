@@ -241,3 +241,13 @@ INFO rikuri_control_plane: node identity: ... ca_created=true server_certificate
 ```
 
 `example.com` exits 60 (certificate does not name it): the name is left out, as intended; the rest of the certificate verifies.
+
+E11. Local full gate at `81963fe` (repair 1 as pushed), `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on the agent server: exit 0, all 11 steps ran (the UI build and render tests in step 8, the smoke run in step 9; rikuri-control's library `316 passed; 0 failed`). The `smoke: RESULT FAIL 1/1` line inside step 9 is the smoke subcommand's own negative test (`the_smoke_subcommand_fails_without_its_environment`), which passed.
+
+```
+smoke: RESULT PASS 29/29 checks
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+```
+
+CI's `Full gate (Ubuntu)` and `Rust mutants (changed lines)` on the repaired head are the reference; not yet observed when this was written.
