@@ -26,14 +26,16 @@ mod tests {
         }
     }
 
-    /// Waits for the first state that is not `Connecting` (or `Confirmed`
-    /// when `past_confirm`).
+    /// Waits for the first state that is not `Connecting`; when
+    /// `past_confirm`, for the attempt's end (after an answer, the check
+    /// stays shown until the new node has replied).
     async fn settled(rx: &mut watch::Receiver<HostState>, past_confirm: bool) -> HostState {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let state = rx.borrow_and_update().clone();
                 let waiting = matches!(state, HostState::Connecting)
-                    || (past_confirm && matches!(state, HostState::Confirmed));
+                    || (past_confirm
+                        && matches!(state, HostState::Confirmed | HostState::Check(_)));
                 if !waiting {
                     return state;
                 }

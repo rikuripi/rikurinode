@@ -1,17 +1,31 @@
 //! The host's side of a node join (household plan P4, task 3 part 4): one
 //! attempt at a time from this signed-in node to a new node's address, with
-//! the code the owner typed. The attempt connects with the join's TLS client,
-//! runs the exchange, and stops at the 6-digit check until the owner confirms
-//! it or not; every refusal ends the attempt with words for the page.
-//! RED STUB: refuses everything.
+//! the code the owner typed. The attempt connects with the join's TLS client
+//! (offering only the join's ALPN protocol), runs the exchange, and stops at
+//! the 6-digit check until the owner confirms it, says it differs, or five
+//! minutes pass; every refusal ends the attempt with words for the page.
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use tokio::sync::watch;
+use rustls_pki_types::ServerName;
+use tokio::net::TcpStream;
+use tokio::sync::{oneshot, watch};
+use tokio::time::timeout;
+use tokio_rustls::TlsConnector;
+use tracing::{info, warn};
 
-use crate::join::Code;
+use crate::join::{Code, SessionKey};
+use crate::join_link::{self, CONFIRM_TIMEOUT};
+use crate::join_wire::{self, JOIN_ALPN};
+
+/// How long connecting and the TLS handshake may take.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The name the join's TLS client sends; the new node's certificate is not
+/// checked by name (see `join_wire`), the exchange decides.
+const JOIN_SERVER_NAME: &str = "rikurisetup.local";
 
 /// Where an attempt stands, for the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,32 +53,128 @@ pub enum HostError {
 
 impl fmt::Display for HostError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("stub")
+        match self {
+            HostError::Busy => f.write_str("another node is being added: wait until it ends"),
+            HostError::NoCheck => f.write_str("no check is waiting for an answer"),
+        }
     }
 }
 
 impl std::error::Error for HostError {}
 
-pub struct HostJoins;
+struct Attempt {
+    state: watch::Sender<HostState>,
+    answer: Mutex<Option<oneshot::Sender<bool>>>,
+}
+
+/// This node's join attempts: at most one at a time.
+pub struct HostJoins {
+    slot: Mutex<Option<Arc<Attempt>>>,
+}
 
 impl HostJoins {
     pub fn new() -> Arc<HostJoins> {
-        Arc::new(HostJoins)
+        Arc::new(HostJoins {
+            slot: Mutex::new(None),
+        })
     }
 
-    /// Starts an attempt to `target` (`host:port`) with `code`.
+    /// Starts an attempt to `target` (`host:port`) with `code`; the receiver
+    /// follows it to its end.
     pub fn start(
         self: &Arc<Self>,
         target: String,
         code: Code,
     ) -> Result<watch::Receiver<HostState>, HostError> {
-        let _ = (target, code);
-        Err(HostError::Busy)
+        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            return Err(HostError::Busy);
+        }
+        let (state, rx) = watch::channel(HostState::Connecting);
+        let attempt = Arc::new(Attempt {
+            state,
+            answer: Mutex::new(None),
+        });
+        *slot = Some(attempt.clone());
+        drop(slot);
+        info!(%target, "join: adding a node");
+        tokio::spawn(run(self.clone(), attempt, target, code));
+        Ok(rx)
     }
 
-    /// The owner's answer to the check.
+    /// The owner's answer to the check on the page: `same` when the new
+    /// node's screen shows the same digits.
     pub fn confirm(&self, same: bool) -> Result<(), HostError> {
-        let _ = same;
-        Err(HostError::NoCheck)
+        let attempt = self
+            .slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .ok_or(HostError::NoCheck)?;
+        if !matches!(*attempt.state.borrow(), HostState::Check(_)) {
+            return Err(HostError::NoCheck);
+        }
+        let answer = attempt
+            .answer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or(HostError::NoCheck)?;
+        answer.send(same).map_err(|_| HostError::NoCheck)?;
+        if same {
+            attempt.state.send_replace(HostState::Confirmed);
+        }
+        Ok(())
     }
+}
+
+async fn run(joins: Arc<HostJoins>, attempt: Arc<Attempt>, target: String, code: Code) {
+    let end = match attempt_join(&attempt, &target, &code).await {
+        Ok(_key) => {
+            info!(%target, "join: the new node accepted the code");
+            HostState::Proven
+        }
+        Err(why) => {
+            warn!(%target, %why, "join: adding the node failed");
+            HostState::Refused(why)
+        }
+    };
+    // Free the slot before the end is seen, so the page can start again.
+    *joins.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    attempt.state.send_replace(end);
+}
+
+async fn attempt_join(attempt: &Attempt, target: &str, code: &Code) -> Result<SessionKey, String> {
+    let tcp = match timeout(CONNECT_TIMEOUT, TcpStream::connect(target)).await {
+        Ok(Ok(tcp)) => tcp,
+        Ok(Err(e)) => return Err(format!("could not reach {target}: {e}")),
+        Err(_) => return Err(format!("could not reach {target}: no answer in time")),
+    };
+    let name = ServerName::try_from(JOIN_SERVER_NAME).map_err(|e| e.to_string())?;
+    let connector = TlsConnector::from(join_wire::host_client_config());
+    let mut tls = match timeout(CONNECT_TIMEOUT, connector.connect(name, tcp)).await {
+        Ok(Ok(tls)) => tls,
+        Ok(Err(e)) => {
+            return Err(format!(
+                "the node at {target} refused the join's connection (it may not be a Rikuri node \
+                 ready to join): {e}"
+            ));
+        }
+        Err(_) => return Err(format!("the node at {target} did not answer in time")),
+    };
+    if tls.get_ref().1.alpn_protocol() != Some(JOIN_ALPN) {
+        return Err(format!("the node at {target} does not take joins"));
+    }
+    let channel = join_wire::channel(tls.get_ref().1).map_err(|e| e.to_string())?;
+    join_link::host(&mut tls, channel, code, |check| {
+        let (tx, rx) = oneshot::channel();
+        *attempt.answer.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        attempt
+            .state
+            .send_replace(HostState::Check(check.to_string()));
+        // No answer within five minutes is no.
+        async move { matches!(timeout(CONFIRM_TIMEOUT, rx).await, Ok(Ok(true))) }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
