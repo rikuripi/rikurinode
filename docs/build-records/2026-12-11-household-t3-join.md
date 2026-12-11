@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build sessions) |
 | **Branch** | `household/t3-join` (worktree `~/wt/rikurinode-household-t3`) |
 | **Commits** | see the evidence log |
-| **Status** | IN PROGRESS: part 1 of the task (the join protocol, `join.rs`) built in session 1; the transport, the pages, the console and the transfer are not built yet, so nothing is offered to the owner yet (standing rule (a)) |
+| **Status** | IN PROGRESS: parts 1 and 2 of 6 built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`), each red first, hand-mutated, in draft PR. Part 3 waits on two owner questions (below). Nothing is offered to the owner yet (standing rule (a)): no route, page or console step calls this code |
 | **Change type** | feature |
 
 ## Task Contract
@@ -51,6 +51,13 @@ What each part buys, and what it does not:
 4. **The host's side:** "Add a node" on each signed-in node's page (owner's option A), the code typed, the check shown and confirmed, the password confirmed (D31).
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
+
+## Open owner questions (asked 2026-12-11, before part 3)
+
+1. **Where the new node asks "Start a new household" or "Join".** (a) **On its own screen (console)**: it shows "type JOIN to join your household", then the 8-digit code; the first web page stays today's claim flow for a new household. Only the person at the machine can choose, and nothing about the choice crosses the network (recommended). (b) **On its first web page**, as P4 step 1 drafts it: easier to find, but anyone on the home network who opens the page first could pick an answer (a stranger's "Join" only delays the owner; a stranger's "Start new" is still stopped by the console-only claim code).
+2. **The new node's own CA before it joins.** (A) **Keep today's start order**: every node makes its own CA at its first start, as now; "Join" replaces it with the household CA and re-issues the certificate. No device ever installed the replaced CA (the owner joins from an already-trusted node), and the first-start, recovery and greenboot code stage 1 already tested stays as it is; cost: one new, owner-triggered case where a node's CA is replaced, with its own tests (recommended). (B) **No CA until the choice is made**, as P4 step 1 drafts it: the node serves only its screen and plain HTTP until then; cost: the first-start order, the greenboot check and the smoke run all change, on code already drilled.
+
+Until they are answered, parts 1 and 2 stand alone (library code no route calls) and the PR stays a draft.
 
 ## Evidence log
 
@@ -101,3 +108,4 @@ Part 2 (`join_wire.rs`, `join_link.rs`; red `54b52eb` and `43f7823`, green `78f7
 
 - **Part 2 runs** (`a07ccfd` plus the test above): `safe-run.sh cargo test --locked -p rikuri-control --test join --test join_wire --test join_link --lib` → lib 358 passed, `join` 21, `join_link` 6, `join_wire` 8, none failed; clippy with `-D warnings` clean. `join_link`'s tests run both drivers over a real loopback TLS 1.3 connection (rcgen's self-signed certificate on the new node's side, `host_client_config` on the host's), so the channel value is the real exporter value.
 - **Local full gate, first run** (at `8e37f9f`): failed at step 3, `test_debt_ratchet`: `rust_lint_allows: 14 (floor 11)`: the three new test files each opened with `#![allow(clippy::unwrap_used, clippy::expect_used)]`. **Test-code change, with its reason:** the three files now hold their tests in a `#[cfg(test)] mod tests` (as `tests/route_policy.rs` does), so clippy.toml's `allow-unwrap-in-tests` covers them with no `#[allow]`; no assertion changed (a re-indent only; the same 35 tests pass). `debt_ratchet.py` → `ok, 10 counters at their floors`.
+- **Local full gate, second run** (at `b912d69`, `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on this server, Docker available): `full-gate: all 11 steps passed`, exit 0 (the "FAILED to ..." lines in step 3 are the negative tests' expected output). CI's `Full gate (Ubuntu)` remains the reference run.
