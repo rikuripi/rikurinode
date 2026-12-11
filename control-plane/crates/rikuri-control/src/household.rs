@@ -375,6 +375,34 @@ mod tests {
         invalid(&t, f, "more than 64 nodes");
     }
 
+    // CI's `>` → `>=` mutant survived (verifier nit): a household of exactly
+    // 64 nodes, each with its own key and join number, is consistent.
+    #[test]
+    fn a_household_of_exactly_64_nodes_is_consistent() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+        let t = two();
+        let mut f = file(&t);
+        let rng = SystemRandom::new();
+        for n in 3..=64u32 {
+            let pkcs8 =
+                EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &rng).unwrap();
+            let pair =
+                EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+                    .unwrap();
+            let uuid = format!("{n:08x}-2222-4222-8222-222222222222");
+            f.nodes
+                .push(member(&uuid, "rikuri02", pair.public_key().as_ref(), n));
+        }
+        assert_eq!(f.nodes.len(), 64);
+        let registry = check(f, ME, t.me.public()).unwrap();
+        assert!(
+            registry
+                .peer_key("00000040-2222-4222-8222-222222222222")
+                .is_ok()
+        );
+    }
+
     #[test]
     fn load_reads_the_file_and_a_broken_one_is_an_error_never_an_empty_household() {
         let t = two();

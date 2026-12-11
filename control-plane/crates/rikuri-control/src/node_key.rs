@@ -240,6 +240,41 @@ mod tests {
         }
     }
 
+    // CI's mutants replaced `fingerprint` with "" and "xyzzy" and survived
+    // (verifier round 1, I2): the log names a node key by it, so a constant
+    // would make a replaced key look unchanged. Literals: SHA-256 vectors.
+    #[test]
+    fn the_fingerprint_is_the_sha256_of_the_public_key() {
+        assert_eq!(
+            fingerprint(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            fingerprint(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let (_a, one) = folder();
+        let (_b, two) = folder();
+        let (one, two) = (ensure(&one).unwrap().0, ensure(&two).unwrap().0);
+        assert_ne!(fingerprint(one.public()), fingerprint(two.public()));
+        assert_eq!(fingerprint(one.public()), random::sha256_hex(one.public()));
+    }
+
+    // Survived CI's mutation run as an empty formatter (verifier nit): the
+    // debug form names the key by its fingerprint and shows nothing else.
+    #[test]
+    fn the_debug_form_shows_only_the_fingerprint() {
+        let (_s, dir) = folder();
+        let (key, _) = ensure(&dir).unwrap();
+        assert_eq!(
+            format!("{key:?}"),
+            format!(
+                "NodeKey {{ public_sha256: {:?}, .. }}",
+                fingerprint(key.public())
+            )
+        );
+    }
+
     #[test]
     fn each_error_says_what_went_wrong() {
         assert_eq!(

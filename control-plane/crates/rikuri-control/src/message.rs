@@ -531,12 +531,58 @@ mod tests {
             refused(h.open(&bad, NOW), |e| matches!(e, Refused::Malformed));
         }
         // A body signed correctly but with a nonce that is not 64 hex.
-        let mut m = new(PEER, ME, NOW, "test", json!(null)).unwrap();
-        m.nonce = "short".to_owned();
-        refused(h.open(&seal(&h.peer, &m).unwrap(), NOW), |e| {
-            matches!(e, Refused::Malformed)
-        });
+        // Each fails exactly one half of the check: CI's `&&` → `||` mutant
+        // survived the first form, which failed both (verifier round 1, I1).
+        for nonce in [
+            "short".to_owned(),
+            "ab".repeat(16),                     // hex, 32 long
+            "a".repeat(63),                      // hex, one short
+            "a".repeat(65),                      // hex, one long
+            "g".repeat(64),                      // 64 long, not hex
+            "A".repeat(64),                      // upper case
+            format!("{}z", "0".repeat(63)),      // one bad character
+            format!("{}\u{e9}", "0".repeat(62)), // 64 bytes, not ASCII
+        ] {
+            let mut m = new(PEER, ME, NOW, "test", json!(null)).unwrap();
+            m.nonce = nonce;
+            refused(h.open(&seal(&h.peer, &m).unwrap(), NOW), |e| {
+                matches!(e, Refused::Malformed)
+            });
+        }
         assert!(!h.dir.exists(SEEN_FILE));
+    }
+
+    // CI's `>` → `>=` mutant survived (verifier nit): an envelope of exactly
+    // the limit is accepted, one byte more is refused.
+    #[test]
+    fn an_envelope_of_exactly_the_limit_is_accepted() {
+        let h = household();
+        let sized = |n: usize| {
+            let m = new(PEER, ME, NOW, "test", json!("x".repeat(n))).unwrap();
+            seal(&h.peer, &m).unwrap()
+        };
+        let pad = 65_536 - sized(0).len();
+        let exact = sized(pad);
+        assert_eq!(exact.len(), 65_536);
+        h.open(&exact, NOW).unwrap();
+        refused(h.open(&sized(pad + 1), NOW), |e| {
+            matches!(e, Refused::TooLarge)
+        });
+    }
+
+    // Survived CI's mutation run as an empty formatter (verifier nit).
+    #[test]
+    fn each_seal_error_says_what_went_wrong() {
+        assert_eq!(
+            SealError::Sign(NodeKeyError::Random).to_string(),
+            "the message could not be signed: the system's random source failed"
+        );
+        let json = serde_json::from_str::<u8>("x").unwrap_err();
+        let said = json.to_string();
+        assert_eq!(
+            SealError::Json(json).to_string(),
+            format!("the message could not be written: {said}")
+        );
     }
 
     // Every other copy is refused as a replay, never by a write that raced:
