@@ -43,6 +43,17 @@ What each part buys, and what it does not:
 - A relay that runs the exchange with both sides learns each leg's secrets, and after it has seen a host proof it can find the code offline (10⁸ guesses). It never gets one unless the owner confirms a check that differs from the joiner's screen: **the 6-digit comparison is what stops a relay**, the code proves the owner stands at the new node, and the 5-try limit stops guessing against the new node. This is the protocol of the owner's option 1, weaker than a PAKE only in that one respect (a PAKE keeps the code secret even from a relay); recorded in the threat model.
 - The code lives only in the joiner's memory: a restart makes a new code with five new tries, and restarting takes the person at the machine.
 
+## Parts and their order
+
+1. **The protocol** (`join.rs`, `tests/join.rs`): session 1. Done: see the evidence log.
+2. **The transport:** the host opens TLS to the joiner's address (typed by the owner on the host's page until task 4 finds nodes by mDNS); the joiner has no household CA yet, so the host cannot authenticate its certificate and relies on the exchange instead; both sides feed rustls's `export_keying_material` value of that connection into `join.rs` as `channel`. To check before building: whether the workspace's rustls features allow a client verifier that accepts the joiner's certificate without a new feature or dependency, and the four messages' wire format (size-capped JSON, `deny_unknown_fields`, as `message.rs`).
+3. **The joiner's side:** the first page's "Start a new household" / "Join my household" before any CA is made (today `boot.rs` makes the CA at the first start: this changes the first-start order, so the restart, first-start and greenboot rules of the verifier skill apply), the console's code (`CodeGate`) and 6-digit check.
+4. **The host's side:** "Add a node" on each signed-in node's page (owner's option A), the code typed, the check shown and confirmed, the password confirmed (D31).
+5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
+6. Help text, the recorded run of two real daemons, the full gate, the PR.
+
 ## Evidence log
 
-(filled as the work runs)
+- **Red** (`fc8d132`, refusing stub): `safe-run.sh cargo test --locked -p rikuri-control --test join` → `test result: FAILED. 0 passed; 21 failed` (every test fails as an assertion or an `unwrap` of the stub's refusal; the crate compiled). Clippy on the crate clean.
+- **Green** (`d2b0e86`): the same command → `test result: ok. 21 passed; 0 failed ... finished in 1.13s`; `cargo test --lib join` → 3 passed (the leading-zero, draw-limit and lifetime unit tests); `cargo clippy --locked -p rikuri-control --all-targets -- -D warnings` clean; `cargo fmt --all` applied.
+- **Hand mutants** of `join.rs` (`mutate.sh`, one per run, each against `--test join --lib`): see the table below.

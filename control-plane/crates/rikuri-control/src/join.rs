@@ -76,14 +76,22 @@ impl Code {
     /// A new code, every one of the 10^8 equally likely.
     pub fn new() -> Result<Code, RandomError> {
         loop {
-            let draw = u32::from_be_bytes(random::bytes::<4>()?);
-            if draw < CODE_DRAW_LIMIT {
-                let text = format!("{:08}", draw % 100_000_000);
-                let mut digits = [0u8; CODE_DIGITS];
-                digits.copy_from_slice(text.as_bytes());
-                return Ok(Code(digits));
+            if let Some(code) = Code::from_draw(u32::from_be_bytes(random::bytes::<4>()?)) {
+                return Ok(code);
             }
         }
+    }
+
+    /// One random draw as a code, or `None` for a draw at or above
+    /// [`CODE_DRAW_LIMIT`], which would make the lower codes more likely.
+    fn from_draw(draw: u32) -> Option<Code> {
+        if draw >= CODE_DRAW_LIMIT {
+            return None;
+        }
+        let text = format!("{:08}", draw % 100_000_000);
+        let mut digits = [0u8; CODE_DIGITS];
+        digits.copy_from_slice(text.as_bytes());
+        Some(Code(digits))
     }
 
     /// A typed code: 8 ASCII digits, optionally split 4 and 4 by one `-` or
@@ -568,5 +576,41 @@ mod tests {
     #[test]
     fn the_code_lifetime_is_ten_minutes() {
         assert_eq!(CODE_LIFETIME_SECS, 600);
+    }
+
+    fn secrets(transcript: u8, bind: u8) -> Secrets {
+        Secrets {
+            check: Check(0),
+            transcript: [transcript; 48],
+            bind: [bind; 48],
+            session: [0; 32],
+        }
+    }
+
+    /// The proof covers the ECDH secret (through the binding key): someone
+    /// who saw only the messages cannot test code guesses against it.
+    #[test]
+    fn a_proof_depends_on_the_binding_key_and_the_transcript() {
+        let code = Code(*b"12345678");
+        let base = prove(HOST_ROLE, &code, &secrets(1, 1));
+        assert_ne!(base, prove(HOST_ROLE, &code, &secrets(1, 2)));
+        assert_ne!(base, prove(HOST_ROLE, &code, &secrets(2, 1)));
+        assert!(verify(HOST_ROLE, &code, &secrets(1, 1), &base));
+        assert!(!verify(HOST_ROLE, &code, &secrets(1, 2), &base));
+        assert!(!verify(HOST_ROLE, &code, &secrets(2, 1), &base));
+    }
+
+    #[test]
+    fn a_draw_at_or_above_the_limit_is_drawn_again() {
+        assert_eq!(Code::from_draw(4_200_000_000), None);
+        assert_eq!(Code::from_draw(u32::MAX), None);
+        assert_eq!(
+            Code::from_draw(4_199_999_999).map(|c| c.display()),
+            Some("9999-9999".to_owned())
+        );
+        assert_eq!(
+            Code::from_draw(100_000_007).map(|c| c.display()),
+            Some("0000-0007".to_owned())
+        );
     }
 }

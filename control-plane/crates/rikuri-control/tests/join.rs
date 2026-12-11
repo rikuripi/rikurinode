@@ -67,11 +67,20 @@ fn six_digits_once() {
 
 #[test]
 fn every_exchange_has_its_own_check_and_key() {
+    let right = code("12345678");
     let mut checks = Vec::new();
+    let mut keys = Vec::new();
     for _ in 0..8 {
-        let (_, _, check, _) = keyed(CHANNEL, CHANNEL);
+        let (host, joiner, check, _) = keyed(CHANNEL, CHANNEL);
         checks.push(check);
+        let gate = CodeGate::with_code(right.clone(), MADE);
+        let (_, key) = joiner.answer(&gate, MADE, &host.prove(&right)).unwrap();
+        assert_ne!(key.as_bytes(), &[0u8; 32]);
+        keys.push(*key.as_bytes());
     }
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), 8, "every join has its own session key");
     checks.sort_unstable();
     checks.dedup();
     assert!(
