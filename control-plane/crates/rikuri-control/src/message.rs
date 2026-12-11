@@ -539,22 +539,42 @@ mod tests {
         assert!(!h.dir.exists(SEEN_FILE));
     }
 
+    // Every other copy is refused as a replay, never by a write that raced:
+    // without the lock, two copies read the list before either writes it,
+    // and the loser fails on the shared temporary file or is accepted too
+    // (hand mutant M14 survived the first form of this test).
     #[test]
     fn the_same_message_sent_at_once_is_accepted_exactly_once() {
         let h = household();
-        let sealed = h.peer_says(NOW);
         let registry = h.registry();
-        let results: Vec<bool> = std::thread::scope(|s| {
-            let handles: Vec<_> = (0..8)
-                .map(|_| {
-                    let dir = StateDir::open(h.dir.root()).unwrap();
-                    let (registry, sealed) = (&registry, &sealed);
-                    s.spawn(move || open(&dir, registry, sealed, NOW).is_ok())
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        assert_eq!(results.iter().filter(|ok| **ok).count(), 1, "{results:?}");
+        for round in 0..20 {
+            let sealed = h.peer_says(NOW + round);
+            let barrier = std::sync::Barrier::new(8);
+            let results: Vec<Result<Message, Refused>> = std::thread::scope(|s| {
+                let handles: Vec<_> = (0..8)
+                    .map(|_| {
+                        let dir = StateDir::open(h.dir.root()).unwrap();
+                        let (registry, sealed, barrier) = (&registry, &sealed, &barrier);
+                        s.spawn(move || {
+                            barrier.wait();
+                            open(&dir, registry, sealed, NOW + round)
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            assert_eq!(
+                results.iter().filter(|r| r.is_ok()).count(),
+                1,
+                "round {round}: {results:?}"
+            );
+            assert!(
+                results
+                    .iter()
+                    .all(|r| matches!(r, Ok(_) | Err(Refused::Replayed))),
+                "round {round}: {results:?}"
+            );
+        }
     }
 
     #[test]

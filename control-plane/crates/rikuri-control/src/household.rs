@@ -102,12 +102,10 @@ impl Registry {
 /// Whether `point` is a P-384 public key: an uncompressed point on the
 /// curve. ring checks a peer's point fully only when it uses it, so this
 /// agrees once with a throwaway ephemeral key, which validates the point
-/// (on the curve, not the identity) and fails otherwise.
+/// (97 bytes, the `04` form, on the curve, not the identity) and fails
+/// otherwise; `a_key_in_another_form_is_refused` pins what ring refuses.
 fn is_p384_point(point: &[u8]) -> bool {
     use ring::agreement::{ECDH_P384, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
-    if point.len() != node_key::PUBLIC_LEN || point[0] != 0x04 {
-        return false;
-    }
     let Ok(ours) = EphemeralPrivateKey::generate(&ECDH_P384, &SystemRandom::new()) else {
         return false;
     };
@@ -279,6 +277,33 @@ mod tests {
         f.nodes.truncate(1);
         let registry = check(f, ME, t.me.public()).unwrap();
         assert_eq!(registry.peer_key(PEER), Err(NotAPeer::Unknown));
+    }
+
+    // Hand mutant H9 (a `04` prefix check beside ring's) survived: ring's
+    // own check already refuses every other form. This pins that, so the
+    // check stays with ring alone.
+    #[test]
+    fn a_key_in_another_form_is_refused() {
+        let t = two();
+        let good = t.peer.public().to_vec();
+        assert!(is_p384_point(&good));
+        let mut forms: Vec<Vec<u8>> = [0x00, 0x02, 0x03, 0x05, 0x06, 0x07]
+            .into_iter()
+            .map(|prefix| {
+                let mut point = good.clone();
+                point[0] = prefix;
+                point
+            })
+            .collect();
+        // The same point compressed, a form ring does not take.
+        forms.push([&[0x02 + (good[96] & 1)][..], &good[1..49]].concat());
+        forms.push(good[..96].to_vec());
+        forms.push([good.as_slice(), &[0]].concat());
+        forms.push(Vec::new());
+        forms.push([&[0x04u8][..], &[0u8; 96]].concat()); // all zero: off the curve
+        for form in forms {
+            assert!(!is_p384_point(&form), "{form:02x?}");
+        }
     }
 
     #[test]
