@@ -189,3 +189,42 @@ fn framed(body: &[u8]) -> Vec<u8> {
     out.extend_from_slice(body);
     out
 }
+
+async fn read_step(stream: &mut tokio::io::DuplexStream) -> Step {
+    let mut len = [0u8; 2];
+    stream.read_exact(&mut len).await.unwrap();
+    let mut body = vec![0u8; usize::from(u16::from_be_bytes(len))];
+    stream.read_exact(&mut body).await.unwrap();
+    join_wire::decode(&body).unwrap()
+}
+
+/// A peer that runs the exchange, takes the host's proof and answers with
+/// another step: out of order, not a refusal.
+#[tokio::test]
+async fn the_host_refuses_a_step_other_than_the_joiners_proof_after_its_own() {
+    let (mut a, mut b) = tokio::io::duplex(8192);
+    let peer = tokio::spawn(async move {
+        let Step::Commit(commit) = read_step(&mut b).await else {
+            panic!("no commit")
+        };
+        let (start, offer) = rikuri_control::join::joiner_start(&[0; 48], &commit).unwrap();
+        b.write_all(&framed(&join_wire::encode(&Step::Offer(offer))))
+            .await
+            .unwrap();
+        let Step::Reveal(reveal) = read_step(&mut b).await else {
+            panic!("no reveal")
+        };
+        start.reveal(&reveal).unwrap();
+        let Step::HostProof(_) = read_step(&mut b).await else {
+            panic!("no proof")
+        };
+        let again = join_wire::encode(&Step::HostProof(rikuri_control::join::Proof(
+            [0; rikuri_control::join::PROOF_LEN],
+        )));
+        b.write_all(&framed(&again)).await.unwrap();
+    });
+    let code = Code::parse("24681357").unwrap();
+    let result = join_link::host(&mut a, [0; 48], &code, |_| async { true }).await;
+    assert_eq!(result.err(), Some(LinkError::Unexpected));
+    peer.await.unwrap();
+}

@@ -57,3 +57,46 @@ What each part buys, and what it does not:
 - **Red** (`fc8d132`, refusing stub): `safe-run.sh cargo test --locked -p rikuri-control --test join` → `test result: FAILED. 0 passed; 21 failed` (every test fails as an assertion or an `unwrap` of the stub's refusal; the crate compiled). Clippy on the crate clean.
 - **Green** (`d2b0e86`): the same command → `test result: ok. 21 passed; 0 failed ... finished in 1.13s`; `cargo test --lib join` → 3 passed (the leading-zero, draw-limit and lifetime unit tests); `cargo clippy --locked -p rikuri-control --all-targets -- -D warnings` clean; `cargo fmt --all` applied.
 - **Hand mutants** of `join.rs` (`mutate.sh`, one per run, each against `--test join --lib`): see the table below.
+
+| # | Mutant | Result | Test that kills it, or why it is equivalent |
+|---|---|---|---|
+| 1 | The reveal's commitment check skipped | Caught | `a_reveal_that_does_not_match_the_commitment_is_refused`, `a_reveal_with_a_changed_nonce_or_key_is_refused` |
+| 2 | The commitment leaves out the host's nonce | Caught | `a_reveal_with_a_changed_nonce_or_key_is_refused` |
+| 3 | The transcript leaves out the channel | Caught | `a_different_tls_channel_makes_the_proof_fail_and_the_checks_differ` |
+| 4 | The transcript leaves out the joiner's nonce | Caught | `a_tampered_offer_makes_the_joiner_refuse_the_hosts_proof` |
+| 5 | The transcript leaves out the host's nonce, the host's key or the joiner's key | Survived at first | Bound anyway (the host's nonce and key by the commitment the joiner checks, both keys by the ECDH secret the proofs depend on), so no run of the protocol can tell; kept in the transcript as the owner's "over the whole exchange". Killed now at unit level by `the_transcript_covers_every_part_of_the_exchange` (commit `54b52eb`), which also pins the length prefixes |
+| 6 | The proof leaves out the transcript | Caught (after `117331a`) | `a_proof_depends_on_the_binding_key_and_the_transcript` |
+| 7 | The proof leaves out the binding key (so an observer could test code guesses) | Caught | `a_proof_depends_on_the_binding_key_and_the_transcript` |
+| 8 | The proof leaves out the role label | Caught | `the_host_refuses_a_wrong_or_reflected_joiner_proof` (the reflected proof) |
+| 9 | The host accepts any joiner proof, or checks it under the host's role | Caught | `the_host_refuses_a_wrong_or_reflected_joiner_proof` |
+| 10 | The joiner skips the host proof check | Caught | `a_wrong_code_is_refused_and_counted` and others |
+| 11 | `used` never set, or never checked | Caught | `a_code_is_used_once`, `two_concurrent_right_tries_admit_exactly_one` |
+| 12 | Expiry `>=` → `>`; the clock-behind check dropped; `10 * 60` → `10 + 60` | Caught | `a_code_lives_ten_minutes_and_not_before_it_was_made` (599 live, 600 dead, made−1 dead) |
+| 13 | Tries `>=` → `>`; the try counted after the check; `MAX_TRIES` 6 | Caught | `five_tries_in_all_then_even_the_right_code_is_refused`, `concurrent_wrong_tries_count_five_and_no_more` |
+| 14 | The check `mod 10⁷`; its zero padding dropped; the check from fixed bytes | Caught | `the_check_is_six_digits_with_leading_zeros` (20 runs), the unit test `a_check_below_100000_keeps_its_leading_zeros`, `every_exchange_has_its_own_check_and_key` |
+| 15 | The session key all zeros | Survived at first | Killed by the session-key assertions added to `every_exchange_has_its_own_check_and_key` (`117331a`) |
+| 16 | The session key from the check's HKDF output | Survived | Killed by `the_session_key_is_not_the_checks_source` (`54b52eb`) |
+| 17 | The public-key length check dropped | Caught | `an_offer_whose_key_is_not_a_p384_point_is_refused` |
+| 18 | The code parser takes any separator, or skips the digit check | Caught | `a_typed_code_is_read_with_or_without_its_separator` |
+| 19 | The code draw's rejection dropped (a biased code) | Survived at first | Not observable by drawing codes; the draw was split into `Code::from_draw` and pinned by `a_draw_at_or_above_the_limit_is_drawn_again` (`117331a`); `>=` → `>` and the check dropped both caught |
+| 20 | The code's display without the dash; `Debug` printing the digits | Caught | `a_new_code_is_eight_digits_shown_as_two_groups_of_four`, `a_code_and_a_session_key_are_never_printed` |
+| 21 | The transcript without its length prefixes | Survived at first | Killed by the shifted-byte case added to `the_transcript_covers_every_part_of_the_exchange` (`43f7823`): a byte moved from the channel through the commitment into the joiner's key |
+
+Part 2 (`join_wire.rs`, `join_link.rs`; red `54b52eb` and `43f7823`, green `78f7aa6` and `a07ccfd`):
+
+| # | Mutant | Result | Test that kills it, or why it is equivalent |
+|---|---|---|---|
+| 22 | The message size cap off, or `>` → `>=` | Caught | `a_message_over_the_size_cap_is_refused_before_it_is_parsed` (2049 refused, 2048 read) |
+| 23 | `deny_unknown_fields` dropped | Caught | `a_message_of_the_wrong_shape_is_refused` (the `extra` field) |
+| 24 | A wrong length reported as malformed | Caught | `a_message_of_the_wrong_shape_is_refused` |
+| 25 | The host's proof encoded as the joiner's | Caught | `every_step_survives_the_wire`, `the_host_and_joiner_proofs_are_different_steps` |
+| 26 | The exporter under another label | Survived at first | Both ends used the same wrong label, so they still agreed; killed by `the_channel_value_is_the_exporter_under_the_join_label` (`43f7823`), which pins the label's bytes |
+| 27 | The host's client allows TLS 1.2 as well | Survived: equivalent | The verifier refuses every TLS 1.2 handshake signature, so the connection still fails (`the_host_refuses_tls_1_2`); two guards, one masking the other. rustls keeps `ClientConfig::supports_version` private, so the version list cannot be read in a test |
+| 28 | The TLS 1.3 handshake signature not checked | Not run (pattern changed by `rustfmt`); not testable here | Needs a TLS server that sends a certificate whose key it does not hold, which rustls cannot be made to do. The check is defence in depth: the join's exchange, bound to the channel, is what authenticates. Recorded as not proven |
+| 29 | The owner's confirmation ignored | Caught | `a_check_the_owner_does_not_confirm_sends_no_proof` (no try counted on the new node) |
+| 30 | The frame cap off | Caught | `the_new_node_refuses_steps_out_of_order_and_oversized_frames` |
+| 31 | A closed connection after the host's proof not shown as a refusal; end of file reported as an I/O error | Caught | `a_wrong_code_ends_the_join_on_both_sides_and_counts_one_try`, `a_check_the_owner_does_not_confirm_sends_no_proof` |
+| 32 | The host takes any step after its proof as a refusal | Survived at first | Killed by `the_host_refuses_a_step_other_than_the_joiners_proof_after_its_own` (this commit) |
+| 33 | The new node sends no proof; the check not shown on its screen | Caught | `an_honest_join_over_tls_ends_with_one_key_and_one_check` |
+
+- **Part 2 runs** (`a07ccfd` plus the test above): `safe-run.sh cargo test --locked -p rikuri-control --test join --test join_wire --test join_link --lib` → lib 358 passed, `join` 21, `join_link` 6, `join_wire` 8, none failed; clippy with `-D warnings` clean. `join_link`'s tests run both drivers over a real loopback TLS 1.3 connection (rcgen's self-signed certificate on the new node's side, `host_client_config` on the host's), so the channel value is the real exporter value.
