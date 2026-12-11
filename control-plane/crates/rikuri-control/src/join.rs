@@ -275,15 +275,8 @@ struct Exchange<'a> {
     host_nonce: &'a [u8; NONCE_LEN],
 }
 
-/// The transcript, the ECDH secret and what HKDF derives from them.
-fn derive(
-    private: EphemeralPrivateKey,
-    peer: &[u8],
-    parts: &Exchange<'_>,
-) -> Result<Secrets, JoinError> {
-    if peer.len() != PUBLIC_LEN {
-        return Err(JoinError::BadKey);
-    }
+/// SHA-384 over a label and every part of the exchange, each length-prefixed.
+fn transcript(parts: &Exchange<'_>) -> [u8; 48] {
     let mut ctx = Context::new(&SHA384);
     ctx.update(TRANSCRIPT_LABEL);
     for part in [
@@ -296,8 +289,21 @@ fn derive(
     ] {
         put(&mut ctx, part);
     }
-    let mut transcript = [0u8; 48];
-    transcript.copy_from_slice(ctx.finish().as_ref());
+    let mut out = [0u8; 48];
+    out.copy_from_slice(ctx.finish().as_ref());
+    out
+}
+
+/// The transcript, the ECDH secret and what HKDF derives from them.
+fn derive(
+    private: EphemeralPrivateKey,
+    peer: &[u8],
+    parts: &Exchange<'_>,
+) -> Result<Secrets, JoinError> {
+    if peer.len() != PUBLIC_LEN {
+        return Err(JoinError::BadKey);
+    }
+    let transcript = transcript(parts);
     let salt = hkdf::Salt::new(HKDF_SHA384, &transcript);
     let prk = agree_ephemeral(
         private,
@@ -598,6 +604,79 @@ mod tests {
         assert!(verify(HOST_ROLE, &code, &secrets(1, 1), &base));
         assert!(!verify(HOST_ROLE, &code, &secrets(1, 2), &base));
         assert!(!verify(HOST_ROLE, &code, &secrets(2, 1), &base));
+    }
+
+    /// Every part of the exchange is in the transcript, and the length
+    /// prefixes keep a byte from moving between two parts unseen. (The keys
+    /// and the host's nonce are also bound by the ECDH secret and the
+    /// commitment; the transcript holds them all the same.)
+    #[test]
+    fn the_transcript_covers_every_part_of_the_exchange() {
+        let (c, k, n) = ([1u8; 48], [2u8; PUBLIC_LEN], [3u8; NONCE_LEN]);
+        let base = Exchange {
+            channel: b"ab",
+            commit: &c,
+            joiner_public: &k,
+            joiner_nonce: &n,
+            host_public: &k,
+            host_nonce: &n,
+        };
+        let t = transcript(&base);
+        let (c2, k2, n2) = ([9u8; 48], [8u8; PUBLIC_LEN], [7u8; NONCE_LEN]);
+        let variants = [
+            Exchange {
+                channel: b"ac",
+                ..base
+            },
+            Exchange {
+                commit: &c2,
+                ..base
+            },
+            Exchange {
+                joiner_public: &k2,
+                ..base
+            },
+            Exchange {
+                joiner_nonce: &n2,
+                ..base
+            },
+            Exchange {
+                host_public: &k2,
+                ..base
+            },
+            Exchange {
+                host_nonce: &n2,
+                ..base
+            },
+        ];
+        for (i, variant) in variants.iter().enumerate() {
+            assert_ne!(transcript(variant), t, "part {i} left out");
+        }
+        // Moving a byte from the channel into the next part changes it.
+        let short = Exchange {
+            channel: b"a",
+            ..base
+        };
+        assert_ne!(transcript(&short), t);
+    }
+
+    /// The session key and the shown check come from different HKDF outputs:
+    /// the check, shown on two screens, reveals nothing of the key.
+    #[test]
+    fn the_session_key_is_not_the_checks_source() {
+        let (host, commit) = host_start(b"c").unwrap();
+        let (joiner, offer) = joiner_start(b"c", &commit).unwrap();
+        let (_host, reveal) = host.offer(&offer).unwrap();
+        let keyed = joiner.reveal(&reveal).unwrap();
+        let s = &keyed.secrets;
+        let mut head = [0u8; 8];
+        head.copy_from_slice(&s.session[..8]);
+        assert_ne!(
+            (u64::from_be_bytes(head) % 1_000_000) as u32,
+            s.check.0,
+            "chance one in a million"
+        );
+        assert_ne!(&s.session[..], &s.bind[..32]);
     }
 
     #[test]
