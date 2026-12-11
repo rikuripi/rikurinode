@@ -5,8 +5,8 @@
 | **Date** | 2026-12-11 |
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
 | **Branch** | `household/t2-node-key` (worktree `~/wt/rikurinode-household-t2`) |
-| **Commits** | `c809d1c` (red), `8c52e1b` (implementation), `10816a2`, `9e9699f` (docs), `80f6588` (two test repairs from hand mutants), `04e1579`, and this record update |
-| **Status** | PR #218 (draft), waiting for CI and the independent verifier |
+| **Commits** | `c809d1c` (red), `8c52e1b` (implementation), `10816a2`, `9e9699f` (docs), `80f6588` (two test repairs from hand mutants), `04e1579`, `108f266`, `9d5c5f9` (repair 1: tests for CI's seven missed mutants), and this record update |
+| **Status** | PR #218 (draft): verifier round 1 FAIL (two Important findings), repair 1 of 2 pushed, waiting for CI and verifier round 2 |
 | **Change type** | feature |
 
 ## Task Contract
@@ -62,7 +62,7 @@ N/A: a feature, not a defect fix. The standing rule's "red tests first" is met b
 - [x] Watched it work in the running system: the real daemon on a scratch state folder (evidence log, "Real daemon run").
 - [x] Recovery path: the lost-key refusal triggered on the real daemon (step 4 of the run).
 - [x] Regression guard fails on the old code: the red run at `c809d1c`.
-- [ ] Independent verification: the conductor runs the verifier at the PR head (not run by the builder).
+- [ ] Independent verification: round 1 (`108f266`, openai-codex/gpt-5.6-sol, report `~/reviews/rikurinode/pr218-108f266cb-r1.md`) FAIL on two Important findings, repaired in `9d5c5f9` (see "Verifier round 1" in the evidence log); round 2 by the conductor at the repaired head.
 - [x] Diff matches the plan.
 
 ## 5. Close Out
@@ -70,7 +70,7 @@ N/A: a feature, not a defect fix. The standing rule's "red tests first" is met b
 - [x] Full gate: passed locally at `04e1579`, all 11 steps (evidence log); CI on the PR head is the reference.
 - [x] Scrap sweep: none (new modules only).
 - [ ] Reviewed per `REVIEW.md`: by the conductor's verifier.
-- [x] Lesson loop: N/A (no repeated mistake).
+- [x] Lesson loop: each of CI's seven missed mutants is now killed by a test ("Verifier round 1"). The lessons (a compound check needs inputs that fail only one half; a limit needs a test at exactly the limit; a value the log names something by needs literal vectors) are held by those tests and by CI's mutation run on every PR.
 - [x] Knowledge layer: the plan's §8 row 2 and row 1 (merged), T28 in the threat model. No user-visible change, so no help page or runbook changes.
 - [x] Commit messages explain why.
 
@@ -186,3 +186,39 @@ full-gate: all 11 steps passed
 ```
 
 Step 11 only warns by design and could not read the audit's last run here (no token in the gate's environment). CI's `Full gate (Ubuntu)` on the PR head stays the reference run.
+
+### Verifier round 1 (2026-12-11, `108f266`) and repair 1 (`9d5c5f9`)
+
+Verdict FAIL, reviewer openai-codex/gpt-5.6-sol, report `~/reviews/rikurinode/pr218-108f266cb-r1.md`. CI's `Rust mutants (changed lines)` at `108f266` ([run](https://github.com/rikuripi/rikurinode/actions/runs/48866709850/job/150272064882)): 82 mutants, 63 caught, 12 unviable, 7 missed. The hand mutants above had not covered these seven forms.
+
+| Finding | Disposition |
+|---|---|
+| I1 (Important): `message.rs:172` `&&` → `\|\|` in `is_nonce` survived | Fixed with a test: `an_oversized_or_malformed_envelope_is_refused` now sends nonces that fail only the length (32, 63, 65 hex) or only the alphabet (64 × `g`, 64 × `A`, one `z`, 64 bytes with a non-ASCII character), each refused as `Malformed`. Reason for the test change: the old single nonce (`short`) failed both halves, so it could not tell `&&` from `\|\|`. |
+| I2 (Important): `node_key.rs:95` `fingerprint` → `String::new()` / `"xyzzy"` survived | Fixed with a test: `the_fingerprint_is_the_sha256_of_the_public_key` checks the SHA-256 vectors of `""` and `"abc"` as literals, that two node keys give different fingerprints, and that it equals `sha256_hex` of the public key. |
+| Nit 1: `household.rs:128` `>` → `>=` | Fixed: `a_household_of_exactly_64_nodes_is_consistent` (64 distinct keys and join numbers, accepted). Fixed although a nit, because the required CI check stays red while any mutant is missed. |
+| Nit 2: `message.rs:185` `>` → `>=` | Fixed: `an_envelope_of_exactly_the_limit_is_accepted` (a sealed envelope of exactly 65,536 bytes accepted; one byte more is `TooLarge`). |
+| Nit 3: `SealError::fmt` empty | Fixed: `each_seal_error_says_what_went_wrong` (both variants' texts). |
+| Nit 4: `NodeKey`'s `Debug` empty | Fixed: `the_debug_form_shows_only_the_fingerprint` (exact text `NodeKey { public_sha256: "<hex>", .. }`). |
+
+No production code changed; tests were only added or extended, each with its reason above. The seven mutants replayed by hand with `mutate.sh` (script `$TMPDIR/t2-repair1-mutants.sh`; `safe-run.sh cargo test -p rikuri-control --lib --locked --offline -- household:: message:: node_key::`), first on the old tests (stashed), then on the new:
+
+```text
+== before repair (old tests, 108f266)
+household.rs:128 > to >=: SURVIVED
+message.rs:153 SealError fmt empty: SURVIVED
+message.rs:172 && to || in is_nonce: SURVIVED
+message.rs:185 > to >=: SURVIVED
+node_key.rs:37 NodeKey Debug empty: SURVIVED
+node_key.rs:95 fingerprint -> String::new(): SURVIVED
+node_key.rs:95 fingerprint -> xyzzy: SURVIVED
+== after repair (new tests)
+household.rs:128 > to >=: CAUGHT
+message.rs:153 SealError fmt empty: CAUGHT
+message.rs:172 && to || in is_nonce: CAUGHT
+message.rs:185 > to >=: CAUGHT
+node_key.rs:37 NodeKey Debug empty: CAUGHT
+node_key.rs:95 fingerprint -> String::new(): CAUGHT
+node_key.rs:95 fingerprint -> xyzzy: CAUGHT
+```
+
+Surviving on the old tests proves each mutant compiles, so no CAUGHT above is a compile error. Targeted run after the repair: `test result: ok. 32 passed; 0 failed` (the three modules). Repair cycles used: 1 of 2; review rounds used: 1 of 2.
