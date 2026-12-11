@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
 | **Branch** | `household/t1-name-constraints` (worktree `~/wt/rikurinode-household-t1`) |
 | **Commits** | `1f2302e` (red tests), `b5bc6b8` (the change), `b19a7b3` (docs), then this record's update |
-| **Status** | IN REVIEW: draft PR #217; the owner merges (high-risk) |
+| **Status** | VERIFIED: verifier round 2 PASS at `ec9650e`; PR #217 ready for review; the owner merges (high-risk) |
 | **Change type** | feature |
 
 ## Task Contract
@@ -52,11 +52,13 @@ Also recorded here, as the owner asked, because every remaining task follows it:
 - [x] Watched it work in the running system: the real daemon on loopback, its CA and certificate read with `openssl` and `curl`, and OpenSSL refusing leaves its CA key signs for outside names (E5). On this server the daemon's LAN address is a public address, so the run also showed the out-of-household path for real: the WARN line, and the certificate without that address.
 - [x] Regression guard proven to FAIL on the old code: the red commit `1f2302e` (E1).
 - [x] Hand mutants: 19 of 19 caught (E4); repair 1: 12 of 12 caught (E8).
-- [x] Independent verification, round 1 (conductor, `openai-codex/gpt-5.6-sol`, at `68295ae`, report `~/reviews/rikurinode/pr217-68295aef3-r1.md`): FAIL, one Important finding, repaired below ("Review round 1 and repair 1"). Round 2 is run by the conductor (not by this session).
+- [x] Independent verification, round 1 (conductor, `openai-codex/gpt-5.6-sol`, at `68295ae`, report `~/reviews/rikurinode/pr217-68295aef3-r1.md`): FAIL, one Important finding, repaired below ("Review round 1 and repair 1").
+- [x] Independent verification, round 2 (conductor, `openai-codex/gpt-5.6-sol`): first at `e1aa4ca`, NOT YET PROVEN (report `~/reviews/rikurinode/pr217-e1aa4ca92-r2.md`; the two unviable CI mutants could not be inspected); the evidence was supplied in E12 with no code change, and the same round re-run at `ec9650e`: **PASS**, open Important findings none, nits none (report `~/reviews/rikurinode/pr217-ec9650e13-r2.md`). Review rounds used: 2 of 2; repairs used: 1 of 2. No nit to dispose of.
 - [x] Diff matches the plan. One addition: `names::tests` and its `logged` helper became `pub(crate)` so the TLS test reads the log line (test-only code).
 
 ## 5. Close Out
-- [x] Full gate, local: all 11 steps passed at `b19a7b3`, smoke 29/29 (E6). CI's run on the PR head is the reference.
+- [x] Full gate, local: all 11 steps passed at `b19a7b3`, smoke 29/29 (E6), and again after repair 1 (E11). CI's `Full gate (Ubuntu)` was green on the reviewed head `ec9650e`; the closeout commit after it changes only this record, and CI's run on the final head is the reference.
+- [ ] Merge: high-risk, so the owner merges (AGENTS.md §6). After the merge, the plan's §8 row 1 moves from "In PR #217" to merged, with evidence (standing rule (e)).
 - [x] Knowledge layer: the plan's status, §8 (the master checklist, with the owner's standing rule) and §10 (answered questions); D29 decided, D30 and D31 recorded in the owner's words; the threat model's T28. No help page or runbook states the certificate's names or the CA's limits, so none changes (`git grep -n "rikuri.local\|name constraint" -- docs/runbooks ui/src` checked).
 
 ## Skipped items — visible, never silent
