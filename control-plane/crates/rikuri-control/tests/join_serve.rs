@@ -138,7 +138,9 @@ mod tests {
         }
     }
 
-    /// The node's HTTPS listener keeps choosing HTTP/1.1 for a browser.
+    /// The node's HTTPS listener keeps choosing HTTP/1.1 for a browser, and
+    /// for any client that offers it beside the join's protocol: only a
+    /// client offering the join alone (the host's) reaches the desk.
     #[tokio::test]
     async fn a_browser_still_gets_http_1_1() {
         let node = Node::start().await;
@@ -146,16 +148,22 @@ mod tests {
         roots
             .add(rustls_pki_types::CertificateDer::from(node.ca_der()))
             .unwrap();
-        let mut config = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
-        let tcp = TcpStream::connect(node.https).await.unwrap();
-        let tls = TlsConnector::from(Arc::new(config))
-            .connect(ServerName::try_from("rikuri01.local").unwrap(), tcp)
-            .await
-            .unwrap();
-        assert_eq!(tls.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]));
+        let offers = [
+            vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+            vec![JOIN_ALPN.to_vec(), b"http/1.1".to_vec()],
+        ];
+        for offer in offers {
+            let mut config = rustls::ClientConfig::builder()
+                .with_root_certificates(roots.clone())
+                .with_no_client_auth();
+            config.alpn_protocols = offer;
+            let tcp = TcpStream::connect(node.https).await.unwrap();
+            let tls = TlsConnector::from(Arc::new(config))
+                .connect(ServerName::try_from("rikuri01.local").unwrap(), tcp)
+                .await
+                .unwrap();
+            assert_eq!(tls.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]));
+        }
         node.stop().await;
     }
 }

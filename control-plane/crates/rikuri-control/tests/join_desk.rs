@@ -265,6 +265,13 @@ mod tests {
         // A leftover socket file from a crash is replaced.
         std::fs::write(dir.path(join_desk::SOCKET), b"stale").unwrap();
         let listener = join_desk::bind_console(&dir).unwrap();
+        // Only the daemon's own user may ask for a code, whatever the umask.
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.path(join_desk::SOCKET))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
         let desk = JoinDesk::new(clock);
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(join_desk::serve_console(listener, desk.clone(), async {
