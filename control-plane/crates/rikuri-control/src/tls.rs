@@ -283,9 +283,19 @@ pub fn left_out_message(ip: IpAddr) -> String {
 }
 
 /// Whether the household CA may vouch for `name`, a configured name or an
-/// address written as one (PR #217 review, round 1).
-pub fn name_in_household(_name: &str) -> bool {
-    true
+/// address written as one (PR #217 review, round 1): the same tables as the
+/// CA's constraints, so they cannot drift. A DNS constraint covers the name
+/// itself and every name under it (RFC 5280 §4.2.1.10).
+pub fn name_in_household(name: &str) -> bool {
+    if let Ok(ip) = name.parse::<IpAddr>() {
+        return in_household(ip);
+    }
+    HOUSEHOLD_DNS.iter().any(|base| {
+        name == *base
+            || name
+                .strip_suffix(base)
+                .is_some_and(|rest| rest.ends_with('.'))
+    })
 }
 
 /// The log line for a configured name left out of the certificate.
@@ -298,13 +308,19 @@ pub fn name_left_out_message(name: &str) -> String {
     )
 }
 
-/// The names the server certificate carries: the node's names,
+/// The names the server certificate carries: the node's names the household
+/// CA may vouch for ([`name_in_household`]; any other would make a client
+/// that enforces its constraints refuse the whole certificate),
 /// [`HOUSEHOLD_NAME`], the loopback addresses and, when it has one inside the
 /// household's ranges, the node's LAN address (a browser reaches the node by
 /// it where `.local` does not resolve), sorted, so the same set always
 /// compares equal.
 pub fn san_names(names: &Names, lan: Option<IpAddr>) -> Vec<String> {
-    let mut all: Vec<String> = names.iter().map(str::to_owned).collect();
+    let mut all: Vec<String> = names
+        .iter()
+        .filter(|name| name_in_household(name))
+        .map(str::to_owned)
+        .collect();
     all.push(HOUSEHOLD_NAME.to_owned());
     all.push("127.0.0.1".to_owned());
     all.push("::1".to_owned());
@@ -437,6 +453,9 @@ pub fn load(
         _ => {
             if let Some(ip) = lan.filter(|ip| !in_household(*ip)) {
                 tracing::warn!("{}", left_out_message(ip));
+            }
+            for name in names.iter().filter(|name| !name_in_household(name)) {
+                tracing::warn!("{}", name_left_out_message(name));
             }
             let key = KeyPair::generate_for(NEW_KEYS)?;
             let mut params = CertificateParams::new(wanted.clone())?;
