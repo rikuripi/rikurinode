@@ -30,7 +30,7 @@ Also recorded here, as the owner asked, because every remaining task follows it:
 - [x] Requirements: (1) critical name constraints on the CA (RFC 5280 §4.2.1.10): permitted DNS `local` and `localhost`; permitted IP `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1/128`, `fc00::/7`, `fe80::/10` (the proposal's list); (2) `rikuri.local` in every server certificate's names; (3) a LAN address outside those ranges never enters a certificate, because one name outside the constraints makes a strict client refuse the whole certificate (test `the_household_ca_signs_only_household_names`, the mixed case); (4) one table of ranges feeds both the constraints and the address filter, so they cannot drift (test `in_household_matches_the_constraints`).
 - [x] Design: the constraints are added in `ca_params()`, which `make_ca` uses for every new CA (first start and `recreate_ca`). Rejected: an intermediate CA with constraints (protects nothing when every node holds the root key, P1); dropping `localhost` from the certificate instead of permitting it (changes today's names for no security gain: `localhost` cannot be reached over the LAN).
 - [x] Policy: no behaviour-changing default for existing installs: a CA made before this change is not re-made (#186 H8 stands), it keeps working alone (P10; refusing it for a household belongs to task 3). The standing rule: no stub ships; the device measurement is not claimed.
-- [x] Please confirm (mechanism beyond the owner's wording): (i) `localhost` is a permitted DNS subtree beside `local`, because every certificate already names `localhost` and a constraint on `local` alone would make strict clients refuse the whole certificate; undo: drop `localhost` from both the constraints and `Names`. (ii) A LAN address outside the private ranges (for example a carrier-grade NAT address `100.64.0.0/10` or a public address) is left out of the certificate and logged; the node is then reached by name; undo: add the range to the table (it widens what a stolen key can impersonate).
+- [x] Please confirm (mechanism beyond the owner's wording): (i) `localhost` is a permitted DNS subtree beside `local`, because every certificate already names `localhost` and a constraint on `local` alone would make strict clients refuse the whole certificate; undo: drop `localhost` from both the constraints and `Names`. (ii) A LAN address outside the private ranges (for example a carrier-grade NAT address `100.64.0.0/10` or a public address) is left out of the certificate and logged; the node is then reached by name; undo: add the range to the table (it widens what a stolen key can impersonate). (iii) Added by repair 1 (PR #217 review, round 1): a configured name (`RIKURI_NAMES`) the household CA cannot vouch for (a public name, a public address written as a name) is likewise left out of the certificate and logged, rather than refused at start; the node still accepts it as a `Host`. Why: one such name in the certificate made strict clients refuse the whole certificate, `localhost` and `rikuri.local` included; refusing to start instead would fail the boot check and roll back an update over a setting. Consequence: a Tor onion or Tailscale name added later under ADR 0011 (which keeps the node's own CA as the trust path) would not be in the certificate, because a household CA's constraints cannot cover it; how those remote paths get a certificate is decided when they are built (a later stage). Undo: refuse such names in `Names::new` instead.
 
 ## 1. Plan
 - [x] One sentence: new CAs get critical name constraints; server certificates add `rikuri.local` and drop out-of-household LAN addresses with a log line.
@@ -51,8 +51,8 @@ Also recorded here, as the owner asked, because every remaining task follows it:
 - [x] Unit tests: `cargo test --locked --offline` in `safe-run.sh`, the workspace: rikuri-control's library 314 passed, every integration suite passed (evidence E3). Seven new tests in `tls.rs` (E1); failure paths covered: a public name, a look-alike, every address just outside each range refused; an outside LAN address left out with one WARN line, an inside one named with none.
 - [x] Watched it work in the running system: the real daemon on loopback, its CA and certificate read with `openssl` and `curl`, and OpenSSL refusing leaves its CA key signs for outside names (E5). On this server the daemon's LAN address is a public address, so the run also showed the out-of-household path for real: the WARN line, and the certificate without that address.
 - [x] Regression guard proven to FAIL on the old code: the red commit `1f2302e` (E1).
-- [x] Hand mutants: 19 of 19 caught (E4).
-- [ ] Independent verification: run by the conductor after the PR (not by this session).
+- [x] Hand mutants: 19 of 19 caught (E4); repair 1: 12 of 12 caught (E8).
+- [x] Independent verification, round 1 (conductor, `openai-codex/gpt-5.6-sol`, at `68295ae`, report `~/reviews/rikurinode/pr217-68295aef3-r1.md`): FAIL, one Important finding, repaired below ("Review round 1 and repair 1"). Round 2 is run by the conductor (not by this session).
 - [x] Diff matches the plan. One addition: `names::tests` and its `logged` helper became `pub(crate)` so the TLS test reads the log line (test-only code).
 
 ## 5. Close Out
@@ -66,6 +66,17 @@ Also recorded here, as the owner asked, because every remaining task follows it:
 - `OUTSIDE` listed `febf::1`, which is inside `fe80::/10` (`fe80` to `febf`): my data error in the red commit, found when the green run disagreed. Replaced by `fec0::1` (just outside) and `febf::1` moved to `INSIDE` as the range's upper edge. Nothing loosened: both edges are now asserted.
 - `the_first_start_makes_a_ca_and_a_server_certificate_for_the_names` and `the_lan_address_is_a_name_a_browser_accepts` gain `rikuri.local` in their expected name lists: the intended change (P2).
 - `an_address_outside_the_household_is_left_out_and_the_rest_serves` now also reads the log (one WARN line with the message; none for an inside address), which hand mutant M14 showed was needed.
+- Repair 1 adds two tests (red commit `de99bb5`) and changes no existing test.
+
+## Review round 1 and repair 1 (repairs used: 1 of 2; review rounds: 1 of 2)
+
+- **Finding (Important, bugs / security boundary):** a syntactically valid `RIKURI_NAMES` entry outside `.local` (the review used `example.com`) went into the server certificate; under the new constraints that one name made a strict client refuse the whole certificate, `localhost` and `rikuri.local` included. Reproduced by the reviewer against the real daemon with `smoke.py --start`: `FAIL HTTPS ... certificate for localhost chains to the served CA: ... permitted subtree violation`.
+- **Disposition: fixed** (`2a407f9`). `name_in_household` (same `HOUSEHOLD_DNS` and `HOUSEHOLD_RANGES` tables as the constraints; a name is inside when it equals a permitted DNS base or ends in `.<base>`; a name that parses as an address goes through `in_household`) filters `san_names`; each configured name left out is logged as a WARN when a certificate is issued. Chosen over refusing the configuration at start, which would fail the boot check over a setting; listed as "please confirm" (iii). The reviewer's reproduction now passes (E9) and the real daemon shows the WARN lines and the certificate without the names (E10).
+- Red first: `de99bb5` adds `name_in_household_matches_the_constraints` (every `INSIDE`/`OUTSIDE` entry, plus `local`, `a.localhost`, `xlocal`, `notlocalhost`, `local.com`) and `a_configured_name_outside_the_household_is_left_out_and_the_rest_serves` (the review's case, plus `8.8.8.8` as a name, plus reuse logging nothing), with a stub that accepts every name (E7).
+- Docs changed with it: THREAT_MODEL T28, the plan's §8 row 1, and README's names paragraph (it states which names the certificate carries; outside the original file list, the knowledge-layer rule requires it).
+
+## Skipped items — visible, never silent (repair 1)
+- CI's `Rust mutants (changed lines)` on the repaired head is the required mutation run; not yet observed when this was written.
 
 ## Evidence log
 
@@ -165,3 +176,68 @@ full-gate: all 11 steps passed
 ```
 
 Step 11 only warns and did not check the audit's age here (no token). CI's `Full gate (Ubuntu)` on the PR head is the reference; not yet observed when this was written.
+
+E7. Repair 1 red run at `de99bb5` (two new tests plus a stub `name_in_household` that accepts every name), `safe-run.sh cargo test --locked -p rikuri-control --lib tls::`:
+
+```
+---- tls::tests::a_configured_name_outside_the_household_is_left_out_and_the_rest_serves stdout ----
+assertion `left == right` failed:
+  left: 0
+ right: 2
+---- tls::tests::name_in_household_matches_the_constraints stdout ----
+assertion `left == right` failed: example.com: name_in_household and the CA's constraints disagree
+  left: true
+ right: false
+test result: FAILED. 32 passed; 2 failed; 0 ignored; 0 measured; 282 filtered out
+```
+
+Both failures are assertions. Green at `2a407f9`: `34 passed; 0 failed`; `cargo fmt --all --check` clean; `cargo clippy --locked --all-targets -- -D warnings` finished with no warning.
+
+E8. Repair 1 hand mutants (`mutate.sh`, each against `cargo test --locked -p rikuri-control --lib tls::` in `safe-run.sh`; all compile; script `$TMPDIR/t1-r1-mutants.sh`):
+
+```
+filter removed from san_names: CAUGHT
+filter negated in san_names: CAUGHT
+name log removed: CAUGHT
+name log filter negated: CAUGHT
+ip branch removed: CAUGHT
+ip branch true: CAUGHT
+exact match dropped: CAUGHT
+suffix any: CAUGHT
+suffix false: CAUGHT
+any to all: CAUGHT
+returns true: CAUGHT
+returns false: CAUGHT
+```
+
+E9. The reviewer's reproduction on the repaired daemon (`cargo build --locked -p rikuri-control-plane` at `2a407f9`), `RIKURI_NAMES=example.com SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 scripts/quality/smoke.py --start control-plane/target/debug/rikuri-control-plane`, and again with `RIKURI_NAMES=rikuri01.local,8.8.8.8,example.com`:
+
+```
+PASS HTTPS 127.0.0.1:37597 certificate for localhost chains to the served CA
+smoke: RESULT PASS 29/29 checks
+smoke exit: 0
+PASS HTTPS 127.0.0.1:37099 certificate for localhost chains to the served CA
+smoke: RESULT PASS 29/29 checks
+smoke exit: 0
+```
+
+E10. The real daemon with `RIKURI_NAMES=example.com,8.8.8.8,rikuri01.local` (script `$TMPDIR/t1-r1-daemon.sh`: a fresh state folder, HTTPS on `127.0.0.1:18443`, plain on `127.0.0.1:18080`; the server's public address replaced by `<public IPv4>`):
+
+```
+== the certificate served on 127.0.0.1:18443: its names
+X509v3 Subject Alternative Name:
+    IP Address:127.0.0.1, IP Address:0:0:0:0:0:0:0:1, DNS:localhost, DNS:rikuri.local, DNS:rikuri01.local, DNS:srv2208811.local
+Verify return code: 0 (ok)
+== curl trusting only the CA
+localhost: exit 0 HTTP 200
+rikuri.local: exit 0 HTTP 421
+rikuri01.local: exit 0 HTTP 200
+example.com: exit 60 HTTP 000
+== daemon log (TLS and identity lines)
+WARN rikuri_control::tls: TLS identity: the LAN address <public IPv4> is outside the household's private ranges; the certificate leaves it out, so open the node by its name
+WARN rikuri_control::tls: TLS identity: the configured name 8.8.8.8 (RIKURI_NAMES) is outside the household's .local names and private ranges; the certificate leaves it out, so open the node by its .local name
+WARN rikuri_control::tls: TLS identity: the configured name example.com (RIKURI_NAMES) is outside the household's .local names and private ranges; the certificate leaves it out, so open the node by its .local name
+INFO rikuri_control_plane: node identity: ... ca_created=true server_certificate_issued=true server_certificate_names=["127.0.0.1", "::1", "localhost", "rikuri.local", "rikuri01.local", "srv2208811.local"]
+```
+
+`example.com` exits 60 (certificate does not name it): the name is left out, as intended; the rest of the certificate verifies.
