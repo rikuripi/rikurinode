@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed, for the owner's review. Nothing here is built or decided until the owner accepts it; D29 in the [platform plan](platform-plan.md#7-owner-decisions) records the outcome |
+| **Status** | **Accepted** (owner, 2026-12-11: "build the whole household HTTPS plan as the directives list it"; D29 in the [platform plan](platform-plan.md#7-owner-decisions)). Being built task by task; §8 is the master checklist and says what is built. Sections 3 to 7 describe the design as proposed; where a later owner decision (D30, D31) differs, the decision wins |
 | **Asked for by** | The owner, 2026-12-10 (top-priority directive): a design proposal, docs only, for multi-node HTTPS and device onboarding; if accepted, built before stage 1 closes |
 | **Main criterion** | Ease of setup for a novice (owner: complex setup loses a novice in a second), inside AGENTS.md §1's order: security and reliability first |
 | **Record** | [`docs/build-records/2026-12-11-household-https-proposal.md`](../build-records/2026-12-11-household-https-proposal.md) |
@@ -142,14 +142,19 @@ The owner's words were "adding a node with a short code from rikuri.local". The 
 - **T29** A device in the middle captures a node join or a device join. Control: the PAKE bound to the TLS connection for nodes; the device code typed only over trusted HTTPS plus the owner's "allow". Test: a man-in-the-middle join fails and learns nothing; a replayed join refused; the wrong-try limits hold under concurrent requests.
 - **T30** Two nodes claim `rikuri.local`, or a LAN device claims it. Control: probe before publishing, withdraw on conflict, never rename; the household page shows which node holds the name. Test: two hosts on one network end with one; a foreign responder claiming the name leaves the household page warning, not silently serving another machine. mDNS itself is not authenticated; a device that types `https://rikuri.local` is protected by the certificate, not by mDNS.
 
-## 8. If accepted: the work, in order, before stage 1 closes
+## 8. The work, in order, before stage 1 closes (the master checklist)
 
-1. The household CA's name constraints and `rikuri.local` in every certificate (P1, P2), with the device-class measurement as its own experiment (P1).
-2. The node key, the household registry and signed node-to-node messages (P5).
-3. "Start a new household" or "Join", and the join protocol (P4).
-4. The mDNS experiment, then the election and the host's `rikuri.local` (P8, P3).
-5. "Add a phone or computer" (P6) together with the CA-instructions task already queued (owner directives of 2026-12-10).
-6. "Remove a lost node" and the household re-key (P9).
+The owner's standing rule (2026-12-11) for every remaining rikurinode task: (a) no stub, placeholder, "for now" or "future" code path ships: a part not built is not offered, and the code refuses rather than pretends; (b) no doc, page or Build Record claims behaviour the running code does not show; each claim is proven by a test or a recorded run; (c) every failure path is visible (logged and shown to the owner, or refused) and tested; (d) red tests first, mutation-checked, and every task ends with the smoke run or a recorded run against the real daemon; (e) this list is the master checklist: every PR updates its item's status (not started / in PR #N / merged, with evidence), and a task is done only when its "Done when" is proven. One PR per task, in this order; each is high-risk and the owner merges it; the next starts only after the previous one is merged (owner directives, 2026-12-11).
+
+| # | Task | Status |
+|---|---|---|
+| 1 | The household CA's name constraints and `rikuri.local` in every certificate (P1, P2) | **In PR #217** (branch `household/t1-name-constraints`; record [`2026-12-11-household-t1-name-constraints.md`](../build-records/2026-12-11-household-t1-name-constraints.md)). Proven for rustls-webpki and OpenSSL; a LAN address or configured name outside the constraints is left out of the certificate and logged; a CA made before it keeps no constraints |
+| 1b | The device-class measurement of the constraints (P1): iPhone/iPad, Android, and the desktop browsers, three cases each | Not started: an experiment that needs the owner's devices |
+| 2 | The node key, the household registry and signed node-to-node messages (P5) | Not started |
+| 3 | "Start a new household" or "Join", and the join protocol: an 8-digit code typed into `rikuri.local`, a 6-digit check compared on both screens, the password confirmed (P4, D31) | Not started |
+| 4 | The mDNS experiment, then the election (earliest-joined running node hosts; takeover within about 2 minutes; no take-back; LAN only) and the host serving `rikuri.local`, the page reloading itself (P8, P3, D30) | Not started |
+| 5 | "Add a phone or computer" (P6, D31) together with the complete CA install-and-trust instructions (owner directives of 2026-12-10 and 2026-12-11) | Not started |
+| 6 | "Remove a lost node" and the household re-key (P9) | Not started |
 
 Stage 1's row in the platform plan and the threat model's §5 then gain the household slice, and the stage 1 drill gains one case: with two nodes, the host is powered off and `rikuri.local` moves to the other, with the cause recorded.
 
@@ -169,6 +174,8 @@ The RFCs were fetched as text and the cited sections read; the GitHub items thro
 Nothing above was run on a device; the measurements of P1 and P7 and the experiment of P8 are what would prove it.
 
 ## 10. Open owner decisions
+
+**Answered 2026-12-11** by the owner's directives (relayed by the Hermes conductor; the household task 1 record quotes them): 1, design A accepted ("build the whole household HTTPS plan"); 2, the name constraints are built (task 1); 4, the node code is typed into `rikuri.local`, with a 6-digit check compared on both screens and the password confirmed (D31); 5, the mDNS experiment comes first (task 4, D30). Questions 3, 6 and 7 stay open and are asked before the task that needs them (3 before task 3, 6 before task 6, 7 before task 4).
 
 1. **Accept the design** (A in §6), or choose B or C, with the costs above.
 2. **Name constraints as a condition:** the household CA is constrained to `.local` and private addresses, and a device class that ignores them is reported to you before release (recommended), or no constraints (any stolen node's key could intercept every site on every device).

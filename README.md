@@ -107,7 +107,9 @@ a redirect to HTTPS for everything else; over HTTPS the secure page answers at
 only, never on the machine itself; `RIKURI_UI_DIR` names another `ui/`). The node's
 name is its static hostname, `<name>.local`, read from `/etc/hostname` at start,
 on each of the daemon's 60 s looks and after a rename; `RIKURI_NAMES` adds
-other names (`localhost` always may be used); any other `Host` is refused. A
+other names (`localhost` always may be used); any other `Host` is refused.
+The server certificate names only those the household CA may vouch for
+(`.local`, `localhost`, private addresses); any other is left out and logged. A
 signed-in owner renames the node with `PUT /api/node/name`: the daemon asks
 systemd-hostnamed over the system bus, which a polkit rule allows for its
 user alone, and the new name replaces the old one at once (5c.4b-1). It

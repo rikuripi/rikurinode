@@ -1,0 +1,2032 @@
+{
+  "outcomes": [
+    {
+      "scenario": "Baseline",
+      "summary": "Success",
+      "log_path": "log/baseline.log",
+      "diff_path": null,
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 46.457395644,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=rikuri-control@0.1.0",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 18.446754523,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--package=rikuri-control@0.1.0",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:204:5: replace ca_params -> CertificateParams with Default::default()",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "ca_params",
+            "return_type": "-> CertificateParams",
+            "span": {
+              "start": {
+                "line": 200,
+                "column": 1
+              },
+              "end": {
+                "line": 216,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 204,
+              "column": 5
+            },
+            "end": {
+              "line": 215,
+              "column": 11
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_204_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_204_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.836740141,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.36849573,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:246:5: replace household_constraints -> NameConstraints with Default::default()",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "household_constraints",
+            "return_type": "-> NameConstraints",
+            "span": {
+              "start": {
+                "line": 242,
+                "column": 1
+              },
+              "end": {
+                "line": 256,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 246,
+              "column": 5
+            },
+            "end": {
+              "line": 255,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_246_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_246_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 0.952860416,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:260:5: replace in_household -> bool with true",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 260,
+              "column": 5
+            },
+            "end": {
+              "line": 272,
+              "column": 11
+            }
+          },
+          "replacement": "true",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_260_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_260_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.545073264,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.466254718,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:260:5: replace in_household -> bool with false",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 260,
+              "column": 5
+            },
+            "end": {
+              "line": 272,
+              "column": 11
+            }
+          },
+          "replacement": "false",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_260_col_5_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_260_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.185454674,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.064215982,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:263:13: delete match arm (IpAddr::V4(net), IpAddr::V4(ip)) in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 263,
+              "column": 13
+            },
+            "end": {
+              "line": 266,
+              "column": 14
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_263_col_13.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_263_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.420837562,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.067361903,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:267:13: delete match arm (IpAddr::V6(net), IpAddr::V6(ip)) in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 267,
+              "column": 13
+            },
+            "end": {
+              "line": 270,
+              "column": 14
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_267_col_13.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_267_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.079918928,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.113949108,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:264:52: replace - with + in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 264,
+              "column": 52
+            },
+            "end": {
+              "line": 264,
+              "column": 53
+            }
+          },
+          "replacement": "+",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_264_col_52.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_264_col_52.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.533101713,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.061935733,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:264:52: replace - with / in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 264,
+              "column": 52
+            },
+            "end": {
+              "line": 264,
+              "column": 53
+            }
+          },
+          "replacement": "/",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_264_col_52_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_264_col_52_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.126561798,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.112294037,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:265:38: replace == with != in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 265,
+              "column": 38
+            },
+            "end": {
+              "line": 265,
+              "column": 40
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_265_col_38.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_265_col_38.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.085342461,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.117238305,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:265:31: replace & with | in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 265,
+              "column": 31
+            },
+            "end": {
+              "line": 265,
+              "column": 32
+            }
+          },
+          "replacement": "|",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_265_col_31.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_265_col_31.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.028329896,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.113750929,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:265:31: replace & with ^ in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 265,
+              "column": 31
+            },
+            "end": {
+              "line": 265,
+              "column": 32
+            }
+          },
+          "replacement": "^",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_265_col_31_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_265_col_31_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.030007453,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.217214986,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:268:54: replace - with + in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 268,
+              "column": 54
+            },
+            "end": {
+              "line": 268,
+              "column": 55
+            }
+          },
+          "replacement": "+",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_268_col_54.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_268_col_54.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.827816565,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.113568611,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:268:54: replace - with / in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 268,
+              "column": 54
+            },
+            "end": {
+              "line": 268,
+              "column": 55
+            }
+          },
+          "replacement": "/",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_268_col_54_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_268_col_54_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.036935456,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.169316791,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:269:39: replace == with != in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 269,
+              "column": 39
+            },
+            "end": {
+              "line": 269,
+              "column": 41
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_269_col_39.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_269_col_39.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.121603304,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.176562594,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:269:32: replace & with | in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 269,
+              "column": 32
+            },
+            "end": {
+              "line": 269,
+              "column": 33
+            }
+          },
+          "replacement": "|",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_269_col_32.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_269_col_32.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.093816871,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.317018545,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:269:32: replace & with ^ in in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 258,
+                "column": 1
+              },
+              "end": {
+                "line": 273,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 269,
+              "column": 32
+            },
+            "end": {
+              "line": 269,
+              "column": 33
+            }
+          },
+          "replacement": "^",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_269_col_32_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_269_col_32_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.62715821,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.112163002,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:279:5: replace left_out_message -> String with String::new()",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "left_out_message",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 275,
+                "column": 1
+              },
+              "end": {
+                "line": 283,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 279,
+              "column": 5
+            },
+            "end": {
+              "line": 282,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_279_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_279_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.279043251,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.112061368,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:279:5: replace left_out_message -> String with \"xyzzy\".into()",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "left_out_message",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 275,
+                "column": 1
+              },
+              "end": {
+                "line": 283,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 279,
+              "column": 5
+            },
+            "end": {
+              "line": 282,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_279_col_5_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_279_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.127323326,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.116309404,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:290:5: replace name_in_household -> bool with true",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "name_in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 285,
+                "column": 1
+              },
+              "end": {
+                "line": 299,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 290,
+              "column": 5
+            },
+            "end": {
+              "line": 298,
+              "column": 7
+            }
+          },
+          "replacement": "true",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_290_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_290_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.442543411,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.11184955,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:290:5: replace name_in_household -> bool with false",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "name_in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 285,
+                "column": 1
+              },
+              "end": {
+                "line": 299,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 290,
+              "column": 5
+            },
+            "end": {
+              "line": 298,
+              "column": 7
+            }
+          },
+          "replacement": "false",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_290_col_5_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_290_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.037328489,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.060869451,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:295:13: replace || with && in name_in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "name_in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 285,
+                "column": 1
+              },
+              "end": {
+                "line": 299,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 295,
+              "column": 13
+            },
+            "end": {
+              "line": 295,
+              "column": 15
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_295_col_13.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_295_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.984351061,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.06311704,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:294:14: replace == with != in name_in_household",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "name_in_household",
+            "return_type": "-> bool",
+            "span": {
+              "start": {
+                "line": 285,
+                "column": 1
+              },
+              "end": {
+                "line": 299,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 294,
+              "column": 14
+            },
+            "end": {
+              "line": 294,
+              "column": 16
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_294_col_14.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_294_col_14.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.045784609,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.116138967,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:303:5: replace name_left_out_message -> String with String::new()",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "name_left_out_message",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 301,
+                "column": 1
+              },
+              "end": {
+                "line": 309,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 303,
+              "column": 5
+            },
+            "end": {
+              "line": 308,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_303_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_303_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.23416516,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.163029704,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:303:5: replace name_left_out_message -> String with \"xyzzy\".into()",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "name_left_out_message",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 301,
+                "column": 1
+              },
+              "end": {
+                "line": 309,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 303,
+              "column": 5
+            },
+            "end": {
+              "line": 308,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_303_col_5_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_303_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.151921463,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.11422765,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:319:5: replace san_names -> Vec<String> with vec![]",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "san_names",
+            "return_type": "-> Vec<String>",
+            "span": {
+              "start": {
+                "line": 311,
+                "column": 1
+              },
+              "end": {
+                "line": 333,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 319,
+              "column": 5
+            },
+            "end": {
+              "line": 332,
+              "column": 8
+            }
+          },
+          "replacement": "vec![]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_319_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_319_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.092994276,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.014437836,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:319:5: replace san_names -> Vec<String> with vec![String::new()]",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "san_names",
+            "return_type": "-> Vec<String>",
+            "span": {
+              "start": {
+                "line": 311,
+                "column": 1
+              },
+              "end": {
+                "line": 333,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 319,
+              "column": 5
+            },
+            "end": {
+              "line": 332,
+              "column": 8
+            }
+          },
+          "replacement": "vec![String::new()]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_319_col_5_001.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_319_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.556139474,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.065933298,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:319:5: replace san_names -> Vec<String> with vec![\"xyzzy\".into()]",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "san_names",
+            "return_type": "-> Vec<String>",
+            "span": {
+              "start": {
+                "line": 311,
+                "column": 1
+              },
+              "end": {
+                "line": 333,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 319,
+              "column": 5
+            },
+            "end": {
+              "line": 332,
+              "column": 8
+            }
+          },
+          "replacement": "vec![\"xyzzy\".into()]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_319_col_5_002.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_319_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.127054283,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.066198139,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:422:5: replace load -> Result<Identity, TlsError> with Ok(Default::default())",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "load",
+            "return_type": "-> Result<Identity, TlsError>",
+            "span": {
+              "start": {
+                "line": 412,
+                "column": 1
+              },
+              "end": {
+                "line": 510,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 422,
+              "column": 5
+            },
+            "end": {
+              "line": 509,
+              "column": 7
+            }
+          },
+          "replacement": "Ok(Default::default())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_422_col_5.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_422_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 0.952833842,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:454:47: delete ! in load",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "load",
+            "return_type": "-> Result<Identity, TlsError>",
+            "span": {
+              "start": {
+                "line": 412,
+                "column": 1
+              },
+              "end": {
+                "line": 510,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 454,
+              "column": 47
+            },
+            "end": {
+              "line": 454,
+              "column": 48
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_454_col_47.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_454_col_47.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.098136637,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.116042734,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/rikuri-control/src/tls.rs:457:52: delete ! in load",
+          "package": "rikuri-control",
+          "file": "crates/rikuri-control/src/tls.rs",
+          "function": {
+            "function_name": "load",
+            "return_type": "-> Result<Identity, TlsError>",
+            "span": {
+              "start": {
+                "line": 412,
+                "column": 1
+              },
+              "end": {
+                "line": 510,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 457,
+              "column": 52
+            },
+            "end": {
+              "line": 457,
+              "column": 53
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__rikuri-control__src__tls.rs_line_457_col_52.log",
+      "diff_path": "diff/crates__rikuri-control__src__tls.rs_line_457_col_52.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.134946211,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.065977332,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "test",
+            "--verbose",
+            "--workspace",
+            "--locked"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_mutants": 30,
+  "missed": 0,
+  "caught": 28,
+  "timeout": 0,
+  "unviable": 2,
+  "success": 0,
+  "start_time": "2026-12-11T18:04:43.703577288Z",
+  "end_time": "2026-12-11T18:10:29.94423257Z",
+  "cargo_mutants_version": "27.1.0"
+}
