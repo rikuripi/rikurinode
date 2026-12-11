@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build sessions) |
 | **Branch** | `household/t3-join` (worktree `~/wt/rikurinode-household-t3`) |
 | **Commits** | see the evidence log |
-| **Status** | IN PROGRESS: parts 1 and 2 of 6 built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`), each red first, hand-mutated, in draft PR. Part 3 waits on two owner questions (below). Nothing is offered to the owner yet (standing rule (a)): no route, page or console step calls this code |
+| **Status** | IN PROGRESS: parts 1, 2 and 3a of 6 built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`; the new node's join desk `join_desk.rs`), each red first, hand-mutated, in draft PR. The owner answered the two questions before part 3 (1a and 2A, 2026-12-11). Nothing is offered to the owner yet (standing rule (a)): no route, page or console step calls this code |
 | **Change type** | feature |
 
 ## Task Contract
@@ -47,7 +47,10 @@ What each part buys, and what it does not:
 
 1. **The protocol** (`join.rs`, `tests/join.rs`): session 1. Done: see the evidence log.
 2. **The transport:** the host opens TLS to the joiner's address (typed by the owner on the host's page until task 4 finds nodes by mDNS); the joiner has no household CA yet, so the host cannot authenticate its certificate and relies on the exchange instead; both sides feed rustls's `export_keying_material` value of that connection into `join.rs` as `channel`. To check before building: whether the workspace's rustls features allow a client verifier that accepts the joiner's certificate without a new feature or dependency, and the four messages' wire format (size-capped JSON, `deny_unknown_fields`, as `message.rs`).
-3. **The joiner's side:** the first page's "Start a new household" / "Join my household" before any CA is made (today `boot.rs` makes the CA at the first start: this changes the first-start order, so the restart, first-start and greenboot rules of the verifier skill apply), the console's code (`CodeGate`) and 6-digit check.
+3. **The joiner's side** (owner's answers 1a and 2A: the console's `JOIN`, and today's start order kept):
+   - 3a. **The join desk** (`join_desk.rs`, `tests/join_desk.rs`): done this session (red `f82819c`, green `d3ad56e`). The daemon's in-memory code, armed by the screen over `join.sock`, withdrawn when the screen lets go, one join at a time, the check and each refusal sent to the screen.
+   - 3b. Not built yet: the host's join client offering ALPN `rikuri-join/1` (`join_wire::host_client_config`) and the server certificate's config accepting it (`tls.rs`); `serve_tls` handing a connection that negotiated it to the desk with the connection's exporter value; `main.rs` binding `join.sock` and serving the desk.
+   - 3c. Not built yet: the claim screen's "type JOIN to join your household" line, its code and check, and each refusal shown (`console.rs`, `main.rs`'s `claim_screen`, with a reader thread for the socket's lines). Owner directive 11 (the screen on tty1) is its own task unless this proves the smaller change.
 4. **The host's side:** "Add a node" on each signed-in node's page (owner's option A), the code typed, the check shown and confirmed, the password confirmed (D31).
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
@@ -118,6 +121,26 @@ CI's `Rust mutants (changed lines)` at `a0d760a` (run 48891496889) reported 7 mi
 | 38 | `join_link.rs:49` `Display for LinkError` → `Ok(())` | Caught | `every_link_error_says_what_happened` |
 | 39 | `join_link.rs:105` `len > MAX_BYTES` → `>=` | Caught | `the_new_node_refuses_steps_out_of_order_and_oversized_frames` (a frame of exactly 2048 bytes is read, then refused as out of order, not as too large) |
 | 40 | `join_wire.rs:57` `Display for WireError` → `Ok(())` | Caught | `every_wire_error_says_what_happened` |
+
+Part 3a, the join desk (`join_desk.rs`; red `f82819c`, green `d3ad56e`):
+
+- **Red** (`f82819c`, a stub that compiles and refuses everything): `safe-run.sh cargo test --locked -p rikuri-control --test join_desk` → `test result: FAILED. 1 passed; 11 failed` (the one that passed, `nothing_joins_without_an_armed_code`, asserts a refusal, which the stub gives).
+- **Green** (`d3ad56e`): the same command → `test result: ok. 12 passed; 0 failed ... finished in 0.03s`; `cargo clippy --locked -p rikuri-control --all-targets -- -D warnings` clean. **Test-code change after the red commit, with its reason:** the `join` helper now moves each end of the in-memory pipe into its side's future, so an end closes when its side is done, as a real connection does; before, both ends lived until the helper returned and the host waited out its 10-second step timeout instead of seeing the new node close (3 tests failed on that, not on the desk). No assertion changed.
+- The socket tests bind a real Unix socket in a scratch state folder (a leftover file named `join.sock` is replaced) and talk to it as the screen will (`join_desk::ask`).
+
+| # | Mutant of `join_desk.rs` (`join-mutants6.sh`, `join-mutants7.sh`, against `--test join_desk`) | Result | Test that kills it |
+|---|---|---|---|
+| 41 | Dropping a ticket never withdraws the code; or withdraws whatever code is armed | Caught | `dropping_the_ticket_withdraws_the_code`; `a_new_code_replaces_the_old_one_and_the_old_ticket_withdraws_nothing` |
+| 42 | The one-join-at-a-time check skipped; never released; the refused second join not shown | Caught | `a_second_join_while_one_runs_is_refused_and_shown`; `an_armed_code_joins_once_...` (a stuck flag answers `Busy`, not the used code's refusal) |
+| 43 | The check, `proven`, or a refusal not sent to the screen | Caught | `an_armed_code_joins_once_...`, `a_wrong_code_is_refused_on_the_screen_with_the_tries_left` |
+| 44 | An unreadable clock arms a code (as 0) | Caught | `an_unreadable_clock_arms_no_code`, `the_socket_tells_the_screen_when_no_code_can_be_armed` |
+| 45 | The code not sent to the screen first | Caught | every test through `code_of` |
+| 46 | Any request arms a code; `JOIN` case-sensitive | Caught | `the_socket_refuses_anything_but_join_and_arms_nothing` |
+| 47 | The request read without the 16-byte cap (or with a 65-byte one) | Survived at first | The over-long cases still ended in a newline and were refused anyway; killed by the 64-byte request with no newline added to `the_socket_refuses_anything_but_join_and_arms_nothing` (this commit), which must be answered, not read without end. **Test-code change, with its reason:** one case added; nothing loosened |
+| 48 | An unknown request or a failed arm not answered on the socket | Caught | `the_socket_refuses_...`, `the_socket_tells_the_screen_when_no_code_can_be_armed` |
+| 49 | The screen closing does not withdraw the code | Caught | `the_screen_asks_over_the_socket_and_holds_the_code_while_it_stays` |
+| 50 | A leftover `join.sock` kept (bind fails) | Caught | `the_screen_asks_over_the_socket_...` |
+| 51 | `proven` parsed by prefix; the newline not stripped | Caught | `the_screen_lines_round_trip` |
 
 - **Part 2 runs** (`a07ccfd` plus the test above): `safe-run.sh cargo test --locked -p rikuri-control --test join --test join_wire --test join_link --lib` → lib 358 passed, `join` 21, `join_link` 6, `join_wire` 8, none failed; clippy with `-D warnings` clean. `join_link`'s tests run both drivers over a real loopback TLS 1.3 connection (rcgen's self-signed certificate on the new node's side, `host_client_config` on the host's), so the channel value is the real exporter value.
 - **Local full gate, first run** (at `8e37f9f`): failed at step 3, `test_debt_ratchet`: `rust_lint_allows: 14 (floor 11)`: the three new test files each opened with `#![allow(clippy::unwrap_used, clippy::expect_used)]`. **Test-code change, with its reason:** the three files now hold their tests in a `#[cfg(test)] mod tests` (as `tests/route_policy.rs` does), so clippy.toml's `allow-unwrap-in-tests` covers them with no `#[allow]`; no assertion changed (a re-indent only; the same 35 tests pass). `debt_ratchet.py` → `ok, 10 counters at their floors`.

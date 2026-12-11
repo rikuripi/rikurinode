@@ -312,6 +312,18 @@ mod tests {
             );
             assert!(!desk.armed());
         }
+        // A request longer than the cap, with no newline, is refused at the
+        // cap rather than read without end.
+        let mut stream = tokio::net::UnixStream::connect(dir.path(join_desk::SOCKET))
+            .await
+            .unwrap();
+        stream.write_all(&[b'J'; 64]).await.unwrap();
+        let mut reader = tokio::io::BufReader::new(stream);
+        assert_eq!(
+            next_line(&mut reader).await,
+            Screen::Refused("unknown request".to_owned())
+        );
+        assert!(!desk.armed());
         // Lower case and spaces around it are the same word.
         let mut stream = tokio::net::UnixStream::connect(dir.path(join_desk::SOCKET))
             .await
