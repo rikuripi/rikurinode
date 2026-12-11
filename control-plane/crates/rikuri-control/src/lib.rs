@@ -25,6 +25,7 @@ pub mod hub;
 pub mod identity;
 pub mod join;
 pub mod join_desk;
+pub mod join_host;
 pub mod join_link;
 pub mod join_wire;
 pub mod limiter;
