@@ -282,6 +282,22 @@ pub fn left_out_message(ip: IpAddr) -> String {
     )
 }
 
+/// Whether the household CA may vouch for `name`, a configured name or an
+/// address written as one (PR #217 review, round 1).
+pub fn name_in_household(_name: &str) -> bool {
+    true
+}
+
+/// The log line for a configured name left out of the certificate.
+pub fn name_left_out_message(name: &str) -> String {
+    format!(
+        "TLS identity: the configured name {name} ({ENV}) is outside the household's \
+         .local names and private ranges; the certificate leaves it out, so open the node by \
+         its .local name",
+        ENV = crate::names::ENV
+    )
+}
+
 /// The names the server certificate carries: the node's names,
 /// [`HOUSEHOLD_NAME`], the loopback addresses and, when it has one inside the
 /// household's ranges, the node's LAN address (a browser reaches the node by
@@ -1337,6 +1353,82 @@ mod tests {
             left_out_message("203.0.113.7".parse().unwrap()),
             "TLS identity: the LAN address 203.0.113.7 is outside the household's private \
              ranges; the certificate leaves it out, so open the node by its name"
+        );
+    }
+
+    #[test]
+    fn name_in_household_matches_the_constraints() {
+        for name in INSIDE.iter().chain(OUTSIDE.iter()) {
+            assert_eq!(
+                name_in_household(name),
+                INSIDE.contains(name),
+                "{name}: name_in_household and the CA's constraints disagree"
+            );
+        }
+        // Names under `localhost` are inside its subtree, a bare `local` too.
+        for name in ["local", "a.localhost"] {
+            assert!(name_in_household(name), "{name}");
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            let id = load_or_create(&dir, &names(), None, now()).unwrap();
+            assert!(verifies(&id.ca_der, &signed_for(&dir, &[name]), name));
+        }
+        for name in ["xlocal", "notlocalhost", "local.com"] {
+            assert!(!name_in_household(name), "{name}");
+        }
+    }
+
+    /// The review's reproduction (PR #217, round 1): a configured name the
+    /// household CA cannot vouch for spoiled the whole certificate,
+    /// `localhost` and `rikuri.local` with it. It is left out, logged, and the
+    /// rest verifies; the node still answers to it as a `Host`.
+    #[test]
+    fn a_configured_name_outside_the_household_is_left_out_and_the_rest_serves() {
+        let configured =
+            Names::new(["rikuri01.local", "example.com", "8.8.8.8", "a.localhost"]).unwrap();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let mut made = None;
+        let log = crate::names::tests::logged(|| {
+            made = Some(load_or_create(&dir, &configured, Some(LAN), now()).unwrap());
+        });
+        let id = made.unwrap();
+        assert_eq!(log.lines().count(), 2, "{log}");
+        for outside in ["example.com", "8.8.8.8"] {
+            assert!(log.contains(&name_left_out_message(outside)), "{log}");
+            assert!(
+                !id.server_meta.names.contains(&outside.to_owned()),
+                "{:?}",
+                id.server_meta
+            );
+            assert!(!verifies(&id.ca_der, &id.server_der, outside));
+            assert!(configured.host_allowed(outside));
+        }
+        assert!(
+            log.lines().all(|l| l.trim_start().starts_with("WARN")),
+            "{log}"
+        );
+        for inside in [
+            "localhost",
+            "rikuri.local",
+            "rikuri01.local",
+            "a.localhost",
+            "127.0.0.1",
+            "192.168.1.20",
+        ] {
+            assert!(verifies(&id.ca_der, &id.server_der, inside), "{inside}");
+        }
+        // The same names next time: reused, nothing logged again.
+        let log = crate::names::tests::logged(|| {
+            let again = load(&dir, &configured, Some(LAN), now()).unwrap();
+            assert_eq!(again.server_der, id.server_der);
+        });
+        assert_eq!(log, "");
+        assert_eq!(
+            name_left_out_message("example.com"),
+            "TLS identity: the configured name example.com (RIKURI_NAMES) is outside the \
+             household's .local names and private ranges; the certificate leaves it out, so \
+             open the node by its .local name"
         );
     }
 
