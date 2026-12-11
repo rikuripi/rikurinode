@@ -5,8 +5,8 @@
 | **Date** | 2026-12-11 |
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
 | **Branch** | `household/t2-node-key` (worktree `~/wt/rikurinode-household-t2`) |
-| **Commits** | `c809d1c` (red), `8c52e1b` (implementation), `10816a2`, `9e9699f` (docs), `80f6588` (two test repairs from hand mutants), `04e1579`, `108f266`, `9d5c5f9` (repair 1: tests for CI's seven missed mutants), and this record update |
-| **Status** | PR #218 (draft): verifier round 1 FAIL (two Important findings), repair 1 of 2 pushed, waiting for CI and verifier round 2 |
+| **Commits** | `c809d1c` (red), `8c52e1b` (implementation), `10816a2`, `9e9699f` (docs), `80f6588` (two test repairs from hand mutants), `04e1579`, `108f266`, `9d5c5f9` (repair 1: tests for CI's seven missed mutants), `fe70f02`, `62461df` (record); merged as `30d5690`; closeout record on branch `household/t2-closeout` |
+| **Status** | DONE: PR #218 merged by the owner (2026-12-11T21:24:57Z, merge commit `30d5690`) at head `62461df`; verifier round 2 PASS; CI green on that head |
 | **Change type** | feature |
 
 ## Task Contract
@@ -62,14 +62,14 @@ N/A: a feature, not a defect fix. The standing rule's "red tests first" is met b
 - [x] Watched it work in the running system: the real daemon on a scratch state folder (evidence log, "Real daemon run").
 - [x] Recovery path: the lost-key refusal triggered on the real daemon (step 4 of the run).
 - [x] Regression guard fails on the old code: the red run at `c809d1c`.
-- [ ] Independent verification: round 1 (`108f266`, openai-codex/gpt-5.6-sol, report `~/reviews/rikurinode/pr218-108f266cb-r1.md`) FAIL on two Important findings, repaired in `9d5c5f9` (see "Verifier round 1" in the evidence log); round 2 by the conductor at the repaired head.
+- [x] Independent verification: round 1 (`108f266`, openai-codex/gpt-5.6-sol, report `~/reviews/rikurinode/pr218-108f266cb-r1.md`) FAIL on two Important findings, repaired in `9d5c5f9`; round 2 (`62461df`, same reviewer, report `~/reviews/rikurinode/pr218-62461dfa9-r2.md`) PASS, no open finding (see "Verifier round 2" in the evidence log).
 - [x] Diff matches the plan.
 
 ## 5. Close Out
 
 - [x] Full gate: passed locally at `04e1579`, all 11 steps (evidence log); CI on the PR head is the reference.
 - [x] Scrap sweep: none (new modules only).
-- [ ] Reviewed per `REVIEW.md`: by the conductor's verifier.
+- [x] Reviewed per `REVIEW.md`: by the conductor's verifier, round 2 PASS at `62461df`.
 - [x] Lesson loop: each of CI's seven missed mutants is now killed by a test ("Verifier round 1"). The lessons (a compound check needs inputs that fail only one half; a limit needs a test at exactly the limit; a value the log names something by needs literal vectors) are held by those tests and by CI's mutation run on every PR.
 - [x] Knowledge layer: the plan's §8 row 2 and row 1 (merged), T28 in the threat model. No user-visible change, so no help page or runbook changes.
 - [x] Commit messages explain why.
@@ -82,7 +82,7 @@ N/A: a feature, not a defect fix. The standing rule's "red tests first" is met b
 
 ## Skipped items — visible, never silent
 
-- Independent verification and the `REVIEW.md` passes: run by the conductor with a different model after this PR is ready; the builder never grades its own work.
+- None. (Independent verification ran in the conductor's separate process with a different model; the builder did not grade its own work.)
 
 ## Evidence log
 
@@ -234,3 +234,15 @@ full-gate: all 11 steps passed
 ```
 
 (A `smoke: RESULT FAIL` line in step 9's log comes from the smoke tool's own negative test, `a_failed_smoke_run_exits_one`.) CI's `Full gate (Ubuntu)` and `Rust mutants (changed lines)` on the pushed head are the reference.
+
+### Verifier round 2 (2026-12-11, `62461df`) and CI on the merged head
+
+Verdict PASS, reviewer openai-codex/gpt-5.6-sol, report `~/reviews/rikurinode/pr218-62461dfa9-r2.md` (base `9ed399e`, head `62461df`). The report confirms the correction from `108f266` to `62461df` changes tests and this record only, each test change with its reason, and that I1, I2 and the four round-1 nits are now caught. It raises no new Important finding and no new nit. Review rounds used: 2 of 2; repair cycles used: 1 of 2.
+
+CI at `62461df` (observed with `gh pr checks 218`):
+
+- `Full gate (Ubuntu)`: pass ([run](https://github.com/rikuripi/rikurinode/actions/runs/48872753800/job/150293339460)).
+- `Rust mutants (changed lines)`: pass ([run](https://github.com/rikuripi/rikurinode/actions/runs/48872753635/job/150293339139)); its log: `82 mutants tested in 12m: 70 caught, 12 unviable` (0 missed). The 12 unviable are `Default` substitutions for types without a `Default`, refused at compile time.
+- OS image workflow (image build and check, VM rollback drill, USB installer install): pass ([run](https://github.com/rikuripi/rikurinode/actions/runs/48872753596)).
+
+The owner merged PR #218 at that head (2026-12-11T21:24:57Z, merge commit `30d5690`), with the three "Please confirm" points above as written. "Done when" (a) to (e) are proven: (a) to (c) by the tests and the real daemon run above, (d) by the hand mutants and CI's mutation run, (e) by the local full gate and CI's full gate. Revert: `git revert -m 1 30d5690`.
