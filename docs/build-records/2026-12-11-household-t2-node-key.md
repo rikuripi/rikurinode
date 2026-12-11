@@ -23,6 +23,113 @@
 - [x] Outcome: the node key, the registry and the message check, proven by tests and a run of the real daemon.
 - [x] Who/what it affects: the control plane's state folder gains `node-key.der` (and, from task 3, `household.json` and `seen-messages.json`).
 - [x] Open questions: the transport and heartbeats split (Task Contract, "Not included") is listed under "please confirm" in the PR.
-- [x] Owner approved the intent: owner directive 3, 2026-12-11 ("household HTTPS build task 2: the node key, the household registry and signed node-to-node messages (P5)"); standing rule of 2026-12-11 (owner directive 1).
+- [x] Owner approved the intent: owner directive 3, 2026-12-11 ("household HTTPS build task 2: the node key, the household registry and signed node-to-node messages (P5)"); standing rule of 2026-12-11 (owner directive 1). Started after #217 merged (2026-12-11T19:50:59Z), as the owner's answer of 2026-12-11 required.
+
+## 0b. Spec
+
+- [x] Requirements: P5's node key (P-384, made at first start), registry (UUID, name, node key, join number, removed; copied to every node) and signed messages (time, nonce, refused if replayed or outside a window), with forged- and replayed-message tests (G10, EXEC-07).
+- [x] Design:
+  - `node_key.rs`: ring's `EcdsaKeyPair` (ECDSA P-384 SHA-384, fixed r||s signatures) in `node-key.der` (PKCS#8, 0600, written whole by `StateDir`). Made where the folder holds none **and no `household.json` exists**: until a registry exists no peer can have pinned the key, so a node started before this change gets one at its next start; with a registry it is `Lost`, an error, never re-made. The registry is read (not `exists`) so an unreadable one is an error. A damaged or other-curve key is `Unreadable` and left as it was.
+  - `boot.rs`: the key is ensured right after the CA and before `node.json`, and `node-key.der` joins `FIRST_FILES`, so a power cut between the two still leaves a first start (the skill's "define first start by the whole state folder" rule). The daemon's start line logs `node_key_sha256` and `node_key_made`.
+  - `household.rs`: `RegistryFile { version: 1, nodes: [Member { uuid, name, key (base64 uncompressed point), joined, removed }] }`, `deny_unknown_fields`, checked whole: version, at most 64 nodes, version-4 UUIDs, node names as `hostname::NodeName` parses them, join numbers from 1, keys that are P-384 points on the curve (an ECDH agreement with a throwaway key validates the point; ring offers no other public check), no UUID, join number or key twice, and this node listed, under its own key, not removed. `peer_key` answers `Unknown`, `Removed` or `ThisNode` otherwise. The daemon makes no registry: one first exists with "Start a new household" or "Join" (task 3).
+  - `message.rs`: `Message { from, to, sent_unix, nonce (32 random bytes, hex), kind, payload }` serialized as the envelope's `body` string, signed over `"rikuri-node-message-v1\0" || body` (a domain-separation prefix, so a node-key signature over anything else never passes as a message). `open` checks, in order: at most 64 KiB; the envelope and body parse (`deny_unknown_fields`) and the nonce is 64 hex; the sender is a peer; the signature verifies under the sender's pinned key; this node is the recipient; the time within 60 s either way; then, under a lock, this node's clock not behind the latest accepted time; the (sender, nonce) not seen; fewer than 4096 seen; then the nonce is recorded in `seen-messages.json` (written whole, fsynced) and pruned of nonces whose message could no longer be accepted. A refusal records nothing.
+  - Rejected: an in-memory replay cache (a restart would re-open the window: a captured message could be replayed after a restart); refusing all messages for a window after each start instead (60 s deaf after every restart); evicting old nonces when the list is full (an evicted nonce inside the window could be replayed: full refuses instead, visibly); signing the parsed message re-serialized (canonical JSON problems: the exact signed bytes travel instead).
+- [x] Policy applied: no new dependency (ring, base64ct, serde_json already in the lock); every failure path returns a named error and is tested (standing rule (c)); nothing is offered that is not built: no message kind, sender or route exists yet (standing rule (a)).
+- [x] Flagged concerns: (1) the transport and heartbeats split; (2) a lost node key with a registry stops the daemon at boot (exit 1, the error in the journal). Today no registry is ever written, so this cannot happen on a node; task 3, which first writes a registry, must turn it into a visible degraded answer at the node's screen (as #186 H8 did for a lost CA) before a registry ships, so that a failing boot check cannot roll an update back over a state problem. Both are under "please confirm" in the PR.
+
+## 1. Plan
+
+- [x] One sentence: a node key per node, a checked household registry, and a fail-closed message check, with no sender yet.
+- [x] Blast radius: the state folder gains `node-key.der` at the next start of every node (and a node started before gets one); `boot` gains one step; no route, page or API changes; no existing file is rewritten.
+- [x] Current behaviour: no node key, no registry, no node-to-node message (plan §3, "Peers"; `git grep -n 'node_key\|household.json'` on `origin/main` at `9ed399e` finds nothing in `control-plane/`).
+- [x] Files and order: red tests with refusing stubs (commit `c809d1c`), then the implementation (`8c52e1b`), then the docs.
+- [x] Riskiest step: deciding when a key may be made (a quiet re-make would let a node change identity under its household); covered by the boot and node-key tests and the real-daemon run.
+- [x] Verification: Task Contract "Done when".
+
+## 2. Build
+
+- [x] Typed, boundary-validated, size-capped: the envelope at 64 KiB before parsing, the registry at 64 nodes, the seen list at 4096; `deny_unknown_fields` on every file and message type.
+- [x] Clean as you go: nothing replaced.
+- [x] Security: touches keys and node-to-node authority (high-risk). Gate: the message check is the only way a peer's message is accepted; tests in `message.rs` cover each refusal; the key is never logged, only its SHA-256.
+
+## 3. Debug
+
+N/A: a feature, not a defect fix. The standing rule's "red tests first" is met by the red commit `c809d1c` (stubs that compile and refuse; 34 tests failed as assertions, see the evidence log).
+
+## 4. Verify
+
+- [x] Unit tests, failure paths included: 29 new tests (node key 7, registry 5, messages 14, boot 3); `rikuri-control --lib`: 345 passed, 0 failed.
+- [x] Watched it work in the running system: the real daemon on a scratch state folder (evidence log, "Real daemon run").
+- [x] Recovery path: the lost-key refusal triggered on the real daemon (step 4 of the run).
+- [x] Regression guard fails on the old code: the red run at `c809d1c`.
+- [ ] Independent verification: the conductor runs the verifier at the PR head (not run by the builder).
+- [x] Diff matches the plan.
+
+## 5. Close Out
+
+- [ ] Full gate: see the evidence log.
+- [x] Scrap sweep: none (new modules only).
+- [ ] Reviewed per `REVIEW.md`: by the conductor's verifier.
+- [x] Lesson loop: N/A (no repeated mistake).
+- [x] Knowledge layer: the plan's §8 row 2 and row 1 (merged), T28 in the threat model. No user-visible change, so no help page or runbook changes.
+- [x] Commit messages explain why.
+
+## Please confirm (owner)
+
+1. **The split:** this task builds the node key, the registry and the message check; the transport between nodes (mutual TLS, peer accepted by its pinned key) comes with the join (task 3) and the 30-second heartbeats with the election (task 4), because no second node exists before them. Undo: fold them into this PR instead.
+2. **A lost node key once a registry exists stops the daemon** (exit 1, the reason in the journal) rather than making a new key. Unreachable today (no registry is written); task 3 must give it a degraded answer at the node's screen before it writes a registry.
+3. **Replay protection persists** seen nonces in `seen-messages.json` (one small write per accepted message) and refuses every message while this node's clock is behind the latest accepted time, so a replay is refused across a restart and a clock moved back cannot reopen the window. Undo: an in-memory cache, at the cost of replays after a restart.
+
+## Skipped items — visible, never silent
+
+- Independent verification and the `REVIEW.md` passes: run by the conductor with a different model after this PR is ready; the builder never grades its own work.
 
 ## Evidence log
+
+### Red run at `c809d1c` (stubs that refuse)
+
+`cargo test --locked -p rikuri-control --lib` in `control-plane/`:
+
+```text
+test result: FAILED. 311 passed; 34 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.73s
+```
+
+The 34 failures are 26 of the 29 new tests and the 8 boot tests that existed before (the stubbed `ensure` refused every start). The three new tests that passed on the stub are the two that check error texts (`node_key::each_error_says_what_went_wrong`, `message::each_refusal_says_what_went_wrong`) and `with_a_registry_a_missing_key_is_lost_and_none_is_made` (the stub returns `Lost`); the hand mutant K1 below is what proves the last one.
+
+### Green at `8c52e1b`
+
+```text
+test result: ok. 345 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.03s
+```
+
+`cargo clippy --locked --all-targets -- -D warnings`: finished with no warning (after renaming a test helper `from_peer` → `peer_says`, which clippy's `wrong_self_convention` refused).
+
+### Real daemon run (2026-12-11, `8c52e1b`)
+
+Script `$TMPDIR/t2-run.sh`: `cargo build -p rikuri-control-plane`, then the built binary with `RIKURI_STATE_DIR=<scratch>/state RIKURI_LISTEN=127.0.0.1:18443 RIKURI_HTTP_LISTEN=127.0.0.1:18080 RIKURI_NAMES=rikuri01.local`, started, waited for HTTPS, stopped with SIGTERM, four times; the log lines are grepped. Output:
+
+```text
+== 1. first start
+[first] exit=0
+node_key_made=true
+node_key_sha256=3f63619d43cd… (64 hex; shortened here)
+the node key was made
+600 185 /home/hermes/.hermes/cache/scratch/t2-run.JXE4/state/node-key.der
+ASN1 OID: secp384r1
+NIST CURVE: P-384
+== 2. second start: same key
+[second] exit=0
+node_key_made=false
+node_key_sha256=3f63619d43cd… (64 hex; shortened here)
+== 3. a node from before this change (no node key, no registry)
+[upgraded] exit=0
+node_key_made=true
+node_key_sha256=b8b04b95ea1a… (64 hex; shortened here)
+the node key was made
+== 4. a household registry exists and the node key is lost
+[lost] exit=1
+2026-12-11T20:01:57.140941Z ERROR rikuri_control_plane: control plane cannot continue error=node-key.der is missing but household.json exists: the household knows this node by a key it no longer has, and a new one is never made by itself
+0
+```
+
+(The last `0`: no `node-key.der` was made. Step 3 deletes the key by hand to stand for a node started before this change.)
