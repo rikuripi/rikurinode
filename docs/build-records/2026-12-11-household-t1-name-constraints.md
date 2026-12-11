@@ -5,8 +5,8 @@
 | **Date** | 2026-12-11 |
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
 | **Branch** | `household/t1-name-constraints` (worktree `~/wt/rikurinode-household-t1`) |
-| **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `1f2302e` (red tests), `b5bc6b8` (the change), `b19a7b3` (docs), then this record's update |
+| **Status** | IN REVIEW: draft PR #217; the owner merges (high-risk) |
 | **Change type** | feature |
 
 ## Task Contract
@@ -56,7 +56,7 @@ Also recorded here, as the owner asked, because every remaining task follows it:
 - [x] Diff matches the plan. One addition: `names::tests` and its `logged` helper became `pub(crate)` so the TLS test reads the log line (test-only code).
 
 ## 5. Close Out
-- [ ] Full gate (local steps; CI the reference): see E6.
+- [x] Full gate, local: all 11 steps passed at `b19a7b3`, smoke 29/29 (E6). CI's run on the PR head is the reference.
 - [x] Knowledge layer: the plan's status, §8 (the master checklist, with the owner's standing rule) and §10 (answered questions); D29 decided, D30 and D31 recorded in the owner's words; the threat model's T28. No help page or runbook states the certificate's names or the CA's limits, so none changes (`git grep -n "rikuri.local\|name constraint" -- docs/runbooks ui/src` checked).
 
 ## Skipped items — visible, never silent
@@ -156,4 +156,12 @@ INFO rikuri_control_plane: node identity: ... ca_created=true server_certificate
 
 The `421` for `rikuri.local` is the node refusing a host it does not serve yet (task 4): the certificate carries the name, the node does not answer to it. (`srv2208811.local` is this server's own hostname, which the daemon adds to its names.)
 
-E6. Local full gate: (pending)
+E6. Local full gate at `b19a7b3` (the change as pushed for PR #217), `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on the agent server (no live node; Docker through the repo's scripts): exit 0, every step ran, including the UI build and render tests (step 8) and the smoke run (step 9).
+
+```
+smoke: RESULT PASS 29/29 checks
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+```
+
+Step 11 only warns and did not check the audit's age here (no token). CI's `Full gate (Ubuntu)` on the PR head is the reference; not yet observed when this was written.

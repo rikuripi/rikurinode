@@ -148,7 +148,7 @@ The owner's standing rule (2026-12-11) for every remaining rikurinode task: (a) 
 
 | # | Task | Status |
 |---|---|---|
-| 1 | The household CA's name constraints and `rikuri.local` in every certificate (P1, P2) | **In PR** (branch `household/t1-name-constraints`; record [`2026-12-11-household-t1-name-constraints.md`](../build-records/2026-12-11-household-t1-name-constraints.md)). Proven for rustls-webpki and OpenSSL; a CA made before it keeps no constraints |
+| 1 | The household CA's name constraints and `rikuri.local` in every certificate (P1, P2) | **In PR #217** (branch `household/t1-name-constraints`; record [`2026-12-11-household-t1-name-constraints.md`](../build-records/2026-12-11-household-t1-name-constraints.md)). Proven for rustls-webpki and OpenSSL; a CA made before it keeps no constraints |
 | 1b | The device-class measurement of the constraints (P1): iPhone/iPad, Android, and the desktop browsers, three cases each | Not started: an experiment that needs the owner's devices |
 | 2 | The node key, the household registry and signed node-to-node messages (P5) | Not started |
 | 3 | "Start a new household" or "Join", and the join protocol: an 8-digit code typed into `rikuri.local`, a 6-digit check compared on both screens, the password confirmed (P4, D31) | Not started |
