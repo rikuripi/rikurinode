@@ -83,8 +83,10 @@ impl NodeKey {
 
     /// A fixed-length (r || s) ECDSA P-384 SHA-384 signature of `data`.
     pub fn sign(&self, data: &[u8]) -> Result<Vec<u8>, NodeKeyError> {
-        let _ = data;
-        Err(NodeKeyError::Random)
+        self.pair
+            .sign(&SystemRandom::new(), data)
+            .map(|sig| sig.as_ref().to_vec())
+            .map_err(|_| NodeKeyError::Random)
     }
 }
 
@@ -95,28 +97,38 @@ pub fn fingerprint(public: &[u8]) -> String {
 
 /// The key in `der`, if it is a P-384 PKCS#8 key.
 fn parse(der: &[u8]) -> Result<NodeKey, NodeKeyError> {
-    let _ = der;
-    Err(NodeKeyError::Unreadable)
+    EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, der, &SystemRandom::new())
+        .map(|pair| NodeKey { pair })
+        .map_err(|_| NodeKeyError::Unreadable)
 }
 
 /// The node key, if the folder holds one.
 pub fn load(dir: &StateDir) -> Result<Option<NodeKey>, NodeKeyError> {
-    let _ = dir;
-    Ok(None)
+    dir.read(FILE)?.map(|der| parse(&der)).transpose()
 }
 
 /// The node key, made now if the folder holds none and no household registry
 /// exists; `true` when it was made.
 pub fn ensure(dir: &StateDir) -> Result<(NodeKey, bool), NodeKeyError> {
-    let _ = (
-        dir,
-        LOCK,
-        SystemRandom::new(),
-        &ECDSA_P384_SHA384_FIXED_SIGNING,
+    let _held = dir.lock(LOCK)?;
+    if let Some(key) = load(dir)? {
+        return Ok((key, false));
+    }
+    // Read, not `exists`: a registry that cannot be read is an error, never
+    // taken for an absent one.
+    if dir.read(household::FILE)?.is_some() {
+        return Err(NodeKeyError::Lost);
+    }
+    let der = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &SystemRandom::new())
+        .map_err(|_| NodeKeyError::Random)?;
+    dir.write(FILE, der.as_ref())?;
+    // Read back what was written: the key in use is the one on disk.
+    let key = load(dir)?.ok_or(NodeKeyError::Unreadable)?;
+    info!(
+        node_key_sha256 = %fingerprint(key.public()),
+        "the node key was made"
     );
-    let _ = parse;
-    info!("the node key was not made");
-    Err(NodeKeyError::Lost)
+    Ok((key, true))
 }
 
 #[cfg(test)]

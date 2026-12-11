@@ -17,6 +17,7 @@
 use std::fmt;
 
 use base64ct::{Base64, Encoding};
+use ring::signature::{ECDSA_P384_SHA384_FIXED, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 
 use crate::household::{NotAPeer, Registry};
@@ -125,21 +126,52 @@ pub fn new(
     kind: &str,
     payload: serde_json::Value,
 ) -> Result<Message, RandomError> {
-    let _ = random::token;
     Ok(Message {
         from: from.to_owned(),
         to: to.to_owned(),
         sent_unix: now_unix,
-        nonce: String::new(),
+        nonce: random::token()?,
         kind: kind.to_owned(),
         payload,
     })
 }
 
+/// What is signed: [`CONTEXT`], then the body.
+fn signed_bytes(body: &str) -> Vec<u8> {
+    [CONTEXT, body.as_bytes()].concat()
+}
+
+/// Why a message could not be sealed.
+#[derive(Debug)]
+pub enum SealError {
+    Sign(NodeKeyError),
+    Json(serde_json::Error),
+}
+
+impl fmt::Display for SealError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SealError::Sign(e) => write!(f, "the message could not be signed: {e}"),
+            SealError::Json(e) => write!(f, "the message could not be written: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SealError {}
+
 /// The envelope of `message`, signed with `key`.
-pub fn seal(key: &NodeKey, message: &Message) -> Result<Vec<u8>, NodeKeyError> {
-    let _ = (key, message, CONTEXT, Base64::encode_string(b""));
-    Ok(Vec::new())
+pub fn seal(key: &NodeKey, message: &Message) -> Result<Vec<u8>, SealError> {
+    let body = serde_json::to_string(message).map_err(SealError::Json)?;
+    let signature = key.sign(&signed_bytes(&body)).map_err(SealError::Sign)?;
+    let signature = Base64::encode_string(&signature);
+    serde_json::to_vec(&Envelope { body, signature }).map_err(SealError::Json)
+}
+
+fn is_nonce(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The message in `envelope`, if every check holds at `now_unix`; the nonce
@@ -150,22 +182,61 @@ pub fn open(
     envelope: &[u8],
     now_unix: u64,
 ) -> Result<Message, Refused> {
-    let _ = (
-        dir,
-        registry,
-        envelope,
-        now_unix,
-        SEEN_LOCK,
-        NotAPeer::Unknown,
-    );
-    let _ = SeenFile::default();
-    let _ = Seen {
-        from: String::new(),
-        nonce: String::new(),
-        sent_unix: 0,
-    };
-    let _: Option<Envelope> = None;
-    Err(Refused::Malformed)
+    if envelope.len() > MAX_BYTES {
+        return Err(Refused::TooLarge);
+    }
+    let envelope: Envelope = serde_json::from_slice(envelope).map_err(|_| Refused::Malformed)?;
+    let signature = Base64::decode_vec(&envelope.signature).map_err(|_| Refused::Malformed)?;
+    let message: Message = serde_json::from_str(&envelope.body).map_err(|_| Refused::Malformed)?;
+    if !is_nonce(&message.nonce) {
+        return Err(Refused::Malformed);
+    }
+    let key = registry.peer_key(&message.from).map_err(|e| match e {
+        NotAPeer::Unknown => Refused::UnknownSender,
+        NotAPeer::Removed => Refused::RemovedSender,
+        NotAPeer::ThisNode => Refused::FromThisNode,
+    })?;
+    UnparsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, key)
+        .verify(&signed_bytes(&envelope.body), &signature)
+        .map_err(|_| Refused::BadSignature)?;
+    if message.to != registry.me() {
+        return Err(Refused::NotForThisNode);
+    }
+    if now_unix.saturating_sub(message.sent_unix) > WINDOW {
+        return Err(Refused::TooOld);
+    }
+    if message.sent_unix.saturating_sub(now_unix) > WINDOW {
+        return Err(Refused::TooNew);
+    }
+    let _held = dir.lock(SEEN_LOCK).map_err(Refused::State)?;
+    let mut seen = dir
+        .read_json::<SeenFile>(SEEN_FILE)
+        .map_err(Refused::State)?
+        .unwrap_or_default();
+    if now_unix < seen.latest_unix {
+        return Err(Refused::ClockBehind);
+    }
+    // Only nonces whose message could still be accepted are kept.
+    seen.seen
+        .retain(|s| now_unix.saturating_sub(s.sent_unix) <= WINDOW);
+    if seen
+        .seen
+        .iter()
+        .any(|s| s.from == message.from && s.nonce == message.nonce)
+    {
+        return Err(Refused::Replayed);
+    }
+    if seen.seen.len() >= MAX_SEEN {
+        return Err(Refused::SeenFull);
+    }
+    seen.seen.push(Seen {
+        from: message.from.clone(),
+        nonce: message.nonce.clone(),
+        sent_unix: message.sent_unix,
+    });
+    seen.latest_unix = now_unix;
+    dir.write_json(SEEN_FILE, &seen).map_err(Refused::State)?;
+    Ok(message)
 }
 
 #[cfg(test)]
@@ -200,7 +271,7 @@ mod tests {
             open(&self.dir, &self.registry(), envelope, now)
         }
 
-        fn from_peer(&self, sent: u64) -> Vec<u8> {
+        fn peer_says(&self, sent: u64) -> Vec<u8> {
             let m = new(PEER, ME, sent, "test", json!({"n": 1})).unwrap();
             seal(&self.peer, &m).unwrap()
         }
@@ -247,7 +318,7 @@ mod tests {
     #[test]
     fn a_message_from_a_peer_to_this_node_is_accepted_once() {
         let h = household();
-        let sealed = h.from_peer(NOW);
+        let sealed = h.peer_says(NOW);
         let m = h.open(&sealed, NOW).unwrap();
         assert_eq!((m.from.as_str(), m.to.as_str()), (PEER, ME));
         assert_eq!((m.sent_unix, m.kind.as_str()), (NOW, "test"));
@@ -263,7 +334,7 @@ mod tests {
             matches!(e, Refused::Replayed)
         });
         // Another message from the same peer is a new nonce: accepted.
-        h.open(&h.from_peer(NOW), NOW).unwrap();
+        h.open(&h.peer_says(NOW), NOW).unwrap();
     }
 
     #[test]
@@ -276,7 +347,7 @@ mod tests {
     #[test]
     fn a_replay_is_refused_after_a_restart() {
         let h = household();
-        let sealed = h.from_peer(NOW);
+        let sealed = h.peer_says(NOW);
         h.open(&sealed, NOW).unwrap();
         // A restart keeps nothing in memory: a fresh registry and folder handle.
         let dir = StateDir::open(h.dir.root()).unwrap();
@@ -288,7 +359,7 @@ mod tests {
     #[test]
     fn a_forged_or_tampered_message_is_refused_and_records_nothing() {
         let h = household();
-        let sealed = envelope(&h.from_peer(NOW));
+        let sealed = envelope(&h.peer_says(NOW));
         let body = sealed["body"].as_str().unwrap();
         let signature = sealed["signature"].as_str().unwrap();
 
@@ -334,7 +405,7 @@ mod tests {
         refused(h.open(&seal(&h.me, &m).unwrap(), NOW), |e| {
             matches!(e, Refused::FromThisNode)
         });
-        let sealed = h.from_peer(NOW);
+        let sealed = h.peer_says(NOW);
         h.file.nodes[1].removed = true;
         refused(h.open(&sealed, NOW), |e| {
             matches!(e, Refused::RemovedSender)
@@ -355,18 +426,18 @@ mod tests {
     fn the_time_must_lie_within_the_window_either_way() {
         let h = household();
         // Literals, not the constant: the window is 60 seconds.
-        h.open(&h.from_peer(NOW - 60), NOW).unwrap();
-        h.open(&h.from_peer(NOW + 60), NOW).unwrap();
-        refused(h.open(&h.from_peer(NOW - 61), NOW), |e| {
+        h.open(&h.peer_says(NOW - 60), NOW).unwrap();
+        h.open(&h.peer_says(NOW + 60), NOW).unwrap();
+        refused(h.open(&h.peer_says(NOW - 61), NOW), |e| {
             matches!(e, Refused::TooOld)
         });
-        refused(h.open(&h.from_peer(NOW + 61), NOW), |e| {
+        refused(h.open(&h.peer_says(NOW + 61), NOW), |e| {
             matches!(e, Refused::TooNew)
         });
-        refused(h.open(&h.from_peer(0), NOW), |e| {
+        refused(h.open(&h.peer_says(0), NOW), |e| {
             matches!(e, Refused::TooOld)
         });
-        refused(h.open(&h.from_peer(u64::MAX), NOW), |e| {
+        refused(h.open(&h.peer_says(u64::MAX), NOW), |e| {
             matches!(e, Refused::TooNew)
         });
     }
@@ -374,30 +445,30 @@ mod tests {
     #[test]
     fn nothing_is_accepted_while_the_clock_is_behind_the_latest_accepted_time() {
         let h = household();
-        h.open(&h.from_peer(NOW), NOW).unwrap();
+        h.open(&h.peer_says(NOW), NOW).unwrap();
         // The clock moved back 30 s: a fresh message dated by it is refused.
-        refused(h.open(&h.from_peer(NOW - 30), NOW - 30), |e| {
+        refused(h.open(&h.peer_says(NOW - 30), NOW - 30), |e| {
             matches!(e, Refused::ClockBehind)
         });
-        refused(h.open(&h.from_peer(NOW - 1), NOW - 1), |e| {
+        refused(h.open(&h.peer_says(NOW - 1), NOW - 1), |e| {
             matches!(e, Refused::ClockBehind)
         });
         // Back at the latest time, messages are accepted again.
-        h.open(&h.from_peer(NOW), NOW).unwrap();
+        h.open(&h.peer_says(NOW), NOW).unwrap();
     }
 
     #[test]
     fn a_seen_nonce_is_kept_while_its_message_could_be_accepted() {
         let h = household();
-        let sealed = h.from_peer(NOW);
+        let sealed = h.peer_says(NOW);
         h.open(&sealed, NOW).unwrap();
         // Another message 60 s later keeps the first nonce: it is still fresh.
-        h.open(&h.from_peer(NOW + 60), NOW + 60).unwrap();
+        h.open(&h.peer_says(NOW + 60), NOW + 60).unwrap();
         refused(h.open(&sealed, NOW + 60), |e| {
             matches!(e, Refused::Replayed)
         });
         // Once the first could no longer be accepted, its nonce is dropped.
-        h.open(&h.from_peer(NOW + 61), NOW + 61).unwrap();
+        h.open(&h.peer_says(NOW + 61), NOW + 61).unwrap();
         let seen: serde_json::Value = h.dir.read_json(SEEN_FILE).unwrap().unwrap();
         assert_eq!(seen["seen"].as_array().unwrap().len(), 2, "{seen}");
         assert_eq!(seen["latest_unix"], json!(NOW + 61));
@@ -413,7 +484,7 @@ mod tests {
         h.dir
             .write_json(SEEN_FILE, &json!({"latest_unix": NOW, "seen": seen}))
             .unwrap();
-        refused(h.open(&h.from_peer(NOW), NOW), |e| {
+        refused(h.open(&h.peer_says(NOW), NOW), |e| {
             matches!(e, Refused::SeenFull)
         });
         // One fewer leaves room for one.
@@ -423,14 +494,14 @@ mod tests {
         h.dir
             .write_json(SEEN_FILE, &json!({"latest_unix": NOW, "seen": seen}))
             .unwrap();
-        h.open(&h.from_peer(NOW), NOW).unwrap();
+        h.open(&h.peer_says(NOW), NOW).unwrap();
     }
 
     #[test]
     fn a_broken_seen_file_refuses_and_is_left_as_it_was() {
         let h = household();
         h.dir.write(SEEN_FILE, b"{not json").unwrap();
-        refused(h.open(&h.from_peer(NOW), NOW), |e| {
+        refused(h.open(&h.peer_says(NOW), NOW), |e| {
             matches!(e, Refused::State(_))
         });
         assert_eq!(h.dir.read(SEEN_FILE).unwrap().unwrap(), b"{not json");
@@ -439,7 +510,7 @@ mod tests {
     #[test]
     fn an_oversized_or_malformed_envelope_is_refused() {
         let h = household();
-        let sealed = envelope(&h.from_peer(NOW));
+        let sealed = envelope(&h.peer_says(NOW));
         let body = sealed["body"].as_str().unwrap();
         let signature = sealed["signature"].as_str().unwrap();
         refused(h.open(&vec![b' '; MAX_BYTES + 1], NOW), |e| {
@@ -471,7 +542,7 @@ mod tests {
     #[test]
     fn the_same_message_sent_at_once_is_accepted_exactly_once() {
         let h = household();
-        let sealed = h.from_peer(NOW);
+        let sealed = h.peer_says(NOW);
         let registry = h.registry();
         let results: Vec<bool> = std::thread::scope(|s| {
             let handles: Vec<_> = (0..8)

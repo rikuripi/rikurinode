@@ -13,8 +13,13 @@
 
 use std::fmt;
 
+use base64ct::{Base64, Encoding};
+use ring::rand::SystemRandom;
 use serde::{Deserialize, Serialize};
 
+use crate::hostname::NodeName;
+use crate::node_id;
+use crate::node_key;
 use crate::state::{StateDir, StateError};
 
 pub const FILE: &str = "household.json";
@@ -83,22 +88,103 @@ impl Registry {
     /// The pinned key of `uuid`, if it is another node of the household and
     /// not removed.
     pub fn peer_key(&self, uuid: &str) -> Result<&[u8], NotAPeer> {
-        let _ = uuid;
-        Err(NotAPeer::Unknown)
+        if uuid == self.me {
+            return Err(NotAPeer::ThisNode);
+        }
+        match self.nodes.iter().find(|(member, _)| member.uuid == uuid) {
+            None => Err(NotAPeer::Unknown),
+            Some((member, _)) if member.removed => Err(NotAPeer::Removed),
+            Some((_, key)) => Ok(key),
+        }
     }
+}
+
+/// Whether `point` is a P-384 public key: an uncompressed point on the
+/// curve. ring checks a peer's point fully only when it uses it, so this
+/// agrees once with a throwaway ephemeral key, which validates the point
+/// (on the curve, not the identity) and fails otherwise.
+fn is_p384_point(point: &[u8]) -> bool {
+    use ring::agreement::{ECDH_P384, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
+    if point.len() != node_key::PUBLIC_LEN || point[0] != 0x04 {
+        return false;
+    }
+    let Ok(ours) = EphemeralPrivateKey::generate(&ECDH_P384, &SystemRandom::new()) else {
+        return false;
+    };
+    agree_ephemeral(ours, &UnparsedPublicKey::new(&ECDH_P384, point), |_| ()).is_ok()
+}
+
+fn invalid(why: String) -> HouseholdError {
+    HouseholdError::Invalid(why)
 }
 
 /// Checks `file` as this node's registry: `me` is this node's UUID and
 /// `my_key` its node key's public half.
 pub fn check(file: RegistryFile, me: &str, my_key: &[u8]) -> Result<Registry, HouseholdError> {
-    let _ = (file, my_key, MAX_NODES, VERSION);
-    Err(HouseholdError::Invalid(format!("{me}: not checked")))
+    if file.version != VERSION {
+        return Err(invalid(format!(
+            "version {} is not {VERSION}",
+            file.version
+        )));
+    }
+    if file.nodes.len() > MAX_NODES {
+        return Err(invalid(format!("more than {MAX_NODES} nodes")));
+    }
+    let mut nodes: Vec<(Member, Vec<u8>)> = Vec::with_capacity(file.nodes.len());
+    for member in file.nodes {
+        if !node_id::is_v4(&member.uuid) {
+            return Err(invalid(format!(
+                "{:?} is not a version-4 UUID",
+                member.uuid
+            )));
+        }
+        if NodeName::parse(&member.name).is_err() {
+            return Err(invalid(format!("{:?} is not a node name", member.name)));
+        }
+        if member.joined == 0 {
+            return Err(invalid(format!("{}: join number 0", member.uuid)));
+        }
+        let key = Base64::decode_vec(&member.key)
+            .ok()
+            .filter(|key| is_p384_point(key))
+            .ok_or_else(|| invalid(format!("{}: not a P-384 public key", member.uuid)))?;
+        for (seen, seen_key) in &nodes {
+            if seen.uuid == member.uuid {
+                return Err(invalid(format!("{} listed twice", member.uuid)));
+            }
+            if seen.joined == member.joined {
+                return Err(invalid(format!("join number {} twice", member.joined)));
+            }
+            if *seen_key == key {
+                return Err(invalid(format!("{}: key listed twice", member.uuid)));
+            }
+        }
+        nodes.push((member, key));
+    }
+    let Some((mine, key)) = nodes.iter().find(|(member, _)| member.uuid == me) else {
+        return Err(invalid(format!("does not list this node ({me})")));
+    };
+    if key.as_slice() != my_key {
+        return Err(invalid(format!(
+            "lists this node under another key than {}",
+            node_key::FILE
+        )));
+    }
+    if mine.removed {
+        return Err(invalid("lists this node as removed".to_owned()));
+    }
+    Ok(Registry {
+        me: me.to_owned(),
+        nodes,
+    })
 }
 
 /// The registry, if this node has one.
 pub fn load(dir: &StateDir, me: &str, my_key: &[u8]) -> Result<Option<Registry>, HouseholdError> {
-    let _ = (dir, me, my_key);
-    Ok(None)
+    dir.read_json::<RegistryFile>(FILE)
+        .map_err(HouseholdError::State)?
+        .map(|file| check(file, me, my_key))
+        .transpose()
 }
 
 #[cfg(test)]
