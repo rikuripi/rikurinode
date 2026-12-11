@@ -5,7 +5,7 @@
 //! hash is kept. Record: docs/build-records/2026-11-06-5c1-control-plane-on-node.md
 
 use std::fmt::Write as _;
-use std::io::BufReader;
+use std::io::{BufReader, Write as _};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::os::unix::net::UnixStream;
 
@@ -66,14 +66,39 @@ pub enum JoinOutcome {
 /// around it aside) on a node with no owner and its identity whole. On a
 /// claimed node it stays what any line is there: Enter.
 pub fn wants_join(dir: &StateDir, typed: &str) -> bool {
-    let _ = (dir, typed);
-    false
+    typed.trim().eq_ignore_ascii_case("join") && !identity_lost(dir) && !owner::exists(dir)
 }
 
-/// What the screen shows after one line from the join desk.
+/// What the screen shows after one line from the join desk. A check or an
+/// outcome arriving with no code on the screen is shown as a problem, never
+/// as a join.
 pub fn on_desk(shown: Shown, line: join_desk::Screen) -> Shown {
-    let _ = line;
-    shown
+    use join_desk::Screen;
+    match (shown, line) {
+        (_, Screen::Code(code)) => Shown::Join(JoinView {
+            code,
+            check: None,
+            outcome: None,
+        }),
+        (Shown::Join(mut view), Screen::Check(check)) => {
+            view.check = Some(check);
+            view.outcome = None;
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Refused(why)) => {
+            view.outcome = Some(JoinOutcome::Refused(why));
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Proven) => {
+            view.outcome = Some(JoinOutcome::Proven);
+            Shown::Join(view)
+        }
+        (_, Screen::Refused(why)) => Shown::JoinProblem(why),
+        (_, other) => Shown::JoinProblem(format!(
+            "the control plane sent \"{}\" with no join code on this screen",
+            other.line()
+        )),
+    }
 }
 
 /// The screen's side of the join desk, blocking (the claim screen has no
@@ -86,8 +111,10 @@ impl JoinLink {
     /// Connects to the daemon's socket in `dir` and asks for a code; the
     /// reader yields the desk's lines.
     pub fn open(dir: &StateDir) -> std::io::Result<(JoinLink, BufReader<UnixStream>)> {
-        let _ = dir;
-        Err(std::io::Error::other("not built"))
+        let mut stream = UnixStream::connect(dir.path(join_desk::SOCKET))?;
+        stream.write_all(b"JOIN\n")?;
+        let reader = BufReader::new(stream.try_clone()?);
+        Ok((JoinLink { _stream: stream }, reader))
     }
 }
 
@@ -181,6 +208,39 @@ pub fn lan_address() -> Option<IpAddr> {
 /// Pairs of the fingerprint per line: 16 pairs are 47 columns.
 const PAIRS_PER_LINE: usize = 16;
 
+/// The second way in, on an unclaimed node (owner's answer 1a, 2026-12-11).
+const JOIN_OFFER: &str =
+    "\n  Already have a Rikuri household? To add this node to it, type JOIN\n  and press Enter.\n";
+
+fn render_join(s: &mut String, view: &JoinView) {
+    s.push_str("  Joining your household. On a node of your household, open its page,\n");
+    s.push_str("  choose \"Add a node\", and type this code there:\n\n");
+    let _ = writeln!(s, "    Join code:  {}\n", view.code);
+    match &view.check {
+        None => s.push_str("  Both screens will then show a 6-digit check.\n"),
+        Some(check) => {
+            // Shown as two groups of three, as the host's page shows it; any
+            // other text from the desk is shown as it came.
+            if check.len() == 6 && check.bytes().all(|b| b.is_ascii_digit()) {
+                let _ = writeln!(s, "    Check:  {} {}\n", &check[..3], &check[3..]);
+            } else {
+                let _ = writeln!(s, "    Check:  {check}\n");
+            }
+            s.push_str("  Confirm on the other node only if it shows the same check.\n");
+        }
+    }
+    match &view.outcome {
+        None => {}
+        Some(JoinOutcome::Refused(why)) => {
+            let _ = writeln!(s, "\n  The join was refused: {why}");
+        }
+        Some(JoinOutcome::Proven) => {
+            s.push_str("\n  The other node proved the code.\n");
+        }
+    }
+    s.push_str("\n  Press Enter to stop joining; the code then stops working.\n");
+}
+
 /// The whole screen, plain ASCII, at most 80 columns per line (a problem's
 /// text aside, which the console wraps).
 pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown) -> String {
@@ -223,11 +283,13 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
         Shown::Prompt => {
             s.push_str("  Press Enter to show a claim code. Whoever types it on the setup page\n");
             s.push_str("  first becomes the node's owner.\n");
+            s.push_str(JOIN_OFFER);
         }
         Shown::Code(code) => {
             let _ = writeln!(s, "  Claim code:  {}", code.formatted());
             s.push_str("  Type it on the setup page within 24 hours. It works once.\n");
             s.push_str("  Press Enter for a new code; this one then stops working.\n");
+            s.push_str(JOIN_OFFER);
         }
         Shown::Claimed => {
             s.push_str("  This node has an owner. Sign in on the setup page with your password.\n");
@@ -259,7 +321,12 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
             let _ = writeln!(s, "  {why}");
         }
-        Shown::Join(_) | Shown::JoinProblem(_) => {}
+        Shown::Join(view) => render_join(&mut s, view),
+        Shown::JoinProblem(why) => {
+            s.push_str("  This node could not start joining your household. Press Enter to\n");
+            s.push_str("  go back; type JOIN to try again.\n");
+            let _ = writeln!(s, "  {why}");
+        }
     }
     s.push('\n');
     s.push_str("  Ctrl+Alt+F1 returns to the login screen.\n");

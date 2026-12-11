@@ -77,9 +77,13 @@ mod tests {
             panic!("not the join screen")
         };
         assert_eq!(view.code, code);
+        // Letting go of the link withdraws the code even while the reader
+        // (a clone of the socket, on the screen's reader thread) lives on.
         drop(link);
-        drop(lines);
         wait_until(&desk, false);
+        let mut rest = String::new();
+        assert_eq!(lines.read_line(&mut rest).unwrap(), 0, "{rest:?}");
+        drop(lines);
     }
 
     #[test]

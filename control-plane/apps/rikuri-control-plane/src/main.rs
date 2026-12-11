@@ -309,8 +309,11 @@ const CLEAR: &str = "\x1b[H\x1b[2J";
 /// on an unclaimed node, or a new sign-in pass on a claimed one (#186 H7), and
 /// draws again; with the clock unreadable it arms nothing and says why. While
 /// the node's identity is lost (#186 H8), only a typed `NEW` does anything: it
-/// makes the new CA. It ends when its input ends; its unit starts it again.
-/// Never prints a code it did not arm itself.
+/// makes the new CA. On an unclaimed node, a typed `JOIN` asks the daemon's
+/// join desk for a join code (household task 3) and shows it, the host's
+/// check and how each join ended, until Enter stops joining. It ends when its
+/// input ends; its unit starts it again. Never prints a claim code or pass it
+/// did not arm itself, nor a join code the daemon did not send it.
 fn claim_screen() -> ExitCode {
     let dir = match Config::from_env()
         .map_err(|e| e.to_string())
@@ -322,8 +325,14 @@ fn claim_screen() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let stdin = std::io::stdin();
+    let (tx, rx) = std::sync::mpsc::channel::<Input>();
+    let keys = tx.clone();
+    std::thread::spawn(move || read_keys(&keys));
     let mut shown = console::initial(&dir);
+    // The open join link, and which link a desk line came from: a line from
+    // a link already let go is never shown.
+    let mut link: Option<console::JoinLink> = None;
+    let mut generation: u64 = 0;
     loop {
         let screen = console::render(
             console::lan_address(),
@@ -338,21 +347,112 @@ fn claim_screen() -> ExitCode {
             return ExitCode::FAILURE;
         }
         drop(out);
-        let mut line = String::new();
-        match stdin.lock().read_line(&mut line) {
-            Ok(0) => return ExitCode::SUCCESS,
-            Ok(_) => {
-                shown = match status::unix_now() {
-                    Some(now) => console::line(&dir, &line, now),
-                    None => console::Shown::Problem(
-                        "the node's clock cannot be read: no code would work".to_owned(),
-                    ),
+        let Ok(input) = rx.recv() else {
+            return ExitCode::FAILURE;
+        };
+        match input {
+            Input::Line(line) => {
+                let joining = link.is_some()
+                    || matches!(
+                        shown,
+                        console::Shown::Join(_) | console::Shown::JoinProblem(_)
+                    );
+                if joining || console::wants_join(&dir, &line) {
+                    // Enter while joining stops it: the link is let go, so
+                    // the daemon withdraws the code. JOIN asks again.
+                    link = None;
+                    generation += 1;
+                    shown = if console::wants_join(&dir, &line) {
+                        match console::JoinLink::open(&dir) {
+                            Ok((opened, reader)) => {
+                                link = Some(opened);
+                                let desk = tx.clone();
+                                let id = generation;
+                                std::thread::spawn(move || read_desk(reader, id, &desk));
+                                // The code arrives in a moment, or a refusal.
+                                console::initial(&dir)
+                            }
+                            Err(e) => console::Shown::JoinProblem(format!(
+                                "the control plane's join desk could not be reached: {e}"
+                            )),
+                        }
+                    } else {
+                        console::initial(&dir)
+                    };
+                } else {
+                    shown = match status::unix_now() {
+                        Some(now) => console::line(&dir, &line, now),
+                        None => console::Shown::Problem(
+                            "the node's clock cannot be read: no code would work".to_owned(),
+                        ),
+                    }
                 }
             }
-            Err(e) => {
+            Input::Desk(id, line) if id == generation && link.is_some() => {
+                shown = match join_desk::Screen::parse(&line) {
+                    Some(screen) => console::on_desk(shown, screen),
+                    None => console::Shown::JoinProblem(format!(
+                        "the control plane sent a line this screen does not know: {line:?}"
+                    )),
+                };
+            }
+            Input::DeskGone(id, why) if id == generation && link.is_some() => {
+                link = None;
+                shown = console::Shown::JoinProblem(format!(
+                    "the control plane closed the join ({why}); the code no longer works"
+                ));
+            }
+            // From a link already let go.
+            Input::Desk(..) | Input::DeskGone(..) => {}
+            Input::End => return ExitCode::SUCCESS,
+            Input::ReadError(e) => {
                 let _ = writeln!(std::io::stderr(), "claim-screen: reading the console: {e}");
                 return ExitCode::FAILURE;
             }
+        }
+    }
+}
+
+/// What the claim screen waits for: a key line, or a line from the join desk.
+enum Input {
+    Line(String),
+    End,
+    ReadError(String),
+    Desk(u64, String),
+    DeskGone(u64, String),
+}
+
+fn read_keys(tx: &std::sync::mpsc::Sender<Input>) {
+    let stdin = std::io::stdin();
+    loop {
+        let mut line = String::new();
+        let input = match stdin.lock().read_line(&mut line) {
+            Ok(0) => Input::End,
+            Ok(_) => Input::Line(line),
+            Err(e) => Input::ReadError(e.to_string()),
+        };
+        let last = !matches!(input, Input::Line(_));
+        if tx.send(input).is_err() || last {
+            return;
+        }
+    }
+}
+
+fn read_desk(
+    mut reader: std::io::BufReader<std::os::unix::net::UnixStream>,
+    id: u64,
+    tx: &std::sync::mpsc::Sender<Input>,
+) {
+    loop {
+        let mut line = String::new();
+        let input = match reader.read_line(&mut line) {
+            Ok(0) => Input::DeskGone(id, "it ended the connection".to_owned()),
+            Ok(_) => Input::Desk(id, line),
+            Err(e) => Input::DeskGone(id, e.to_string()),
+        };
+        let last = matches!(input, Input::DeskGone(..));
+        if tx.send(input).is_err() || last {
+            return;
         }
     }
 }
