@@ -20,7 +20,7 @@ use rikuri_control::config::{Config, ConfigError};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, identity, owner, plain_router,
+    address, api_router, boot, claim, console, heartbeat, identity, node_key, owner, plain_router,
     serve_plain, serve_tls, smoke,
 };
 use tokio::net::TcpListener;
@@ -130,6 +130,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             ca_created = booted.identity.ca_created,
             server_certificate_issued = booted.identity.server_issued,
             server_certificate_names = ?booted.identity.server_meta.names,
+            node_key_sha256 = %node_key::fingerprint(booted.node_key.public()),
+            node_key_made = booted.node_key_made,
             "node identity: compare the fingerprint with the one the browser shows"
         );
         if booted.armed.is_some() {
