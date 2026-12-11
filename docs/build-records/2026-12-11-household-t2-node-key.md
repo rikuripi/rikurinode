@@ -222,3 +222,15 @@ node_key.rs:95 fingerprint -> xyzzy: CAUGHT
 ```
 
 Surviving on the old tests proves each mutant compiles, so no CAUGHT above is a compile error. Targeted run after the repair: `test result: ok. 32 passed; 0 failed` (the three modules). Repair cycles used: 1 of 2; review rounds used: 1 of 2.
+
+Local full gate after the repair, `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at `fe70f02` (clean tree), all 11 steps ran here, exit 0:
+
+```text
+test result: ok. 351 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.22s
+smoke: RESULT PASS 29/29 checks
+advisories ok, bans ok, licenses ok, sources ok
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+```
+
+(A `smoke: RESULT FAIL` line in step 9's log comes from the smoke tool's own negative test, `a_failed_smoke_run_exits_one`.) CI's `Full gate (Ubuntu)` and `Rust mutants (changed lines)` on the pushed head are the reference.
