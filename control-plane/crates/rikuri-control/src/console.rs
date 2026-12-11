@@ -102,9 +102,18 @@ pub fn on_desk(shown: Shown, line: join_desk::Screen) -> Shown {
 }
 
 /// The screen's side of the join desk, blocking (the claim screen has no
-/// async runtime): asks for a code; dropping it withdraws the code.
+/// async runtime): asks for a code; dropping it withdraws the code, even
+/// while the reader (a clone of the same socket) lives on another thread.
 pub struct JoinLink {
-    _stream: UnixStream,
+    stream: UnixStream,
+}
+
+impl Drop for JoinLink {
+    fn drop(&mut self) {
+        // Shutting the socket down ends it for every clone; the daemon reads
+        // the end and withdraws the code. An error means it is already gone.
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
 }
 
 impl JoinLink {
@@ -114,7 +123,7 @@ impl JoinLink {
         let mut stream = UnixStream::connect(dir.path(join_desk::SOCKET))?;
         stream.write_all(b"JOIN\n")?;
         let reader = BufReader::new(stream.try_clone()?);
-        Ok((JoinLink { _stream: stream }, reader))
+        Ok((JoinLink { stream }, reader))
     }
 }
 
@@ -824,7 +833,10 @@ mod tests {
 
     #[test]
     fn the_prompt_offers_join_on_an_unclaimed_node_only() {
-        for shown in [Shown::Prompt] {
+        let (_scratch, dir) = open();
+        let code = press_enter(&dir, NOW);
+        assert!(matches!(code, Shown::Code(_)));
+        for shown in [Shown::Prompt, code] {
             let text = render(Some(LAN), &made(), &shown);
             assert!(text.contains("type JOIN"), "{text}");
         }
