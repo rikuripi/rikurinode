@@ -12,7 +12,7 @@
 ## Task Contract
 
 1. **Outcome:** a CA the node makes from now on can vouch only for `.local` names, `localhost`, loopback and private addresses, so a stolen node's CA key cannot be used to impersonate a bank or any public site to a household device; and every server certificate also names `rikuri.local`, so one CA install will cover the household's shared front door wherever it is hosted.
-2. **Scope:** household HTTPS task 1 of [the household HTTPS plan, §8](../architecture/household-https-plan.md#8-the-work-in-order-before-stage-1-closes) (owner directive 2026-12-11). Files: `control-plane/crates/rikuri-control/src/tls.rs` (CA parameters, the certificate's names, the LAN-address filter and its log line) and its tests; the plan's status and §8 checklist; D29's row in the platform plan; the threat model's T28 row; this record. **Risk tier: high-risk** (the node's CA and certificates: authentication and keys). **Not included:** the device-class measurement on iPhone/iPad/Android/desktop browsers, which is its own experiment and needs the owner's devices (§8 item 1b, not started); answering to `rikuri.local` (task 4); refusing a pre-D29 CA for a household (task 3, join); node keys (task 2); any UI change.
+2. **Scope:** household HTTPS task 1 of [the household HTTPS plan, §8](../architecture/household-https-plan.md#8-the-work-in-order-before-stage-1-closes-the-master-checklist) (owner directive 2026-12-11). Files: `control-plane/crates/rikuri-control/src/tls.rs` (CA parameters, the certificate's names, the LAN-address filter and its log line) and its tests; the plan's status and §8 checklist; D29's row in the platform plan; the threat model's T28 row; this record. **Risk tier: high-risk** (the node's CA and certificates: authentication and keys). **Not included:** the device-class measurement on iPhone/iPad/Android/desktop browsers, which is its own experiment and needs the owner's devices (§8 item 1b, not started); answering to `rikuri.local` (task 4); refusing a pre-D29 CA for a household (task 3, join); node keys (task 2); any UI change.
 3. **Done when:** (a) a newly made CA (first start and the owner's `recreate_ca`) carries a critical name-constraints extension, proven by a test on the DER; (b) a client that trusts only that CA (rustls-webpki, and OpenSSL in a recorded run) accepts certificates it signs for `.local`, `localhost`, loopback and the private ranges, and refuses public names, look-alikes and addresses just outside each range, proven by tests; (c) every server certificate names `rikuri.local`, at first issue and after a re-issue, proven by tests and by the real daemon's certificate read with `openssl` in a recorded run; (d) a LAN address outside the private ranges is left out of the certificate with a log line, and the rest of the certificate still verifies, proven by a test; (e) a CA made before this change (no constraints) stays whole and is used, proven by a test; (f) the gate's local steps pass and `Full gate (Ubuntu)` is green on the PR head; (g) the plan's §8 shows task 1 "in PR #N".
 4. **Authority:** files above; the task branch, commits, push and a draft PR; local Docker through the repo's scripts only. The independent verifier is required (high-risk) and is run by the conductor, not by this session. The owner merges.
 5. **Limits:** one task; at most two repair cycles and two review rounds; 90-minute session budget.
@@ -41,23 +41,119 @@ Also recorded here, as the owner asked, because every remaining task follows it:
 - [x] Verification defined up front: "Done when" above.
 
 ## 2. Build
-- [ ] New code meets the bar
-- [ ] Security question: touches authentication/keys (the CA). Gate: the name-constraint tests and the recorded OpenSSL run.
+- [x] New code meets the bar: one table of ranges, no new dependency (rcgen 0.14.10 already writes name constraints), no state format change
+- [x] Security question: touches authentication/keys (the CA). Gate: the name-constraint tests and the recorded OpenSSL run.
 
 ## 3. Debug
 - N/A (feature). Red tests first per the standing rule: commit 1 holds the tests and a stub that compiles and refuses (`in_household` false, empty log line, no constraints).
 
 ## 4. Verify
-- [ ] Unit tests (suite result):
-- [ ] Watched it work in the running system:
-- [ ] Regression guard proven to FAIL on the old code: the red run below.
-- [ ] Independent verification: run by the conductor after the PR.
+- [x] Unit tests: `cargo test --locked --offline` in `safe-run.sh`, the workspace: rikuri-control's library 314 passed, every integration suite passed (evidence E3). Seven new tests in `tls.rs` (E1); failure paths covered: a public name, a look-alike, every address just outside each range refused; an outside LAN address left out with one WARN line, an inside one named with none.
+- [x] Watched it work in the running system: the real daemon on loopback, its CA and certificate read with `openssl` and `curl`, and OpenSSL refusing leaves its CA key signs for outside names (E5). On this server the daemon's LAN address is a public address, so the run also showed the out-of-household path for real: the WARN line, and the certificate without that address.
+- [x] Regression guard proven to FAIL on the old code: the red commit `1f2302e` (E1).
+- [x] Hand mutants: 19 of 19 caught (E4).
+- [ ] Independent verification: run by the conductor after the PR (not by this session).
+- [x] Diff matches the plan. One addition: `names::tests` and its `logged` helper became `pub(crate)` so the TLS test reads the log line (test-only code).
 
 ## 5. Close Out
-- [ ] Full gate (local steps; CI the reference):
-- [ ] Knowledge layer: plan status, §8, D29 row, T28 row.
+- [ ] Full gate (local steps; CI the reference): see E6.
+- [x] Knowledge layer: the plan's status, §8 (the master checklist, with the owner's standing rule) and §10 (answered questions); D29 decided, D30 and D31 recorded in the owner's words; the threat model's T28. No help page or runbook states the certificate's names or the CA's limits, so none changes (`git grep -n "rikuri.local\|name constraint" -- docs/runbooks ui/src` checked).
 
 ## Skipped items — visible, never silent
 - The device-class measurement (P1: iPhone/iPad, Android, desktop browsers) is not run: it needs the owner's devices and is its own experiment (plan §8 item 1b, not started). Until it runs, the constraints are proven only for rustls-webpki and OpenSSL.
 
+## Test changes after the red commit (reasons)
+- `OUTSIDE` listed `febf::1`, which is inside `fe80::/10` (`fe80` to `febf`): my data error in the red commit, found when the green run disagreed. Replaced by `fec0::1` (just outside) and `febf::1` moved to `INSIDE` as the range's upper edge. Nothing loosened: both edges are now asserted.
+- `the_first_start_makes_a_ca_and_a_server_certificate_for_the_names` and `the_lan_address_is_a_name_a_browser_accepts` gain `rikuri.local` in their expected name lists: the intended change (P2).
+- `an_address_outside_the_household_is_left_out_and_the_rest_serves` now also reads the log (one WARN line with the message; none for an inside address), which hand mutant M14 showed was needed.
+
 ## Evidence log
+
+E1. Red run at `1f2302e` (tests plus a refusing stub), `safe-run.sh cargo test --locked --offline -p rikuri-control --lib tls::`:
+
+```
+test tls::tests::a_ca_from_before_without_constraints_stays_and_is_used ... FAILED
+test tls::tests::a_new_ca_carries_critical_name_constraints ... FAILED
+test tls::tests::an_address_outside_the_household_is_left_out_and_the_rest_serves ... FAILED
+test tls::tests::in_household_matches_the_constraints ... FAILED
+test tls::tests::every_server_certificate_names_rikuri_local ... FAILED
+test tls::tests::the_household_ca_signs_only_household_names ... FAILED
+test result: FAILED. 26 passed; 6 failed; 0 ignored; 0 measured; 282 filtered out
+```
+
+Every failure is an assertion (no compile error).
+
+E2. Green at `b5bc6b8`: `cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` finished with no warning.
+
+E3. `safe-run.sh cargo test --locked --offline` (the workspace) at `b5bc6b8`:
+
+```
+test result: ok. 314 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 2 passed; ... ok. 6 passed; ... ok. 2 passed; ... ok. 4 passed; ... ok. 22 passed;
+ok. 8 passed; ... ok. 20 passed; ... ok. 8 passed; ... ok. 4 passed; ... ok. 9 passed; ... ok. 2 passed
+```
+
+E4. Hand mutants (`mutate.sh`, each against `cargo test -p rikuri-control --lib tls::` in `safe-run.sh`; all compile):
+
+```
+M1 constraints removed: CAUGHT
+M2 localhost not permitted: CAUGHT
+M3 rikuri.local not named: CAUGHT
+M4 LAN filter removed: CAUGHT
+M5 172.16/12 -> /11: CAUGHT
+M6 172.16/12 -> /13: CAUGHT
+M7 v4 mask off by one: CAUGHT
+M8 v4 == -> !=: CAUGHT
+M9 v6 == -> !=: CAUGHT
+M10 family mismatch true: CAUGHT
+M11 fe80/10 -> /9: CAUGHT
+M12 fc00/7 -> /8: CAUGHT
+M13 169.254 range dropped to 169.255: CAUGHT
+M14 warn removed: CAUGHT
+M15 warn on inside address: CAUGHT
+M16 127/8 -> /16: CAUGHT
+M17 10/8 -> /9: CAUGHT
+M18 192.168/16 -> /17: CAUGHT
+M19 v6 mask off by one: CAUGHT
+```
+
+`unwrap_or(0)` in `in_household`'s masks is not mutated: it is reached only for a `/0` range, which the table does not hold. CI's `Rust mutants (changed lines)` is the required mutation run.
+
+E5. Recorded run against the real daemon (`cargo build -p rikuri-control-plane` at `b5bc6b8`; script `$TMPDIR/t1-run.sh`: a fresh state folder, `RIKURI_NAMES=rikuri01.local`, HTTPS on `127.0.0.1:18443`, plain on `127.0.0.1:18080`). The server's public address is replaced by `<public IPv4>` here:
+
+```
+== the CA served at http://127.0.0.1:18080/ca.crt: its name constraints
+            X509v3 Name Constraints: critical
+                Permitted:
+                  DNS:local
+                  DNS:localhost
+                  IP:127.0.0.0/255.0.0.0
+                  IP:10.0.0.0/255.0.0.0
+                  IP:172.16.0.0/255.240.0.0
+                  IP:192.168.0.0/255.255.0.0
+                  IP:169.254.0.0/255.255.0.0
+                  IP:0:0:0:0:0:0:0:1/FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF
+                  IP:FC00:0:0:0:0:0:0:0/FE00:0:0:0:0:0:0:0
+                  IP:FE80:0:0:0:0:0:0:0/FFC0:0:0:0:0:0:0:0
+== the certificate served on 127.0.0.1:18443: its names
+X509v3 Subject Alternative Name:
+    IP Address:127.0.0.1, IP Address:0:0:0:0:0:0:0:1, DNS:localhost, DNS:rikuri.local, DNS:rikuri01.local, DNS:srv2208811.local
+Verify return code: 0 (ok)
+== curl over HTTPS as rikuri.local (resolved to loopback), trusting only the CA
+rikuri.local: TLS ok, HTTP 421
+rikuri01.local: TLS ok, HTTP 200
+== OpenSSL: leaves the node's CA key signs, one name each (a thief's view)
+DNS:shop.local                   .../leaf.pem: OK
+DNS:example.com                  error .../leaf.pem: verification failed
+DNS:rikuri.local.example.com     error .../leaf.pem: verification failed
+IP:192.168.5.5                   .../leaf.pem: OK
+IP:8.8.8.8                       error .../leaf.pem: verification failed
+IP:100.64.0.1                    error .../leaf.pem: verification failed
+== daemon log (TLS lines)
+WARN rikuri_control::tls: TLS identity: the LAN address <public IPv4> is outside the household's private ranges; the certificate leaves it out, so open the node by its name
+INFO rikuri_control_plane: node identity: ... ca_created=true server_certificate_issued=true server_certificate_names=["127.0.0.1", "::1", "localhost", "rikuri.local", "rikuri01.local", "srv2208811.local"]
+```
+
+The `421` for `rikuri.local` is the node refusing a host it does not serve yet (task 4): the certificate carries the name, the node does not answer to it. (`srv2208811.local` is this server's own hostname, which the daemon adds to its names.)
+
+E6. Local full gate: (pending)
