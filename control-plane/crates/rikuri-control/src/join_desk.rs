@@ -27,8 +27,7 @@ use crate::state::StateDir;
 
 /// The screen's socket, in the state folder (both units share it).
 pub const SOCKET: &str = "join.sock";
-/// The ALPN protocol a host's join client offers on the HTTPS port.
-pub const JOIN_ALPN: &[u8] = b"rikuri-join/1";
+pub use crate::join_wire::JOIN_ALPN;
 /// The longest request line the desk reads from the screen.
 pub const MAX_REQUEST: usize = 16;
 

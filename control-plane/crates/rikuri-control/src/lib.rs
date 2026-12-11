@@ -51,4 +51,4 @@ pub mod trust;
 mod ui;
 
 pub use http::{App, Peer, api_router, guarded, plain_router};
-pub use serve::{serve_plain, serve_tls};
+pub use serve::{join_allowed, serve_plain, serve_tls, serve_tls_with_join};

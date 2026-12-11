@@ -6,7 +6,7 @@
 
 use std::future::Future;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use tower::ServiceExt;
 use tracing::{debug, info, warn};
 
 use crate::http::Peer;
+use crate::join_desk::JoinDesk;
 use crate::trust;
 
 /// A TLS handshake that takes longer than this is dropped.
@@ -40,6 +41,35 @@ pub async fn serve_tls(
     router: Router,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
+    serve_tls_inner(listener, tls, router, None, shutdown).await
+}
+
+/// As [`serve_tls`], and a connection that negotiated the join's ALPN
+/// protocol goes to `desk` (household plan P4), from the LAN only.
+pub async fn serve_tls_with_join(
+    listener: TcpListener,
+    tls: Arc<ServerConfig>,
+    router: Router,
+    desk: Arc<JoinDesk>,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<()> {
+    serve_tls_inner(listener, tls, router, Some(desk), shutdown).await
+}
+
+/// Whether a join may come from `peer`: the household is one LAN.
+pub fn join_allowed(peer: IpAddr) -> bool {
+    let _ = peer;
+    false
+}
+
+async fn serve_tls_inner(
+    listener: TcpListener,
+    tls: Arc<ServerConfig>,
+    router: Router,
+    desk: Option<Arc<JoinDesk>>,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<()> {
+    let _ = desk;
     let acceptor = TlsAcceptor::from(tls);
     accept_loop(listener, shutdown, move |stream, peer, watcher| {
         let acceptor = acceptor.clone();

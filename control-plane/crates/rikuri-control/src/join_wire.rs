@@ -28,6 +28,10 @@ use crate::join::{Commit, NONCE_LEN, Offer, PROOF_LEN, PUBLIC_LEN, Proof, Reveal
 pub const MAX_BYTES: usize = 2048;
 /// The exporter label both ends use.
 pub const EXPORTER_LABEL: &[u8] = b"EXPORTER-rikuri-node-join-v1";
+/// The ALPN protocol the host's join client offers, and the only one; the
+/// node's HTTPS listener hands a connection that negotiated it to the join
+/// desk instead of the pages.
+pub const JOIN_ALPN: &[u8] = b"rikuri-join/1";
 pub const CHANNEL_LEN: usize = 48;
 
 /// One message of the join, in protocol order.
