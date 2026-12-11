@@ -145,8 +145,12 @@ mod tests {
         let proof_first = join_wire::encode(&Step::HostProof(rikuri_control::join::Proof(
             [0; rikuri_control::join::PROOF_LEN],
         )));
+        // A frame of exactly the cap is read (here: refused as out of order).
+        let mut at_cap = vec![b' '; join_wire::MAX_BYTES];
+        at_cap[..proof_first.len()].copy_from_slice(&proof_first);
         for (frame, expected) in [
             (framed(&proof_first), LinkError::Unexpected),
+            (framed(&at_cap), LinkError::Unexpected),
             (
                 framed(b"not json"),
                 LinkError::Wire(join_wire::WireError::Malformed),
@@ -231,5 +235,49 @@ mod tests {
         let result = join_link::host(&mut a, [0; 48], &code, |_| async { true }).await;
         assert_eq!(result.err(), Some(LinkError::Unexpected));
         peer.await.unwrap();
+    }
+
+    /// The waits, as literals: ten seconds per step, five minutes for the
+    /// owner to compare the check.
+    #[test]
+    fn the_waits_are_ten_seconds_per_step_and_five_minutes_to_confirm() {
+        assert_eq!(join_link::STEP_TIMEOUT, std::time::Duration::from_secs(10));
+        assert_eq!(
+            join_link::CONFIRM_TIMEOUT,
+            std::time::Duration::from_secs(300)
+        );
+    }
+
+    /// Every refusal has words the page or the screen shows.
+    #[test]
+    fn every_link_error_says_what_happened() {
+        for (error, text) in [
+            (LinkError::Io, "the connection to the other node failed"),
+            (LinkError::Closed, "the other node closed the connection"),
+            (LinkError::Timeout, "the other node did not answer in time"),
+            (
+                LinkError::Wire(join_wire::WireError::Malformed),
+                "the join message is malformed",
+            ),
+            (
+                LinkError::Unexpected,
+                "the other node sent a step out of order",
+            ),
+            (
+                LinkError::Join(rikuri_control::join::JoinError::CodeUsed),
+                "this code has already been used",
+            ),
+            (
+                LinkError::NotConfirmed,
+                "the check was not confirmed: the join was stopped",
+            ),
+            (
+                LinkError::Refused,
+                "the new node refused the code: its screen says why (a wrong, used or \
+                 expired code, or no tries left)",
+            ),
+        ] {
+            assert_eq!(error.to_string(), text);
+        }
     }
 }

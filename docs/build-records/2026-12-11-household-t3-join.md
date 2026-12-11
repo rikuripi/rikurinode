@@ -106,6 +106,17 @@ Part 2 (`join_wire.rs`, `join_link.rs`; red `54b52eb` and `43f7823`, green `78f7
 | 32 | The host takes any step after its proof as a refusal | Survived at first | Killed by `the_host_refuses_a_step_other_than_the_joiners_proof_after_its_own` (this commit) |
 | 33 | The new node sends no proof; the check not shown on its screen | Caught | `an_honest_join_over_tls_ends_with_one_key_and_one_check` |
 
+CI's `Rust mutants (changed lines)` at `a0d760a` (run 48891496889) reported 7 missed of 111 (72 caught, 32 unviable). The owner asked (2026-12-11) that they be killed before the verifier. Each got a test, then the same mutant was run by hand (`~/.hermes/cache/scratch/join-mutants5.sh`, `mutate.sh` against `--test join --test join_wire --test join_link`); all compile. **Test-code change, with its reason:** one assertion made stricter (`a_code_and_a_session_key_are_never_printed` now compares the whole `Debug` text with `"Code(..)"` instead of only checking the digits are absent, which an empty output also passed); nothing loosened.
+
+| # | Mutant (CI's) | Result | Test that kills it |
+|---|---|---|---|
+| 34 | `join.rs:71` `Debug for Code` → `Ok(())` | Caught | `a_code_and_a_session_key_are_never_printed` |
+| 35 | `join.rs:193` `Display for JoinError` → `Ok(())` | Caught | `every_join_error_says_what_happened` (each variant's words as literals) |
+| 36, 37 | `join_link.rs:25` `CONFIRM_TIMEOUT` `5 * 60` → `5 + 60`, `5 / 60` | Caught | `the_waits_are_ten_seconds_per_step_and_five_minutes_to_confirm` (300 s as a literal) |
+| 38 | `join_link.rs:49` `Display for LinkError` → `Ok(())` | Caught | `every_link_error_says_what_happened` |
+| 39 | `join_link.rs:105` `len > MAX_BYTES` → `>=` | Caught | `the_new_node_refuses_steps_out_of_order_and_oversized_frames` (a frame of exactly 2048 bytes is read, then refused as out of order, not as too large) |
+| 40 | `join_wire.rs:57` `Display for WireError` → `Ok(())` | Caught | `every_wire_error_says_what_happened` |
+
 - **Part 2 runs** (`a07ccfd` plus the test above): `safe-run.sh cargo test --locked -p rikuri-control --test join --test join_wire --test join_link --lib` → lib 358 passed, `join` 21, `join_link` 6, `join_wire` 8, none failed; clippy with `-D warnings` clean. `join_link`'s tests run both drivers over a real loopback TLS 1.3 connection (rcgen's self-signed certificate on the new node's side, `host_client_config` on the host's), so the channel value is the real exporter value.
 - **Local full gate, first run** (at `8e37f9f`): failed at step 3, `test_debt_ratchet`: `rust_lint_allows: 14 (floor 11)`: the three new test files each opened with `#![allow(clippy::unwrap_used, clippy::expect_used)]`. **Test-code change, with its reason:** the three files now hold their tests in a `#[cfg(test)] mod tests` (as `tests/route_policy.rs` does), so clippy.toml's `allow-unwrap-in-tests` covers them with no `#[allow]`; no assertion changed (a re-indent only; the same 35 tests pass). `debt_ratchet.py` → `ok, 10 counters at their floors`.
 - **Local full gate, second run** (at `b912d69`, `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on this server, Docker available): `full-gate: all 11 steps passed`, exit 0 (the "FAILED to ..." lines in step 3 are the negative tests' expected output). CI's `Full gate (Ubuntu)` remains the reference run.

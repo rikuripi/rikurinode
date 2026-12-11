@@ -226,4 +226,26 @@ mod tests {
         host.write_all(b"x").await.unwrap();
         joiner.await.unwrap();
     }
+
+    /// Every wire refusal has words the page or the screen shows.
+    #[test]
+    fn every_wire_error_says_what_happened() {
+        for (error, text) in [
+            (
+                WireError::TooLarge,
+                "the join message is larger than 2048 bytes",
+            ),
+            (WireError::Malformed, "the join message is malformed"),
+            (
+                WireError::WrongLength,
+                "a field of the join message has the wrong length",
+            ),
+            (
+                WireError::Exporter,
+                "the TLS connection gave no exporter value",
+            ),
+        ] {
+            assert_eq!(error.to_string(), text);
+        }
+    }
 }

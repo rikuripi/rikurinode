@@ -435,10 +435,43 @@ mod tests {
     #[test]
     fn a_code_and_a_session_key_are_never_printed() {
         let right = code("98765432");
-        assert!(!format!("{right:?}").contains("9876"));
+        assert_eq!(format!("{right:?}"), "Code(..)");
         let gate = CodeGate::with_code(right.clone(), MADE);
         let (host, joiner, _, _) = keyed(CHANNEL, CHANNEL);
         let (_, key) = joiner.answer(&gate, MADE, &host.prove(&right)).unwrap();
         assert_eq!(format!("{key:?}"), "SessionKey(..)");
+    }
+
+    /// Every refusal of the protocol has words the page or the screen shows.
+    #[test]
+    fn every_join_error_says_what_happened() {
+        for (error, text) in [
+            (JoinError::Random, "the system's random source failed"),
+            (
+                JoinError::BadKey,
+                "the other node sent a key of the wrong length",
+            ),
+            (
+                JoinError::CommitMismatch,
+                "the other node's key does not match what it committed to",
+            ),
+            (
+                JoinError::KeyExchange,
+                "the other node's key is not a P-384 point",
+            ),
+            (
+                JoinError::WrongCode { tries_left: 3 },
+                "the code is wrong; 3 tries left",
+            ),
+            (JoinError::CodeUsed, "this code has already been used"),
+            (JoinError::CodeExpired, "this code has expired"),
+            (JoinError::NoTriesLeft, "this code has had its five tries"),
+            (
+                JoinError::ProofRefused,
+                "the new node did not prove the code",
+            ),
+        ] {
+            assert_eq!(error.to_string(), text);
+        }
     }
 }
