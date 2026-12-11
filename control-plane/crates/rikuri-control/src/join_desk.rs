@@ -11,6 +11,7 @@
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -235,7 +236,11 @@ pub fn bind_console(dir: &StateDir) -> io::Result<UnixListener> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    UnixListener::bind(&path)
+    let listener = UnixListener::bind(&path)?;
+    // Only the daemon's own user may ask for a code, whatever the umask (the
+    // state folder is 0700 as well).
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
 }
 
 /// Serves the screen's socket until `shutdown` completes. A connection that

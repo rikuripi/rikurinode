@@ -49,7 +49,7 @@ What each part buys, and what it does not:
 2. **The transport:** the host opens TLS to the joiner's address (typed by the owner on the host's page until task 4 finds nodes by mDNS); the joiner has no household CA yet, so the host cannot authenticate its certificate and relies on the exchange instead; both sides feed rustls's `export_keying_material` value of that connection into `join.rs` as `channel`. To check before building: whether the workspace's rustls features allow a client verifier that accepts the joiner's certificate without a new feature or dependency, and the four messages' wire format (size-capped JSON, `deny_unknown_fields`, as `message.rs`).
 3. **The joiner's side** (owner's answers 1a and 2A: the console's `JOIN`, and today's start order kept):
    - 3a. **The join desk** (`join_desk.rs`, `tests/join_desk.rs`): done this session (red `f82819c`, green `d3ad56e`). The daemon's in-memory code, armed by the screen over `join.sock`, withdrawn when the screen lets go, one join at a time, the check and each refusal sent to the screen.
-   - 3b. Not built yet: the host's join client offering ALPN `rikuri-join/1` (`join_wire::host_client_config`) and the server certificate's config accepting it (`tls.rs`); `serve_tls` handing a connection that negotiated it to the desk with the connection's exporter value; `main.rs` binding `join.sock` and serving the desk.
+   - 3b. **The join through the HTTPS port**: done this session (red `f29d0f8`, green `9f10245`). The host's join client offers only ALPN `rikuri-join/1` (`join_wire::host_client_config`), the node's TLS config accepts it after HTTP/1.1 (`tls.rs`), `serve_tls_with_join` hands such a connection to the desk with its exporter value, from loopback, link-local and private addresses only, and `main.rs` binds `join.sock` (mode 0600) and serves the desk. Until part 5, a proven code ends with a warning in the log that the node did not join (no transfer exists yet), and the screen has shown `proven`: part 5 replaces this.
    - 3c. Not built yet: the claim screen's "type JOIN to join your household" line, its code and check, and each refusal shown (`console.rs`, `main.rs`'s `claim_screen`, with a reader thread for the socket's lines). Owner directive 11 (the screen on tty1) is its own task unless this proves the smaller change.
 4. **The host's side:** "Add a node" on each signed-in node's page (owner's option A), the code typed, the check shown and confirmed, the password confirmed (D31).
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
@@ -141,6 +141,41 @@ Part 3a, the join desk (`join_desk.rs`; red `f82819c`, green `d3ad56e`):
 | 49 | The screen closing does not withdraw the code | Caught | `the_screen_asks_over_the_socket_and_holds_the_code_while_it_stays` |
 | 50 | A leftover `join.sock` kept (bind fails) | Caught | `the_screen_asks_over_the_socket_...` |
 | 51 | `proven` parsed by prefix; the newline not stripped | Caught | `the_screen_lines_round_trip` |
+
+Part 3b, the join through the HTTPS port (`serve.rs`, `tls.rs`, `join_wire.rs`, `main.rs`; red `f29d0f8`, green `9f10245`, then `a8801dc` and the socket-mode fix):
+
+- **Red** (`f29d0f8`: `serve_tls_with_join` and `join_allowed` as stubs that ignore the desk and refuse every address): `safe-run.sh cargo test --locked -p rikuri-control --test join_serve` → `test result: FAILED. 2 passed; 4 failed` (the two that passed check that the pages and a browser's HTTP/1.1 are unchanged, which the stub keeps). **Test-harness change, with its reason:** `tests/common`'s `Node` now serves its HTTPS listener through `serve_tls_with_join` with a desk, as `main.rs` does, so every existing integration test now runs against the join-capable listener (all still pass, below).
+- **Green** (`9f10245`): `join_serve` 6 passed. **Test-code change after the red commit, with its reason:** the two "closed" cases accepted only `LinkError::Closed`; on a real TCP connection the node closes with the host's commitment unread, so the host may see a reset (`Io`) instead of the end of the stream. Both mean the node closed without answering; the test now accepts either and nothing else, which still fails if the listener read the frame as a page request (the host would read an HTTP answer as a malformed step).
+- **Whole workspace** at `9f10245`: `safe-run.sh cargo test --locked --workspace --no-fail-fast` → 18 test binaries, every one `ok` (lib 358, `join` 22, `join_desk` 12, `join_link` 8, `join_serve` 6, `join_wire` 9, `sign_in` 20, `rename` 22, `smoke` 8, and the rest), exit 0; `cargo clippy --locked --workspace --all-targets -- -D warnings` clean.
+- **The socket's mode** (`a8801dc` red, then the fix): `the_screen_asks_over_the_socket_...` now asserts the socket is `0600`; red: `left: 509 right: 384` (0775 under this host's umask 002); green after `bind_console` sets `0600`. On the node the unit's `UMask=0077` and the 0700 state folder already kept it private; the explicit mode makes it hold whatever the umask.
+- **The real binary** (`~/.hermes/cache/scratch/t3-run.sh`: the debug daemon on a fresh `RIKURI_STATE_DIR`, loopback ports 18443/18080, the screen's side played by `join-sock-client.py`, which masks the code's digits):
+
+  ```text
+  srw------- join.sock
+  --- JOIN:
+  code DDDD-DDDD
+  --- HELLO:
+  refused unknown request
+  --- pages still served:
+  200 1.1
+  daemon exit=0
+  INFO rikuri_control_plane: join desk: the screen's socket socket="join.sock"
+  INFO rikuri_control::join_desk: join code armed and shown on the node's screen (never logged)
+  INFO rikuri_control::join_desk: join code withdrawn: the screen let it go
+  ```
+
+  A join over the real binary's HTTPS port waits for part 4's host side; the same path is exercised in-process by `a_host_joins_through_the_nodes_https_port` against the real composition's listener and identity.
+
+| # | Mutant of part 3b (`join-mutants8.sh`, `join-mutants9.sh`) | Result | Test that kills it, or why |
+|---|---|---|---|
+| 52 | The join's ALPN never dispatched; or every connection dispatched | Caught | `a_host_joins_through_the_nodes_https_port`; `the_pages_are_unchanged_on_the_same_port` |
+| 53 | The LAN check inverted; `join_allowed` always true, or `==` | Caught | `a_host_joins_...` (loopback refused); `a_join_is_taken_from_the_lan_and_this_machine_only` |
+| 54 | The desk not run on a join connection | Caught | `a_host_joins_...` |
+| 55 | The node's TLS config without the join's protocol | Caught | `a_host_joins_...` |
+| 56 | The join's protocol before HTTP/1.1 in the node's list | Survived at first | No client offered both, so the server's order never decided; killed by the second offer in `a_browser_still_gets_http_1_1` (the join's protocol beside HTTP/1.1 gets the pages), which pins that only a client offering the join alone reaches the desk |
+| 57 | The host's client offers no ALPN, or HTTP/1.1 as well | Caught | `a_host_joins_...` |
+
+Not testable over loopback, recorded: a join from a public address reaching `join_connection` (the unit test pins `join_allowed`, and the call is killed by mutant 53's inversion); the exporter-failure branch (rustls gives an exporter value on every TLS 1.3 connection).
 
 - **Part 2 runs** (`a07ccfd` plus the test above): `safe-run.sh cargo test --locked -p rikuri-control --test join --test join_wire --test join_link --lib` → lib 358 passed, `join` 21, `join_link` 6, `join_wire` 8, none failed; clippy with `-D warnings` clean. `join_link`'s tests run both drivers over a real loopback TLS 1.3 connection (rcgen's self-signed certificate on the new node's side, `host_client_config` on the host's), so the channel value is the real exporter value.
 - **Local full gate, first run** (at `8e37f9f`): failed at step 3, `test_debt_ratchet`: `rust_lint_allows: 14 (floor 11)`: the three new test files each opened with `#![allow(clippy::unwrap_used, clippy::expect_used)]`. **Test-code change, with its reason:** the three files now hold their tests in a `#[cfg(test)] mod tests` (as `tests/route_policy.rs` does), so clippy.toml's `allow-unwrap-in-tests` covers them with no `#[allow]`; no assertion changed (a re-indent only; the same 35 tests pass). `debt_ratchet.py` → `ok, 10 counters at their floors`.
