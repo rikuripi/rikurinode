@@ -23,6 +23,7 @@ pub mod household;
 pub mod http;
 pub mod hub;
 pub mod identity;
+pub mod join;
 pub mod limiter;
 pub mod listen;
 pub mod message;
