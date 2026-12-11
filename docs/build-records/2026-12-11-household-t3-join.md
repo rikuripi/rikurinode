@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build sessions) |
 | **Branch** | `household/t3-join` (worktree `~/wt/rikurinode-household-t3`) |
 | **Commits** | see the evidence log |
-| **Status** | IN PROGRESS: parts 1, 2 and 3a of 6 built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`; the new node's join desk `join_desk.rs`), each red first, hand-mutated, in draft PR. The owner answered the two questions before part 3 (1a and 2A, 2026-12-11). Nothing is offered to the owner yet (standing rule (a)): no route, page or console step calls this code |
+| **Status** | IN PROGRESS: parts 1, 2 and 3 of 6 built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`; the new node's join desk `join_desk.rs`, the join on the HTTPS port by ALPN, and the screen's JOIN), each red first, hand-mutated, in draft PR. The owner answered the two questions before part 3 (1a and 2A, 2026-12-11). Nothing ships yet (standing rule (a)): on this branch the screen already offers JOIN, so the PR stays a draft until parts 4 to 6 exist, because the screen's JOIN leads to an "Add a node" page part 4 builds and a proven code transfers nothing until part 5 |
 | **Change type** | feature |
 
 ## Task Contract
@@ -50,7 +50,7 @@ What each part buys, and what it does not:
 3. **The joiner's side** (owner's answers 1a and 2A: the console's `JOIN`, and today's start order kept):
    - 3a. **The join desk** (`join_desk.rs`, `tests/join_desk.rs`): done this session (red `f82819c`, green `d3ad56e`). The daemon's in-memory code, armed by the screen over `join.sock`, withdrawn when the screen lets go, one join at a time, the check and each refusal sent to the screen.
    - 3b. **The join through the HTTPS port**: done this session (red `f29d0f8`, green `9f10245`). The host's join client offers only ALPN `rikuri-join/1` (`join_wire::host_client_config`), the node's TLS config accepts it after HTTP/1.1 (`tls.rs`), `serve_tls_with_join` hands such a connection to the desk with its exporter value, from loopback, link-local and private addresses only, and `main.rs` binds `join.sock` (mode 0600) and serves the desk. Until part 5, a proven code ends with a warning in the log that the node did not join (no transfer exists yet), and the screen has shown `proven`: part 5 replaces this.
-   - 3c. Not built yet: the claim screen's "type JOIN to join your household" line, its code and check, and each refusal shown (`console.rs`, `main.rs`'s `claim_screen`, with a reader thread for the socket's lines). Owner directive 11 (the screen on tty1) is its own task unless this proves the smaller change.
+   - 3c. **The screen's JOIN**: done this session (red `00096f6`, green `d2be96b` and `11dec04`). On an unclaimed node with its identity whole, the claim screen offers "type JOIN"; JOIN opens a blocking link to the desk (`console::JoinLink`) and shows the join code, then each host's check (as `123 456`) and how each join ended; Enter stops joining and the daemon withdraws the code; no daemon, a closed link or an unknown line is shown as a problem. A claimed node never offers or accepts JOIN. The text points at "Add a node", which part 4 builds. Owner directive 11 (the screen on tty1) stays its own task: this part did not touch the units.
 4. **The host's side:** "Add a node" on each signed-in node's page (owner's option A), the code typed, the check shown and confirmed, the password confirmed (D31).
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
@@ -176,6 +176,57 @@ Part 3b, the join through the HTTPS port (`serve.rs`, `tls.rs`, `join_wire.rs`, 
 | 57 | The host's client offers no ALPN, or HTTP/1.1 as well | Caught | `a_host_joins_...` |
 
 Not testable over loopback, recorded: a join from a public address reaching `join_connection` (the unit test pins `join_allowed`, and the call is killed by mutant 53's inversion); the exporter-failure branch (rustls gives an exporter value on every TLS 1.3 connection).
+
+Part 3c, the screen's JOIN (`console.rs`, `main.rs`'s `claim_screen`; red `00096f6`, green `d2be96b`, fix `11dec04`):
+
+- **Red** (`00096f6`, stubs: `wants_join` false, `on_desk` unchanged, `JoinLink::open` refusing, no join text): `cargo test --lib console::` → `FAILED. 28 passed; 4 failed`; `--test console_join` → `FAILED. 0 passed; 2 failed`.
+- **Green** (`d2be96b`): `console::` 32 passed; `console_join` 2 passed. Then the link-drop case was made stricter (**test-code change, with its reason:** it dropped the link and the reader together, so it could not see that the reader, a clone of the socket kept by the screen's reader thread, held the socket open; it now drops the link alone and waits for the desk to withdraw the code). Red on `d2be96b`: `the desk never became armed=false`, a real defect: Enter on the screen would have left the code armed. Fix `11dec04`: `JoinLink`'s `Drop` shuts the socket down for every clone; green: `console_join` 2 passed.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings` clean (one test loop over a single element became two cases, the prompt and a claim code's screen).
+- **The real binary** (`~/.hermes/cache/scratch/t3c-run.sh`: the debug daemon on a fresh state folder, then `claim-screen` fed `JOIN`, a pause, Enter, and the end of input; the join code's digits and the CA fingerprint lines masked by the script; this host's public address replaced by `A.B.C.D` here):
+
+  ```text
+  === screen redrawn ===
+  Rikuri Node
+
+    Address:  http://A.B.C.D
+
+    Certificate fingerprint (SHA-256), to compare with your browser's.
+    It is not the claim code: never type it.
+
+    Joining your household. On a node of your household, open its page,
+    choose "Add a node", and type this code there:
+
+      Join code:  DDDD-DDDD
+
+    Both screens will then show a 6-digit check.
+
+    Press Enter to stop joining; the code then stops working.
+
+    Ctrl+Alt+F1 returns to the login screen.
+  (after Enter: the first screen again, with "type JOIN")
+  ##### claim-screen exit=0
+  INFO rikuri_control_plane: join desk: the screen's socket socket="join.sock"
+  INFO rikuri_control::join_desk: join code armed and shown on the node's screen (never logged)
+  INFO rikuri_control::join_desk: join code withdrawn: the screen let it go
+  daemon exit=0
+  ##### JOIN with the daemon stopped
+    This node could not start joining your household. Press Enter to
+    go back; type JOIN to try again.
+    the control plane's join desk could not be reached: Connection refused (os error 111)
+  ```
+
+  The first screen before JOIN showed "Already have a Rikuri household? To add this node to it, type JOIN / and press Enter." below the claim prompt.
+
+| # | Mutant of part 3c (`join-mutants10.sh`, against `--lib --test console_join`) | Result | Test that kills it |
+|---|---|---|---|
+| 58 | JOIN accepted on a claimed node; while the identity is lost; any word; only in capitals | Caught | `join_is_asked_only_on_an_unclaimed_node_with_its_identity_whole`, `join_is_not_asked_while_the_identity_is_lost` |
+| 59 | A new check keeps the last join's outcome | Caught | `the_desks_lines_build_the_join_screen` |
+| 60 | A refusal before any code shown as a join screen | Caught | `the_desks_lines_build_the_join_screen` |
+| 61 | Letting go of the link leaves the socket open; the link never sends `JOIN` | Caught | `the_screen_gets_a_code_holds_it_and_withdraws_it_by_letting_go` |
+| 62 | No JOIN offer on the claim code's screen | Caught | `the_prompt_offers_join_on_an_unclaimed_node_only` |
+| 63 | The check not grouped `123 456`; "proved" or "refused" not shown | Caught | `the_join_screen_shows_the_code_the_check_and_how_it_ended` |
+
+`main.rs`'s input loop (keys and desk lines on one channel, a link generation so a let-go link's lines are never shown) has no harness; it is exercised by the real-binary run above (JOIN, the code, Enter, the withdrawal; and no daemon).
 
 - **Part 2 runs** (`a07ccfd` plus the test above): `safe-run.sh cargo test --locked -p rikuri-control --test join --test join_wire --test join_link --lib` → lib 358 passed, `join` 21, `join_link` 6, `join_wire` 8, none failed; clippy with `-D warnings` clean. `join_link`'s tests run both drivers over a real loopback TLS 1.3 connection (rcgen's self-signed certificate on the new node's side, `host_client_config` on the host's), so the channel value is the real exporter value.
 - **Local full gate, first run** (at `8e37f9f`): failed at step 3, `test_debt_ratchet`: `rust_lint_allows: 14 (floor 11)`: the three new test files each opened with `#![allow(clippy::unwrap_used, clippy::expect_used)]`. **Test-code change, with its reason:** the three files now hold their tests in a `#[cfg(test)] mod tests` (as `tests/route_policy.rs` does), so clippy.toml's `allow-unwrap-in-tests` covers them with no `#[allow]`; no assertion changed (a re-indent only; the same 35 tests pass). `debt_ratchet.py` → `ok, 10 counters at their floors`.
