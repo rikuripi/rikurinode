@@ -48,11 +48,16 @@ mod tests {
         let (mut a, mut b) = tokio::io::duplex(8192);
         let seen = Arc::new(std::sync::Mutex::new(None));
         let seen2 = seen.clone();
-        let host = join_link::host(&mut a, [7; 48], typed, move |check| {
-            *seen2.lock().unwrap() = Some(check.to_string());
-            async { true }
-        });
-        let joiner = desk.serve(&mut b, [7; 48]);
+        // Each side owns its end, so it closes when that side is done, as a
+        // real connection does.
+        let host = async move {
+            join_link::host(&mut a, [7; 48], typed, move |check| {
+                *seen2.lock().unwrap() = Some(check.to_string());
+                async { true }
+            })
+            .await
+        };
+        let joiner = async move { desk.serve(&mut b, [7; 48]).await };
         let (h, j) = tokio::join!(host, joiner);
         let check = seen.lock().unwrap().clone();
         (h, j, check)

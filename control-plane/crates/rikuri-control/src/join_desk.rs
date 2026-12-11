@@ -1,104 +1,320 @@
 //! The new node's join desk (household plan P4; the owner's answers 1a and 2A
-//! of 2026-12-11). RED STUB: refuses everything; the tests fail as
-//! assertions. Record: docs/build-records/2026-12-11-household-t3-join.md
+//! of 2026-12-11). Typing `JOIN` on the node's screen asks the daemon, over a
+//! Unix socket in the state folder, for a join code; the daemon keeps the code
+//! only in memory, for as long as the screen holds that socket open, and
+//! streams the 6-digit check and the outcome back to the screen. A host
+//! reaches the desk over the node's HTTPS port with the ALPN protocol
+//! [`JOIN_ALPN`]. One join runs at a time; every refusal is sent to the screen
+//! in words, never swallowed.
+//! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
 use std::future::Future;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
-use tokio::io::{AsyncRead, AsyncWrite, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
+use tracing::{debug, info, warn};
 
-use crate::join::SessionKey;
-use crate::join_link::LinkError;
+use crate::join::{CodeGate, SessionKey};
+use crate::join_link::{self, LinkError};
 use crate::join_wire::CHANNEL_LEN;
 use crate::state::StateDir;
 
+/// The screen's socket, in the state folder (both units share it).
 pub const SOCKET: &str = "join.sock";
+/// The ALPN protocol a host's join client offers on the HTTPS port.
 pub const JOIN_ALPN: &[u8] = b"rikuri-join/1";
+/// The longest request line the desk reads from the screen.
 pub const MAX_REQUEST: usize = 16;
 
+/// What the desk tells the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
+    /// The join code to show, `1234-5678`.
     Code(String),
+    /// A host's 6-digit check, to compare with the host's page.
     Check(String),
+    /// A join ended without joining; why, in words.
     Refused(String),
+    /// The host proved the code: the transfer follows.
     Proven,
 }
 
 impl Screen {
+    /// One line of the socket protocol, without its newline.
     pub fn line(&self) -> String {
-        String::new()
+        match self {
+            Screen::Code(code) => format!("code {code}"),
+            Screen::Check(check) => format!("check {check}"),
+            Screen::Refused(why) => format!("refused {why}"),
+            Screen::Proven => "proven".to_owned(),
+        }
     }
 
-    pub fn parse(_line: &str) -> Option<Screen> {
-        None
+    /// Reads one line of the socket protocol; `None` for anything else.
+    pub fn parse(line: &str) -> Option<Screen> {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        if line == "proven" {
+            return Some(Screen::Proven);
+        }
+        let (word, rest) = line.split_once(' ')?;
+        match word {
+            "code" => Some(Screen::Code(rest.to_owned())),
+            "check" => Some(Screen::Check(rest.to_owned())),
+            "refused" => Some(Screen::Refused(rest.to_owned())),
+            _ => None,
+        }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeskError {
+    /// No code is shown on the node's screen.
     NotArmed,
+    /// Another join is running.
     Busy,
+    /// The clock could not be read.
     Clock,
+    /// The system's random source failed.
     Random,
     Link(LinkError),
 }
 
 impl fmt::Display for DeskError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("stub")
+        match self {
+            DeskError::NotArmed => f.write_str("no join code is shown on this node's screen"),
+            DeskError::Busy => f.write_str("another node is joining: try again when it ends"),
+            DeskError::Clock => f.write_str("this node's clock could not be read"),
+            DeskError::Random => f.write_str("the system's random source failed"),
+            DeskError::Link(e) => write!(f, "{e}"),
+        }
     }
 }
 
 impl std::error::Error for DeskError {}
 
-pub struct JoinDesk;
+struct Armed {
+    gate: CodeGate,
+    screen: mpsc::UnboundedSender<Screen>,
+    busy: AtomicBool,
+}
 
+/// The daemon's desk: at most one armed code.
+pub struct JoinDesk {
+    slot: Mutex<Option<Arc<Armed>>>,
+    now: fn() -> Option<u64>,
+}
+
+/// The screen's hold on an armed code: dropping it disarms the code, unless a
+/// later `arm` already replaced it.
 pub struct Ticket {
+    desk: Arc<JoinDesk>,
+    armed: Arc<Armed>,
+    /// The code, then each check and outcome, for the screen.
     pub screen: mpsc::UnboundedReceiver<Screen>,
 }
 
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let mut slot = self.desk.slot.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_some_and(|a| Arc::ptr_eq(a, &self.armed)) {
+            *slot = None;
+            info!("join code withdrawn: the screen let it go");
+        }
+    }
+}
+
+struct Running<'a>(&'a AtomicBool);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 impl JoinDesk {
-    pub fn new(_now: fn() -> Option<u64>) -> Arc<JoinDesk> {
-        Arc::new(JoinDesk)
+    /// `now` reads the clock in seconds since 1970 (`None`: unreadable).
+    pub fn new(now: fn() -> Option<u64>) -> Arc<JoinDesk> {
+        Arc::new(JoinDesk {
+            slot: Mutex::new(None),
+            now,
+        })
     }
 
+    /// A new code for the screen; it replaces any code shown before. The
+    /// ticket's first message is the code.
     pub fn arm(self: &Arc<Self>) -> Result<Ticket, DeskError> {
-        Err(DeskError::Random)
+        let now = (self.now)().ok_or(DeskError::Clock)?;
+        let gate = CodeGate::new(now).map_err(|_| DeskError::Random)?;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let _ = tx.send(Screen::Code(gate.code().display()));
+        let armed = Arc::new(Armed {
+            gate,
+            screen: tx,
+            busy: AtomicBool::new(false),
+        });
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(armed.clone());
+        info!("join code armed and shown on the node's screen (never logged)");
+        Ok(Ticket {
+            desk: self.clone(),
+            armed,
+            screen: rx,
+        })
     }
 
+    /// Whether a code is armed.
     pub fn armed(&self) -> bool {
-        false
+        self.slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 
+    /// Runs the new node's side of one join on `stream`, whose TLS exporter
+    /// value is `channel`. The screen sees the check and the outcome.
     pub async fn serve<S>(
         &self,
-        _stream: &mut S,
-        _channel: [u8; CHANNEL_LEN],
+        stream: &mut S,
+        channel: [u8; CHANNEL_LEN],
     ) -> Result<SessionKey, DeskError>
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        Err(DeskError::NotArmed)
+        let armed = self
+            .slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .ok_or(DeskError::NotArmed)?;
+        if armed.busy.swap(true, Ordering::SeqCst) {
+            let _ = armed.screen.send(Screen::Refused(
+                "another node tried to join while a join was running: it was refused".to_owned(),
+            ));
+            return Err(DeskError::Busy);
+        }
+        let _running = Running(&armed.busy);
+        let now = self.now;
+        let screen = armed.screen.clone();
+        // An unreadable clock reads as 0, before the code was made: the gate
+        // refuses the code as expired (fail closed).
+        let result = join_link::joiner(
+            stream,
+            channel,
+            &armed.gate,
+            move || now().unwrap_or(0),
+            move |check| {
+                let _ = screen.send(Screen::Check(check.to_string()));
+            },
+        )
+        .await;
+        match result {
+            Ok(key) => {
+                let _ = armed.screen.send(Screen::Proven);
+                info!("join: the host proved the code");
+                Ok(key)
+            }
+            Err(e) => {
+                let _ = armed.screen.send(Screen::Refused(e.to_string()));
+                warn!(error = %e, "join refused");
+                Err(DeskError::Link(e))
+            }
+        }
     }
 }
 
+/// Binds the screen's socket in the state folder, replacing a leftover one.
 pub fn bind_console(dir: &StateDir) -> io::Result<UnixListener> {
-    UnixListener::bind(dir.path(SOCKET))
+    let path = dir.path(SOCKET);
+    match std::fs::remove_file(&path) {
+        Ok(()) => debug!("removed a leftover join socket"),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    UnixListener::bind(&path)
 }
 
+/// Serves the screen's socket until `shutdown` completes. A connection that
+/// sends `JOIN` gets a code and holds it while it stays open.
 pub async fn serve_console(
-    _listener: UnixListener,
-    _desk: Arc<JoinDesk>,
+    listener: UnixListener,
+    desk: Arc<JoinDesk>,
     shutdown: impl Future<Output = ()>,
 ) {
-    shutdown.await;
+    let mut shutdown = std::pin::pin!(shutdown);
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    tokio::spawn(console_connection(stream, desk.clone()));
+                }
+                Err(e) => {
+                    warn!(error = %e, "join socket: accept failed");
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            },
+            () = &mut shutdown => break,
+        }
+    }
 }
 
+async fn write_line(stream: &mut (impl AsyncWrite + Unpin), screen: &Screen) -> io::Result<()> {
+    stream
+        .write_all(format!("{}\n", screen.line()).as_bytes())
+        .await?;
+    stream.flush().await
+}
+
+async fn console_connection(stream: UnixStream, desk: Arc<JoinDesk>) {
+    let (read, mut write) = stream.into_split();
+    let mut read = BufReader::new(read.take(MAX_REQUEST as u64));
+    let mut line = String::new();
+    match read.read_line(&mut line).await {
+        Ok(_) if line.trim().eq_ignore_ascii_case("JOIN") => {}
+        Ok(_) => {
+            let _ = write_line(&mut write, &Screen::Refused("unknown request".to_owned())).await;
+            return;
+        }
+        Err(e) => {
+            warn!(error = %e, "join socket: reading the request failed");
+            return;
+        }
+    }
+    let mut ticket = match desk.arm() {
+        Ok(ticket) => ticket,
+        Err(e) => {
+            warn!(error = %e, "join code not armed");
+            let _ = write_line(&mut write, &Screen::Refused(e.to_string())).await;
+            return;
+        }
+    };
+    let mut rest = read.into_inner();
+    let mut byte = [0u8; 1];
+    loop {
+        tokio::select! {
+            next = ticket.screen.recv() => {
+                let Some(screen) = next else { return };
+                if let Err(e) = write_line(&mut write, &screen).await {
+                    debug!(error = %e, "join socket: the screen went away");
+                    return;
+                }
+            }
+            // The screen closing (or sending anything more) withdraws the code.
+            _ = rest.read(&mut byte) => return,
+        }
+    }
+}
+
+/// The screen's side: connects to the daemon's socket in `dir` and asks for a
+/// code. Read the answers with [`Screen::parse`], line by line.
 pub async fn ask(dir: &Path) -> io::Result<BufReader<UnixStream>> {
-    Ok(BufReader::new(UnixStream::connect(dir.join(SOCKET)).await?))
+    let mut stream = UnixStream::connect(dir.join(SOCKET)).await?;
+    stream.write_all(b"JOIN\n").await?;
+    stream.flush().await?;
+    Ok(BufReader::new(stream))
 }
