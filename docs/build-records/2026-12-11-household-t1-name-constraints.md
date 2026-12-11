@@ -76,7 +76,7 @@ Also recorded here, as the owner asked, because every remaining task follows it:
 - Docs changed with it: THREAT_MODEL T28, the plan's §8 row 1, and README's names paragraph (it states which names the certificate carries; outside the original file list, the knowledge-layer rule requires it).
 
 ## Skipped items — visible, never silent (repair 1)
-- CI's `Rust mutants (changed lines)` on the repaired head is the required mutation run; not yet observed when this was written.
+- CI's `Rust mutants (changed lines)` on the repaired head is the required mutation run: observed at `e1aa4ca` after this was first written, 28 caught, 2 unviable (compile errors, reproduced), 0 missed (E12).
 
 ## Evidence log
 
@@ -251,3 +251,44 @@ full-gate: all 11 steps passed
 ```
 
 CI's `Full gate (Ubuntu)` and `Rust mutants (changed lines)` on the repaired head are the reference; not yet observed when this was written.
+
+E12. CI's `Rust mutants (changed lines)` at `e1aa4ca` (run 48843219921, conclusion `success`, head SHA `e1aa4ca92ab3686c2aa1a5aae73050c59d1ae8ec`): 30 mutants, 28 caught, 2 unviable, 0 missed, 0 timeout. Its `outcomes.json` (artifact `mutants-out`, downloaded with `gh run download 48843219921 -n mutants-out`, sha256 `109d4783…7e6d`) is kept as [evidence/2026-12-11-household-t1/ci-mutants-48843219921-outcomes.json](evidence/2026-12-11-household-t1/ci-mutants-48843219921-outcomes.json). Added after verifier round 2 returned NOT YET PROVEN only because the two unviable mutants could not be inspected (`~/reviews/rikurinode/pr217-e1aa4ca92-r2.md`). No code changed.
+
+The two unviable mutants, from `unviable.txt`; `outcomes.json` records each as `"summary": "Unviable"`, failing in the `Build` phase (`cargo test --no-run --verbose --workspace --locked`, exit 101, 0.95 s), before any test ran:
+
+```
+crates/rikuri-control/src/tls.rs:246:5: replace household_constraints -> NameConstraints with Default::default()
+crates/rikuri-control/src/tls.rs:422:5: replace load -> Result<Identity, TlsError> with Ok(Default::default())
+```
+
+The artifact holds no build logs, so the cause was reproduced here: each mutant's own CI diff (`diff/…line_246_col_5.diff`, `diff/…line_422_col_5.diff`) applied with `patch` to `tls.rs` at `e1aa4ca`, `cargo test --no-run --workspace --locked --offline`, the file restored after each (script `$TMPDIR/mut217/repro.sh`; worktree clean afterwards):
+
+```
+=== mutant ...line_246_col_5.diff
+error[E0277]: the trait bound `NameConstraints: Default` is not satisfied
+   --> crates/rikuri-control/src/tls.rs:246:5
+exit(cargo test --no-run)=101
+=== mutant ...line_422_col_5.diff
+error[E0277]: the trait bound `tls::Identity: Default` is not satisfied
+   --> crates/rikuri-control/src/tls.rs:422:8
+exit(cargo test --no-run)=101
+worktree restored: clean
+```
+
+Both are unviable because the return types have no `Default` (rcgen's `NameConstraints`, and `Identity`, which holds a rustls `ServerConfig`), not for an environmental reason. What they stand for is still tested:
+
+- `household_constraints` giving no constraints: two hand mutants that compile, run against the workspace's `cargo test --locked --offline --no-fail-fast` in `safe-run.sh` at `e1aa4ca` (script `$TMPDIR/mut217/hand.sh`, file restored after each, worktree clean afterwards). Both fail as test assertions, not compile errors:
+
+```
+=== hand mutant: household_constraints -> empty NameConstraints (what Default would be)
+test tls::tests::a_new_ca_carries_critical_name_constraints ... FAILED
+test tls::tests::the_household_ca_signs_only_household_names ... FAILED
+test result: FAILED. 314 passed; 2 failed; ...
+=== hand mutant: household_constraints -> DNS names only, no IP ranges
+test tls::tests::the_household_ca_signs_only_household_names ... FAILED
+test result: FAILED. 315 passed; 1 failed; ...
+```
+
+- `load`: CI caught both of its mutants on changed lines (`tls.rs:454:47` and `tls.rs:457:52`, `delete !`, in `caught.txt`). A `load` returning a default identity cannot be written at all, so no test is needed for that.
+
+Mutation result for this head: no missed or timed-out mutant; both unviable ones are compile errors, confirmed above.
