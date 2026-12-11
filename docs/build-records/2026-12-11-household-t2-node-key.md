@@ -5,8 +5,8 @@
 | **Date** | 2026-12-11 |
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
 | **Branch** | `household/t2-node-key` (worktree `~/wt/rikurinode-household-t2`) |
-| **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `c809d1c` (red), `8c52e1b` (implementation), `10816a2`, `9e9699f` (docs), `80f6588` (two test repairs from hand mutants), `04e1579`, and this record update |
+| **Status** | PR #218 (draft), waiting for CI and the independent verifier |
 | **Change type** | feature |
 
 ## Task Contract
@@ -67,7 +67,7 @@ N/A: a feature, not a defect fix. The standing rule's "red tests first" is met b
 
 ## 5. Close Out
 
-- [ ] Full gate: see the evidence log.
+- [x] Full gate: passed locally at `04e1579`, all 11 steps (evidence log); CI on the PR head is the reference.
 - [x] Scrap sweep: none (new modules only).
 - [ ] Reviewed per `REVIEW.md`: by the conductor's verifier.
 - [x] Lesson loop: N/A (no repeated mistake).
@@ -172,3 +172,17 @@ Each with the skill's `mutate.sh` (exact text replaced once, the file restored a
 | B1 | `node-key.der` not a first-start file | caught |
 
 CI's `Rust mutants (changed lines)` is the required mutation evidence; its result on the PR head is for the conductor's verify step.
+
+### Local full gate (2026-12-11, at `04e1579`, clean tree)
+
+`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` in the worktree, on this server (no live node; Docker through the repo's scripts only): all 11 steps ran here, exit 0.
+
+```text
+smoke: RESULT PASS 29/29 checks
+== 10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)
+advisories ok, bans ok, licenses ok, sources ok
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+```
+
+Step 11 only warns by design and could not read the audit's last run here (no token in the gate's environment). CI's `Full gate (Ubuntu)` on the PR head stays the reference run.
