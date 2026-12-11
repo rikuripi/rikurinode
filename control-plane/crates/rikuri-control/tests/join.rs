@@ -46,6 +46,12 @@ fn an_honest_join_shows_the_same_check_and_ends_with_the_same_key() {
 
 #[test]
 fn the_check_is_six_digits_with_leading_zeros() {
+    for _ in 0..20 {
+        six_digits_once();
+    }
+}
+
+fn six_digits_once() {
     let (host, _joiner, _, _) = {
         let (host, commit) = join::host_start(CHANNEL).unwrap();
         let (joiner, offer) = join::joiner_start(CHANNEL, &commit).unwrap();
