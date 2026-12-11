@@ -13,14 +13,14 @@
 //! P-256, still read and used, and its server certificates get P-384 keys.
 
 use std::fmt;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, RwLock};
 
 use base64ct::{Base64, Encoding};
 use rcgen::{
-    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
-    Issuer, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256, PKCS_ECDSA_P384_SHA384,
-    SignatureAlgorithm,
+    BasicConstraints, CertificateParams, CidrSubnet, DistinguishedName, DnType,
+    ExtendedKeyUsagePurpose, GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose,
+    NameConstraints, PKCS_ECDSA_P256_SHA256, PKCS_ECDSA_P384_SHA384, SignatureAlgorithm,
 };
 use rustls::ServerConfig;
 use rustls::server::{ClientHello, ResolvesServerCert};
@@ -206,6 +206,7 @@ fn ca_params() -> CertificateParams {
     dn.push(DnType::CommonName, CA_NAME);
     params.distinguished_name = dn;
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.name_constraints = Some(household_constraints());
     params.key_usages = vec![
         KeyUsagePurpose::KeyCertSign,
         KeyUsagePurpose::CrlSign,
@@ -215,28 +216,83 @@ fn ca_params() -> CertificateParams {
 }
 
 /// The household's shared name (D29, P2): in every server certificate from
-/// the first on, so one CA install covers it wherever it is hosted.
+/// the first on, so one CA install covers it wherever it is hosted. The node
+/// answers to it only when it hosts it (household task 4), not before.
 pub const HOUSEHOLD_NAME: &str = "rikuri.local";
 
-/// Whether `ip` lies inside the household CA's permitted address ranges.
-pub fn in_household(_ip: IpAddr) -> bool {
-    false
+/// The DNS names a household CA may vouch for (D29, P1): `.local` and the
+/// names under it, and `localhost`, which every certificate names and which
+/// no other machine can answer for.
+const HOUSEHOLD_DNS: [&str; 2] = ["local", "localhost"];
+
+/// The addresses a household CA may vouch for (D29, P1): loopback and the
+/// private and link-local ranges a household's network uses. One table feeds
+/// both the CA's constraints and [`in_household`], so they cannot drift.
+const HOUSEHOLD_RANGES: [(IpAddr, u8); 8] = [
+    (IpAddr::V4(Ipv4Addr::new(127, 0, 0, 0)), 8),
+    (IpAddr::V4(Ipv4Addr::new(10, 0, 0, 0)), 8),
+    (IpAddr::V4(Ipv4Addr::new(172, 16, 0, 0)), 12),
+    (IpAddr::V4(Ipv4Addr::new(192, 168, 0, 0)), 16),
+    (IpAddr::V4(Ipv4Addr::new(169, 254, 0, 0)), 16),
+    (IpAddr::V6(Ipv6Addr::LOCALHOST), 128),
+    (IpAddr::V6(Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 0)), 7),
+    (IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0)), 10),
+];
+
+/// The household CA's name constraints (RFC 5280 §4.2.1.10; rcgen marks them
+/// critical): a client that enforces them refuses a certificate it signs for
+/// any other name, so a stolen node's CA key cannot pose as a public site.
+fn household_constraints() -> NameConstraints {
+    let dns = HOUSEHOLD_DNS
+        .iter()
+        .map(|name| GeneralSubtree::DnsName((*name).to_owned()));
+    let ips = HOUSEHOLD_RANGES
+        .iter()
+        .map(|(ip, prefix)| GeneralSubtree::IpAddress(CidrSubnet::from_addr_prefix(*ip, *prefix)));
+    NameConstraints {
+        permitted_subtrees: dns.chain(ips).collect(),
+        excluded_subtrees: Vec::new(),
+    }
 }
 
-/// The log line for a LAN address left out of the certificate.
-pub fn left_out_message(_ip: IpAddr) -> String {
-    String::new()
+/// Whether `ip` lies inside one of the household CA's permitted ranges.
+pub fn in_household(ip: IpAddr) -> bool {
+    HOUSEHOLD_RANGES
+        .iter()
+        .any(|(net, prefix)| match (net, ip) {
+            (IpAddr::V4(net), IpAddr::V4(ip)) => {
+                let mask = u32::MAX.checked_shl(32 - u32::from(*prefix)).unwrap_or(0);
+                u32::from(ip) & mask == u32::from(*net)
+            }
+            (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                let mask = u128::MAX.checked_shl(128 - u32::from(*prefix)).unwrap_or(0);
+                u128::from(ip) & mask == u128::from(*net)
+            }
+            _ => false,
+        })
 }
 
-/// The names the server certificate carries: the node's names, the loopback
-/// addresses and, when it has one, the node's LAN address (a browser reaches
-/// the node by it where `.local` does not resolve), sorted, so the same set
-/// always compares equal.
+/// The log line for a LAN address left out of the certificate: one outside
+/// the CA's ranges would make a client that enforces them refuse the whole
+/// certificate.
+pub fn left_out_message(ip: IpAddr) -> String {
+    format!(
+        "TLS identity: the LAN address {ip} is outside the household's private ranges; \
+         the certificate leaves it out, so open the node by its name"
+    )
+}
+
+/// The names the server certificate carries: the node's names,
+/// [`HOUSEHOLD_NAME`], the loopback addresses and, when it has one inside the
+/// household's ranges, the node's LAN address (a browser reaches the node by
+/// it where `.local` does not resolve), sorted, so the same set always
+/// compares equal.
 pub fn san_names(names: &Names, lan: Option<IpAddr>) -> Vec<String> {
     let mut all: Vec<String> = names.iter().map(str::to_owned).collect();
+    all.push(HOUSEHOLD_NAME.to_owned());
     all.push("127.0.0.1".to_owned());
     all.push("::1".to_owned());
-    if let Some(ip) = lan {
+    if let Some(ip) = lan.filter(|ip| in_household(*ip)) {
         all.push(ip.to_string());
     }
     all.sort();
@@ -363,6 +419,9 @@ pub fn load(
             false,
         ),
         _ => {
+            if let Some(ip) = lan.filter(|ip| !in_household(*ip)) {
+                tracing::warn!("{}", left_out_message(ip));
+            }
             let key = KeyPair::generate_for(NEW_KEYS)?;
             let mut params = CertificateParams::new(wanted.clone())?;
             let mut dn = DistinguishedName::new();
@@ -477,7 +536,13 @@ mod tests {
         }
         assert_eq!(
             id.server_meta.names,
-            ["127.0.0.1", "::1", "localhost", "rikuri01.local"]
+            [
+                "127.0.0.1",
+                "::1",
+                "localhost",
+                "rikuri.local",
+                "rikuri01.local"
+            ]
         );
         assert_eq!(
             id.server_meta.not_after_unix - id.server_meta.not_before_unix,
@@ -930,6 +995,7 @@ mod tests {
                 "192.168.1.20",
                 "::1",
                 "localhost",
+                "rikuri.local",
                 "rikuri01.local"
             ]
         );
@@ -1141,7 +1207,7 @@ mod tests {
     /// Names a client trusting only the household CA accepts in a certificate
     /// it signs, one name per certificate: `.local`, `localhost`, loopback
     /// and the private ranges, edges included.
-    const INSIDE: [&str; 17] = [
+    const INSIDE: [&str; 18] = [
         "rikuri.local",
         "rikuri01.local",
         "anything.local",
@@ -1159,6 +1225,7 @@ mod tests {
         "fc00::1",
         "fdff:ffff::1",
         "fe80::1",
+        "febf::1",
     ];
 
     /// Names it refuses: public names, look-alikes, and every address just
@@ -1179,7 +1246,7 @@ mod tests {
         "100.64.0.1",
         "2001:db8::1",
         "fe00::1",
-        "febf::1",
+        "fec0::1",
     ];
 
     #[test]
@@ -1242,7 +1309,14 @@ mod tests {
             let ip: IpAddr = outside.parse().unwrap();
             let scratch = Scratch::new();
             let dir = StateDir::open(&scratch.0).unwrap();
-            let id = load_or_create(&dir, &names(), Some(ip), now()).unwrap();
+            let mut made = None;
+            let log = crate::names::tests::logged(|| {
+                made = Some(load_or_create(&dir, &names(), Some(ip), now()).unwrap());
+            });
+            let id = made.unwrap();
+            assert_eq!(log.lines().count(), 1, "{log}");
+            assert!(log.trim_start().starts_with("WARN"), "{log}");
+            assert!(log.contains(&left_out_message(ip)), "{log}");
             assert!(
                 !id.server_meta.names.contains(&outside.to_owned()),
                 "{:?}",
@@ -1252,6 +1326,13 @@ mod tests {
             assert!(verifies(&id.ca_der, &id.server_der, "rikuri.local"));
             assert!(!verifies(&id.ca_der, &id.server_der, outside));
         }
+        // An address inside the ranges is named, and logs nothing.
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let log = crate::names::tests::logged(|| {
+            load_or_create(&dir, &names(), Some(LAN), now()).unwrap();
+        });
+        assert_eq!(log, "");
         assert_eq!(
             left_out_message("203.0.113.7".parse().unwrap()),
             "TLS identity: the LAN address 203.0.113.7 is outside the household's private \

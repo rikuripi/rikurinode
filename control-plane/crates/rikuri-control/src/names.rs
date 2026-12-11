@@ -294,7 +294,7 @@ fn valid_name(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn names() -> Names {
@@ -543,7 +543,7 @@ mod tests {
     }
 
     /// What `f` logs, without time or colour, one event per line.
-    fn logged(f: impl FnOnce()) -> String {
+    pub(crate) fn logged(f: impl FnOnce()) -> String {
         #[derive(Clone)]
         struct Buffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
         impl std::io::Write for Buffer {
