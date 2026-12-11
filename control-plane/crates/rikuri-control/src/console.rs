@@ -5,10 +5,13 @@
 //! hash is kept. Record: docs/build-records/2026-11-06-5c1-control-plane-on-node.md
 
 use std::fmt::Write as _;
+use std::io::BufReader;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::os::unix::net::UnixStream;
 
 use crate::claim::{self, Code};
 use crate::identity;
+use crate::join_desk;
 use crate::owner;
 use crate::pass;
 use crate::random;
@@ -34,6 +37,58 @@ pub enum Shown {
     /// A new CA, just made by `NEW`: its fingerprint, to compare once the
     /// owner has installed it again.
     IdentityMade(String),
+    /// Joining a household (household task 3; owner's answer 1a): the code
+    /// the daemon armed, and what the join desk reported since.
+    Join(JoinView),
+    /// `JOIN` was typed but the join desk could not be asked, or it went
+    /// away; why, in full.
+    JoinProblem(String),
+}
+
+/// The screen while joining.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinView {
+    /// `1234-5678`.
+    pub code: String,
+    /// A host's 6-digit check, once one arrived.
+    pub check: Option<String>,
+    /// How the last join ended, if it did.
+    pub outcome: Option<JoinOutcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinOutcome {
+    Refused(String),
+    Proven,
+}
+
+/// Whether a typed line asks to join a household: `JOIN` (any case, spaces
+/// around it aside) on a node with no owner and its identity whole. On a
+/// claimed node it stays what any line is there: Enter.
+pub fn wants_join(dir: &StateDir, typed: &str) -> bool {
+    let _ = (dir, typed);
+    false
+}
+
+/// What the screen shows after one line from the join desk.
+pub fn on_desk(shown: Shown, line: join_desk::Screen) -> Shown {
+    let _ = line;
+    shown
+}
+
+/// The screen's side of the join desk, blocking (the claim screen has no
+/// async runtime): asks for a code; dropping it withdraws the code.
+pub struct JoinLink {
+    _stream: UnixStream,
+}
+
+impl JoinLink {
+    /// Connects to the daemon's socket in `dir` and asks for a code; the
+    /// reader yields the desk's lines.
+    pub fn open(dir: &StateDir) -> std::io::Result<(JoinLink, BufReader<UnixStream>)> {
+        let _ = dir;
+        Err(std::io::Error::other("not built"))
+    }
 }
 
 /// The CA certificate's SHA-256 fingerprint, as a browser shows it.
@@ -204,6 +259,7 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
             let _ = writeln!(s, "  {why}");
         }
+        Shown::Join(_) | Shown::JoinProblem(_) => {}
     }
     s.push('\n');
     s.push_str("  Ctrl+Alt+F1 returns to the login screen.\n");
@@ -612,5 +668,156 @@ mod tests {
         assert!(text.contains("new certificate"), "{text}");
         assert!(text.contains("00:11:22:33"), "{text}");
         assert!(text.contains("install it again"), "{text}");
+    }
+
+    // ---- household task 3: JOIN at the screen (owner's answer 1a) ---------
+
+    fn joining(check: Option<&str>, outcome: Option<JoinOutcome>) -> Shown {
+        Shown::Join(JoinView {
+            code: "1234-5678".to_owned(),
+            check: check.map(str::to_owned),
+            outcome,
+        })
+    }
+
+    #[test]
+    fn join_is_asked_only_on_an_unclaimed_node_with_its_identity_whole() {
+        let (_scratch, dir) = open();
+        for typed in ["JOIN\n", "join", "  Join  \n"] {
+            assert!(wants_join(&dir, typed), "{typed:?}");
+        }
+        for typed in ["", "\n", "JOINT", "JO IN", "join now", "NEW"] {
+            assert!(!wants_join(&dir, typed), "{typed:?}");
+        }
+        claimed(&dir);
+        assert!(!wants_join(&dir, "JOIN"), "a claimed node never joins");
+    }
+
+    #[test]
+    fn join_is_not_asked_while_the_identity_is_lost() {
+        let (_scratch, dir) = open();
+        let _ = lost(&dir);
+        assert!(!wants_join(&dir, "JOIN"));
+    }
+
+    fn view(shown: &Shown) -> JoinView {
+        match shown {
+            Shown::Join(view) => view.clone(),
+            other => panic!("not the join screen: {other:?}"),
+        }
+    }
+
+    fn problem(shown: &Shown) -> String {
+        match shown {
+            Shown::JoinProblem(why) => why.clone(),
+            other => panic!("not a join problem: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_desks_lines_build_the_join_screen() {
+        use crate::join_desk::Screen;
+        let shown = on_desk(Shown::Prompt, Screen::Code("1234-5678".to_owned()));
+        assert_eq!(view(&shown), view(&joining(None, None)));
+        let shown = on_desk(shown, Screen::Check("012345".to_owned()));
+        assert_eq!(view(&shown), view(&joining(Some("012345"), None)));
+        let shown = on_desk(
+            shown,
+            Screen::Refused("the code is wrong; 4 tries left".to_owned()),
+        );
+        assert_eq!(
+            view(&shown),
+            view(&joining(
+                Some("012345"),
+                Some(JoinOutcome::Refused(
+                    "the code is wrong; 4 tries left".to_owned()
+                ))
+            ))
+        );
+        // A new attempt's check replaces the last outcome.
+        let shown = on_desk(shown, Screen::Check("999999".to_owned()));
+        assert_eq!(view(&shown), view(&joining(Some("999999"), None)));
+        let shown = on_desk(shown, Screen::Proven);
+        assert_eq!(
+            view(&shown),
+            view(&joining(Some("999999"), Some(JoinOutcome::Proven)))
+        );
+        // A refusal before any code (the desk could not arm one) is a problem.
+        assert_eq!(
+            problem(&on_desk(
+                Shown::Prompt,
+                Screen::Refused("this node's clock could not be read".to_owned())
+            )),
+            "this node's clock could not be read"
+        );
+        // A check or an outcome with no code shown is not trusted as one.
+        let _ = problem(&on_desk(Shown::Prompt, Screen::Check("123456".to_owned())));
+        let _ = problem(&on_desk(Shown::Prompt, Screen::Proven));
+    }
+
+    #[test]
+    fn the_prompt_offers_join_on_an_unclaimed_node_only() {
+        for shown in [Shown::Prompt] {
+            let text = render(Some(LAN), &made(), &shown);
+            assert!(text.contains("type JOIN"), "{text}");
+        }
+        for shown in [Shown::Claimed, Shown::IdentityLost] {
+            let text = render(Some(LAN), &made(), &shown);
+            assert!(!text.contains("JOIN"), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_join_screen_shows_the_code_the_check_and_how_it_ended() {
+        let text = render(Some(LAN), &made(), &joining(None, None));
+        assert!(text.contains("Join code:  1234-5678"), "{text}");
+        assert!(text.contains("Add a node"), "{text}");
+        assert!(text.contains("Press Enter to stop joining"), "{text}");
+        assert!(!text.contains("Check:"), "{text}");
+        assert!(!text.contains("Claim code:"), "{text}");
+
+        let text = render(Some(LAN), &made(), &joining(Some("012345"), None));
+        assert!(text.contains("Check:  012 345"), "{text}");
+        assert!(text.contains("only if"), "{text}");
+
+        let refused = JoinOutcome::Refused("the code is wrong; 4 tries left".to_owned());
+        let text = render(Some(LAN), &made(), &joining(Some("012345"), Some(refused)));
+        assert!(
+            text.contains("refused: the code is wrong; 4 tries left"),
+            "{text}"
+        );
+
+        let text = render(
+            Some(LAN),
+            &made(),
+            &joining(Some("012345"), Some(JoinOutcome::Proven)),
+        );
+        assert!(text.contains("proved the code"), "{text}");
+
+        let text = render(
+            Some(LAN),
+            &made(),
+            &Shown::JoinProblem("no daemon".to_owned()),
+        );
+        assert!(text.contains("could not start joining"), "{text}");
+        assert!(text.contains("no daemon"), "{text}");
+        assert!(text.contains("Press Enter"), "{text}");
+    }
+
+    #[test]
+    fn every_join_screen_is_plain_ascii_that_fits_eighty_columns() {
+        for shown in [
+            joining(None, None),
+            joining(Some("012345"), None),
+            joining(Some("012345"), Some(JoinOutcome::Proven)),
+            joining(Some("012345"), Some(JoinOutcome::Refused("x".to_owned()))),
+            Shown::JoinProblem("x".to_owned()),
+        ] {
+            let text = render(Some(LAN), &made(), &shown);
+            assert!(text.is_ascii(), "{text}");
+            for line in text.lines() {
+                assert!(line.len() <= 80, "{} columns: {line}", line.len());
+            }
+        }
     }
 }
