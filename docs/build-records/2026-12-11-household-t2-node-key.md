@@ -42,7 +42,7 @@
 - [x] One sentence: a node key per node, a checked household registry, and a fail-closed message check, with no sender yet.
 - [x] Blast radius: the state folder gains `node-key.der` at the next start of every node (and a node started before gets one); `boot` gains one step; no route, page or API changes; no existing file is rewritten.
 - [x] Current behaviour: no node key, no registry, no node-to-node message (plan §3, "Peers"; `git grep -n 'node_key\|household.json'` on `origin/main` at `9ed399e` finds nothing in `control-plane/`).
-- [x] Files and order: red tests with refusing stubs (commit `c809d1c`), then the implementation (`8c52e1b`), then the docs.
+- [x] Files and order: red tests with refusing stubs (commit `c809d1c`), then the implementation (`8c52e1b`), the docs, then two test repairs from hand mutants (`80f6588`, reasons in the mutant table).
 - [x] Riskiest step: deciding when a key may be made (a quiet re-make would let a node change identity under its household); covered by the boot and node-key tests and the real-daemon run.
 - [x] Verification: Task Contract "Done when".
 
@@ -133,3 +133,42 @@ the node key was made
 ```
 
 (The last `0`: no `node-key.der` was made. Step 3 deletes the key by hand to stand for a node started before this change.)
+
+### Hand mutants (2026-12-11, at `9e9699f`, in a copy of the worktree)
+
+Each with the skill's `mutate.sh` (exact text replaced once, the file restored after), killed when `safe-run.sh cargo test -p rikuri-control --lib --locked --offline --no-fail-fast` failed. Every mutant compiles (each replaces a condition with `false`, a bound with `+ 1` or `<`, a statement with nothing, or a value with another of its type; the workspace denies no rustc warning, so an unused constant left behind is not a compile error).
+
+| # | Mutant | Result |
+|---|---|---|
+| H1 | this node not refused as a peer (`uuid == self.me` → `false`) | caught |
+| H2 | a removed node accepted as a peer | caught |
+| H3 | the registry's version unchecked | caught |
+| H4 | the 64-node cap off by one | caught |
+| H5 | UUIDs unchecked | caught |
+| H6 | node names unchecked | caught |
+| H7 | join number 0 allowed | caught |
+| H8 | a key checked by length only | caught |
+| H9 | the `04` prefix check removed | **survived**: redundant with ring's own check; the check is removed and `a_key_in_another_form_is_refused` pins every form ring refuses (other prefixes, a real compressed point, 96 and 98 bytes, empty, an all-zero point), commit `80f6588` |
+| H10 | the on-curve check off (`… .is_ok() \|\| true`) | caught |
+| H11-H13 | a UUID, a join number, a key listed twice | caught (each) |
+| H14 | this node's key not compared with `node-key.der` | caught |
+| H15 | this node listed as removed allowed | caught |
+| M1 | the 64 KiB cap off | caught |
+| M2 | the nonce's form unchecked | caught |
+| M3 | a bad signature accepted (`.or(Ok(()))`) | caught |
+| M4 | the domain-separation prefix dropped (`&CONTEXT[..0]`) | caught |
+| M5 | the recipient unchecked | caught |
+| M6, M7 | the window one second wider, back and ahead | caught (each) |
+| M8 | the clock-behind check off | caught |
+| M9 | nonces pruned one second early (`<` for `<=`) | caught |
+| M10 | nonces never pruned | caught |
+| M11 | a replay accepted (the `return` removed) | caught |
+| M12 | the 4096 cap off by one | caught |
+| M13 | the latest accepted time not kept | caught |
+| M14 | the seen-list lock removed | caught in the batch run, but **survived** three runs of `message::` alone: the first concurrency test passed because racing writers collide on the shared temporary file and only one is accepted. The test now asserts that every other copy is refused as `Replayed`, over 20 rounds of 8 threads behind a barrier (`80f6588`); with the lock removed it failed in 3 of 3 runs (`1 failed` each), and the real code passed 3 of 3 (60 rounds) |
+| M15 | the window 61 s for 60 | caught |
+| K1 | the registry ignored when making a key | caught |
+| K2 | the key on disk ignored (always made anew) | caught |
+| B1 | `node-key.der` not a first-start file | caught |
+
+CI's `Rust mutants (changed lines)` is the required mutation evidence; its result on the PR head is for the conductor's verify step.
