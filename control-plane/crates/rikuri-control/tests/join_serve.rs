@@ -71,15 +71,23 @@ mod tests {
         node.stop().await;
     }
 
+    /// The node closed the join connection without answering a step: the
+    /// host sees the end of the stream, or a reset when the node closed with
+    /// the host's commitment unread. A page server reading the frame as a
+    /// request would answer instead (a malformed step, not a closed one).
+    fn assert_closed(error: Option<LinkError>) {
+        assert!(
+            matches!(error, Some(LinkError::Closed | LinkError::Io)),
+            "{error:?}"
+        );
+    }
+
     #[tokio::test]
     async fn a_join_with_no_code_on_the_screen_is_closed() {
         let node = Node::start().await;
         let mut tls = connect(node.https).await.unwrap();
         let code = Code::parse("12345678").unwrap();
-        assert_eq!(
-            host_join(&mut tls, &code).await.err(),
-            Some(LinkError::Closed)
-        );
+        assert_closed(host_join(&mut tls, &code).await.err());
         node.stop().await;
     }
 
@@ -103,10 +111,7 @@ mod tests {
         let mut ticket = desk.arm().unwrap();
         let code = code_of(&ticket.screen.recv().await.unwrap());
         let mut tls = connect(addr).await.unwrap();
-        assert_eq!(
-            host_join(&mut tls, &code).await.err(),
-            Some(LinkError::Closed)
-        );
+        assert_closed(host_join(&mut tls, &code).await.err());
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
         node.stop().await;

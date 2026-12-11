@@ -25,6 +25,7 @@ use tracing::{debug, info, warn};
 
 use crate::http::Peer;
 use crate::join_desk::JoinDesk;
+use crate::join_wire::{self, JOIN_ALPN};
 use crate::trust;
 
 /// A TLS handshake that takes longer than this is dropped.
@@ -56,10 +57,10 @@ pub async fn serve_tls_with_join(
     serve_tls_inner(listener, tls, router, Some(desk), shutdown).await
 }
 
-/// Whether a join may come from `peer`: the household is one LAN.
+/// Whether a join may come from `peer`: the household is one LAN, so this
+/// machine, the link and the private ranges, never a public address.
 pub fn join_allowed(peer: IpAddr) -> bool {
-    let _ = peer;
-    false
+    trust::classify(peer) != trust::Trust::Public
 }
 
 async fn serve_tls_inner(
@@ -69,11 +70,11 @@ async fn serve_tls_inner(
     desk: Option<Arc<JoinDesk>>,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    let _ = desk;
     let acceptor = TlsAcceptor::from(tls);
     accept_loop(listener, shutdown, move |stream, peer, watcher| {
         let acceptor = acceptor.clone();
         let router = router.clone();
+        let desk = desk.clone();
         async move {
             let tls = match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
                 Ok(Ok(tls)) => tls,
@@ -86,10 +87,50 @@ async fn serve_tls_inner(
                     return;
                 }
             };
+            if tls.get_ref().1.alpn_protocol() == Some(JOIN_ALPN) {
+                join_connection(tls, peer, desk).await;
+                return;
+            }
             serve_connection(TokioIo::new(tls), peer, router, watcher).await;
         }
     })
     .await
+}
+
+/// A connection that negotiated the join's protocol: never read as a page
+/// request. Refused (closed, and logged) without a desk, from outside the
+/// LAN, or without an exporter value; otherwise the desk runs the join and
+/// tells the screen.
+async fn join_connection(
+    mut tls: tokio_rustls::server::TlsStream<TcpStream>,
+    peer: SocketAddr,
+    desk: Option<Arc<JoinDesk>>,
+) {
+    let class = trust::classify(peer.ip());
+    let Some(desk) = desk else {
+        warn!(peer = %class, "join refused: this listener takes no join");
+        return;
+    };
+    if !join_allowed(peer.ip()) {
+        warn!(peer = %class, "join refused: it came from outside the home network");
+        return;
+    }
+    let channel = match join_wire::channel(tls.get_ref().1) {
+        Ok(channel) => channel,
+        Err(e) => {
+            warn!(peer = %class, error = %e, "join refused");
+            return;
+        }
+    };
+    match desk.serve(&mut tls, channel).await {
+        // The transfer of the household under this key is part 5 of task 3:
+        // until it exists, no node joins, and the log says so.
+        Ok(_key) => warn!(
+            peer = %class,
+            "join: the host proved the code, but this build does not receive a household: the node did not join"
+        ),
+        Err(e) => warn!(peer = %class, error = %e, "join refused"),
+    }
 }
 
 /// Serves `router` in the clear on `listener` until `shutdown` completes: the

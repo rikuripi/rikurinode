@@ -20,8 +20,8 @@ use rikuri_control::config::{Config, ConfigError};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, identity, node_key, owner, plain_router,
-    serve_plain, serve_tls, smoke,
+    address, api_router, boot, claim, console, heartbeat, identity, join_desk, node_key, owner,
+    plain_router, serve_plain, serve_tls_with_join, smoke,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -186,7 +186,24 @@ fn run() -> Result<(), Box<dyn Error>> {
             heartbeat::EVERY,
             wait(stopped.clone()),
         ));
-        let api = serve_tls(https, booted.identity.config.clone(), api_router(booted.app.clone()), wait(stopped.clone()));
+        // The join desk (household task 3): the screen asks it for a join
+        // code over a socket in the state folder; a host reaches it on the
+        // HTTPS port by the join's ALPN protocol.
+        let desk = join_desk::JoinDesk::new(status::unix_now);
+        let console_socket = join_desk::bind_console(&StateDir::open(&config.state_dir)?)?;
+        info!(socket = join_desk::SOCKET, "join desk: the screen's socket");
+        tokio::spawn(join_desk::serve_console(
+            console_socket,
+            desk.clone(),
+            wait(stopped.clone()),
+        ));
+        let api = serve_tls_with_join(
+            https,
+            booted.identity.config.clone(),
+            api_router(booted.app.clone()),
+            desk,
+            wait(stopped.clone()),
+        );
         match plain {
             Some(listener) => {
                 // The redirect names the port really bound: the configured

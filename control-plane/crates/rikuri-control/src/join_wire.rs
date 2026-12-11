@@ -200,7 +200,10 @@ pub fn host_client_config() -> Arc<ClientConfig> {
                 .with_no_client_auth()
         });
     match config {
-        Ok(config) => Arc::new(config),
+        Ok(mut config) => {
+            config.alpn_protocols = vec![JOIN_ALPN.to_vec()];
+            Arc::new(config)
+        }
         // ring's provider supports TLS 1.3; the tests build this on every run.
         Err(e) => unreachable!("ring's provider refused TLS 1.3: {e}"),
     }
