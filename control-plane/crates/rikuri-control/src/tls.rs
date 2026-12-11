@@ -214,6 +214,20 @@ fn ca_params() -> CertificateParams {
     params
 }
 
+/// The household's shared name (D29, P2): in every server certificate from
+/// the first on, so one CA install covers it wherever it is hosted.
+pub const HOUSEHOLD_NAME: &str = "rikuri.local";
+
+/// Whether `ip` lies inside the household CA's permitted address ranges.
+pub fn in_household(_ip: IpAddr) -> bool {
+    false
+}
+
+/// The log line for a LAN address left out of the certificate.
+pub fn left_out_message(_ip: IpAddr) -> String {
+    String::new()
+}
+
 /// The names the server certificate carries: the node's names, the loopback
 /// addresses and, when it has one, the node's LAN address (a browser reaches
 /// the node by it where `.local` does not resolve), sorted, so the same set
@@ -1078,5 +1092,193 @@ mod tests {
         assert_eq!(body.len(), 3, "{text}");
         assert_eq!(body[0].len(), 64);
         assert_eq!(body[2].len(), 136 - 128);
+    }
+
+    // D29 household task 1 (P1, P2): the household CA's name constraints and
+    // `rikuri.local` in every server certificate.
+
+    /// A server certificate for exactly `sans`, signed by the CA in `dir`,
+    /// as a thief holding the CA key could make one.
+    fn signed_for(dir: &StateDir, sans: &[&str]) -> Vec<u8> {
+        let ca_key = read_ca_key(&dir.read(CA_KEY).unwrap().unwrap()).unwrap();
+        let key = KeyPair::generate_for(NEW_KEYS).unwrap();
+        let mut params =
+            CertificateParams::new(sans.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+                .unwrap();
+        params.is_ca = IsCa::ExplicitNoCa;
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        params.use_authority_key_identifier_extension = true;
+        params.not_before = now() - Duration::minutes(5);
+        params.not_after = now() + Duration::days(30);
+        params
+            .signed_by(&key, &Issuer::new(ca_params(), ca_key))
+            .unwrap()
+            .der()
+            .to_vec()
+    }
+
+    /// The name constraints extension's identifier (2.5.29.30), then
+    /// `critical: TRUE`.
+    const CRITICAL_NAME_CONSTRAINTS: &[u8] = &[0x06, 0x03, 0x55, 0x1D, 0x1E, 0x01, 0x01, 0xFF];
+
+    #[test]
+    fn a_new_ca_carries_critical_name_constraints() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let id = load_or_create(&dir, &names(), None, now()).unwrap();
+        assert!(holds(&id.ca_der, CRITICAL_NAME_CONSTRAINTS));
+        // The owner's new CA (#186 H8) is a household CA too.
+        assert!(dir.remove(CA_KEY).unwrap());
+        recreate_ca(&dir, now()).unwrap();
+        let remade = dir.read(CA_CERT).unwrap().unwrap();
+        assert!(holds(&remade, CRITICAL_NAME_CONSTRAINTS));
+        // The server certificate is no CA and carries none.
+        let again = load(&dir, &names(), None, now()).unwrap();
+        assert!(!holds(&again.server_der, CRITICAL_NAME_CONSTRAINTS));
+    }
+
+    /// Names a client trusting only the household CA accepts in a certificate
+    /// it signs, one name per certificate: `.local`, `localhost`, loopback
+    /// and the private ranges, edges included.
+    const INSIDE: [&str; 17] = [
+        "rikuri.local",
+        "rikuri01.local",
+        "anything.local",
+        "localhost",
+        "127.0.0.1",
+        "127.255.255.254",
+        "10.0.0.1",
+        "10.255.255.254",
+        "172.16.0.1",
+        "172.31.255.254",
+        "192.168.0.1",
+        "192.168.255.254",
+        "169.254.0.1",
+        "::1",
+        "fc00::1",
+        "fdff:ffff::1",
+        "fe80::1",
+    ];
+
+    /// Names it refuses: public names, look-alikes, and every address just
+    /// outside a permitted range.
+    const OUTSIDE: [&str; 16] = [
+        "example.com",
+        "bank.com",
+        "rikuri.local.example.com",
+        "evillocal",
+        "localhost.example.com",
+        "8.8.8.8",
+        "11.0.0.1",
+        "9.255.255.255",
+        "172.15.255.255",
+        "172.32.0.1",
+        "192.169.0.1",
+        "169.255.0.1",
+        "100.64.0.1",
+        "2001:db8::1",
+        "fe00::1",
+        "febf::1",
+    ];
+
+    #[test]
+    fn the_household_ca_signs_only_household_names() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let id = load_or_create(&dir, &names(), None, now()).unwrap();
+        for name in INSIDE {
+            let der = signed_for(&dir, &[name]);
+            assert!(verifies(&id.ca_der, &der, name), "inside: {name}");
+        }
+        for name in OUTSIDE {
+            let der = signed_for(&dir, &[name]);
+            assert!(!verifies(&id.ca_der, &der, name), "outside: {name}");
+        }
+        // One outside name spoils the whole certificate, its inside names too:
+        // why the server certificate never carries one.
+        let mixed = signed_for(&dir, &["rikuri01.local", "8.8.8.8"]);
+        assert!(!verifies(&id.ca_der, &mixed, "rikuri01.local"));
+    }
+
+    #[test]
+    fn in_household_matches_the_constraints() {
+        for name in INSIDE.iter().chain(OUTSIDE.iter()) {
+            if let Ok(ip) = name.parse::<IpAddr>() {
+                assert_eq!(
+                    in_household(ip),
+                    INSIDE.contains(name),
+                    "{name}: in_household and the CA's constraints disagree"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_server_certificate_names_rikuri_local() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let id = load_or_create(&dir, &names(), Some(LAN), now()).unwrap();
+        assert!(
+            id.server_meta.names.contains(&HOUSEHOLD_NAME.to_owned()),
+            "{:?}",
+            id.server_meta
+        );
+        assert!(verifies(&id.ca_der, &id.server_der, "rikuri.local"));
+        // And after a re-issue for a new address.
+        let meta = refresh(&dir, &names(), Some(LAN2), now(), &id.current)
+            .unwrap()
+            .expect("a new address re-issues");
+        assert!(meta.names.contains(&HOUSEHOLD_NAME.to_owned()), "{meta:?}");
+        assert!(verifies(&id.ca_der, &id.current.der(), "rikuri.local"));
+        // The name is in the certificate only: the node does not answer to
+        // it until it hosts it (task 4).
+        assert!(!names().host_allowed("rikuri.local"));
+    }
+
+    #[test]
+    fn an_address_outside_the_household_is_left_out_and_the_rest_serves() {
+        for outside in ["100.64.0.5", "203.0.113.7"] {
+            let ip: IpAddr = outside.parse().unwrap();
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            let id = load_or_create(&dir, &names(), Some(ip), now()).unwrap();
+            assert!(
+                !id.server_meta.names.contains(&outside.to_owned()),
+                "{:?}",
+                id.server_meta
+            );
+            assert!(verifies(&id.ca_der, &id.server_der, "rikuri01.local"));
+            assert!(verifies(&id.ca_der, &id.server_der, "rikuri.local"));
+            assert!(!verifies(&id.ca_der, &id.server_der, outside));
+        }
+        assert_eq!(
+            left_out_message("203.0.113.7".parse().unwrap()),
+            "TLS identity: the LAN address 203.0.113.7 is outside the household's private \
+             ranges; the certificate leaves it out, so open the node by its name"
+        );
+    }
+
+    /// A CA made before D29 has no constraints. It stays whole and is used;
+    /// its server certificates name `rikuri.local` too.
+    #[test]
+    fn a_ca_from_before_without_constraints_stays_and_is_used() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let key = KeyPair::generate_for(NEW_KEYS).unwrap();
+        let mut params = ca_params();
+        params.name_constraints = None;
+        params.not_before = now() - Duration::minutes(5);
+        params.not_after = now() + Duration::days(CA_DAYS);
+        let old = params.self_signed(&key).unwrap().der().to_vec();
+        assert!(!holds(&old, CRITICAL_NAME_CONSTRAINTS));
+        dir.write(CA_KEY, &key.serialize_der()).unwrap();
+        dir.write(CA_CERT, &old).unwrap();
+        assert_eq!(ca_problem(&dir).unwrap(), None);
+        let id = load_or_create(&dir, &names(), Some(LAN), now()).unwrap();
+        assert!(!id.ca_created);
+        assert_eq!(id.ca_der, old);
+        assert!(verifies(&old, &id.server_der, "rikuri.local"));
+        assert!(verifies(&old, &id.server_der, "192.168.1.20"));
     }
 }
