@@ -5,7 +5,7 @@
 | **Date** | 2026-12-11 |
 | **Author / session** | Claude (Opus 5.5, Hermes conductor build session on the VPS) for the owner |
 | **Branch** | `plan/multi-node-https`, from `main` at `615573d`; worktree `/home/hermes/wt/rikurinode-multi-node-https` |
-| **Commits** | (filled at close-out) |
+| **Commits** | `e512beb` (the proposal), then this record's evidence commit |
 | **Status** | IN PROGRESS: proposal written, waiting for the owner's review |
 | **Change type** | plan proposal (docs only) |
 
@@ -76,10 +76,14 @@ Implementation details that change no funds, data or authority (accepted here, n
 - [x] Links and anchors in the changed files resolve (command and output in the evidence log).
 - [x] D29's row has the table header's `|` count (5 = 5).
 - [x] `git diff --check` clean; `python3 scripts/quality/repo_hygiene.py` (evidence log).
-- [ ] Local full gate (evidence log; CI's `Full gate (Ubuntu)` is the authority).
+- [x] Local full gate: all 11 steps passed at `e512beb` (evidence log; CI's `Full gate (Ubuntu)` is the authority).
 - [ ] CI `Full gate (Ubuntu)` on the PR head: Not yet proven.
 - [ ] Verifier pass (run by the conductor, not the builder): Not yet proven.
 
 ## Evidence log
 
-(Appended as the checks run.)
+- 2026-12-11, links and anchors (a scratch checker using GitHub's anchor rules, run on the three changed files): `checked 13 relative links, 0 bad`.
+- D29's row: 5 `|` characters, the same as the header `| | Decision | Options and their costs | Recommended |`.
+- `git diff --check`: clean. `python3 scripts/quality/repo_hygiene.py` with the files staged: exit 0. The pre-commit hook's gitleaks: "no leaks found".
+- Local full gate at `e512beb`, run from the worktree as `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` (Docker available on this host, no live node): steps 1 to 11 ran; the output ends `full-gate: all 11 steps passed`, exit 0. Step 11 warned "advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked" (it only warns). `ui/dist` copied from the main checkout before the run; step 8 rebuilt it.
+- PR: #216 (draft), https://github.com/rikuripi/rikurinode/pull/216.
