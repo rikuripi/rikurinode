@@ -173,6 +173,12 @@ mod tests {
             join_hello::admit(&members, &joiner).unwrap().as_str(),
             "rikuri03"
         );
+        // A name read in another case is the same name.
+        let members = [member(&uuid(1), "RIKURI01", &point(), 1, false)];
+        assert_eq!(
+            join_hello::admit(&members, &joiner).unwrap().as_str(),
+            "rikuri02"
+        );
     }
 
     #[test]
@@ -204,6 +210,29 @@ mod tests {
             NotAdmitted::KeyInUse("rikuri05".to_owned()).to_string(),
             "this node's key is already rikuri05's in your household"
         );
+    }
+
+    // `admit` compares listed keys as strings; that is the same as comparing
+    // keys only because standard base64 as base64ct reads it has one
+    // spelling per key. Pin that: the unused bits set is refused.
+    #[test]
+    fn a_key_has_one_base64_spelling() {
+        let key = point();
+        let text = Base64::encode_string(&key);
+        assert!(
+            text.ends_with("=="),
+            "97 bytes end in one byte and two pads"
+        );
+        let mut other = text.clone().into_bytes();
+        let at = other.len() - 3;
+        // The last character before the pads carries 4 unused bits.
+        let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let index = alphabet.iter().position(|c| *c == other[at]).unwrap();
+        other[at] = alphabet[index ^ 1];
+        let other = String::from_utf8(other).unwrap();
+        assert_ne!(other, text);
+        assert!(Base64::decode_vec(&other).is_err(), "{other}");
+        assert_eq!(Base64::decode_vec(&text).unwrap(), key);
     }
 
     #[test]
