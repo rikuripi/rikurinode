@@ -111,20 +111,20 @@ impl HostJoins {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .ok_or(HostError::NoCheck)?;
-        if !matches!(*attempt.state.borrow(), HostState::Check(_)) {
-            return Err(HostError::NoCheck);
-        }
+        // The answer's sender exists only while a check is shown: it is put
+        // there when the check is, and taken by the first answer.
         let answer = attempt
             .answer
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take()
             .ok_or(HostError::NoCheck)?;
-        answer.send(same).map_err(|_| HostError::NoCheck)?;
+        // Shown before the answer is sent: once sent, the attempt may end at
+        // once, and its end must not be overwritten.
         if same {
             attempt.state.send_replace(HostState::Confirmed);
         }
-        Ok(())
+        answer.send(same).map_err(|_| HostError::NoCheck)
     }
 }
 

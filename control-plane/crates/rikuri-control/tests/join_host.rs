@@ -62,6 +62,12 @@ mod tests {
         };
         assert_eq!(ticket.screen.recv().await, Some(Screen::Check(check)));
         host.confirm(true).unwrap();
+        // The page shows the answer at once, never the check again.
+        assert!(
+            matches!(*rx.borrow(), HostState::Confirmed | HostState::Proven),
+            "{:?}",
+            *rx.borrow()
+        );
         assert_eq!(settled(&mut rx, true).await, HostState::Proven);
         assert_eq!(ticket.screen.recv().await, Some(Screen::Proven));
         node.stop().await;
@@ -163,6 +169,64 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    /// While connecting there is no check to answer.
+    #[tokio::test]
+    async fn no_answer_is_taken_while_connecting() {
+        // Accepts the connection and never speaks TLS.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = silent.local_addr().unwrap();
+        let held = tokio::spawn(async move {
+            let (_tcp, _) = silent.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        });
+        let host = HostJoins::new();
+        let rx = host
+            .start(addr.to_string(), Code::parse("12345678").unwrap())
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(*rx.borrow(), HostState::Connecting);
+        assert_eq!(host.confirm(true).err(), Some(HostError::NoCheck));
+        held.abort();
+    }
+
+    /// A TLS server that negotiates no join protocol (not a Rikuri node, or
+    /// one too old to take joins) is refused before any step is sent.
+    #[tokio::test]
+    async fn a_server_that_does_not_take_joins_is_refused_in_words() {
+        use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        let cert = rcgen::generate_simple_self_signed(vec!["old.local".to_owned()]).unwrap();
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
+        let chain = vec![CertificateDer::from(cert.cert.der().to_vec())];
+        let config = std::sync::Arc::new(
+            rustls::ServerConfig::builder()
+                .with_no_client_auth()
+                .with_single_cert(chain, key)
+                .unwrap(),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut tls = tokio_rustls::TlsAcceptor::from(config)
+                .accept(tcp)
+                .await
+                .unwrap();
+            let mut byte = [0u8; 1];
+            // Nothing may arrive: the host refuses before sending a step.
+            let read = tokio::io::AsyncReadExt::read(&mut tls, &mut byte).await;
+            matches!(read, Ok(0) | Err(_))
+        });
+        let host = HostJoins::new();
+        let mut rx = host
+            .start(addr.to_string(), Code::parse("12345678").unwrap())
+            .unwrap();
+        let HostState::Refused(why) = settled(&mut rx, false).await else {
+            panic!("not refused")
+        };
+        assert_eq!(why, format!("the node at {addr} does not take joins"));
+        assert!(server.await.unwrap(), "the host sent a step");
     }
 
     #[test]
