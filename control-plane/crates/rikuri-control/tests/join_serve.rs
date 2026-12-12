@@ -14,7 +14,7 @@ mod tests {
     use std::sync::Arc;
 
     use rikuri_control::join::Code;
-    use rikuri_control::join_desk::{JoinDesk, Screen};
+    use rikuri_control::join_desk::{self, Ended, JoinDesk, Screen};
     use rikuri_control::join_link::{self, LinkError};
     use rikuri_control::join_wire::{self, JOIN_ALPN};
     use rikuri_control::{api_router, join_allowed, serve_tls};
@@ -222,6 +222,38 @@ mod tests {
             on_host.peer_key(&uuid).unwrap(),
             node.booted.node_key.public()
         );
+        // The desk says the node joined, for the daemon to start again
+        // under the household's CA (part 5c (a)).
+        let desk = node.desk.clone();
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            join_desk::until_joined(desk, std::future::pending()),
+        )
+        .await
+        .expect("the desk never said the node joined");
+        assert_eq!(ended, Ended::Joined(added.clone()));
+        // Started again on the same folder, as the daemon does then: it
+        // serves under the household's CA, with a certificate issued by it.
+        let old_ca = node.booted.identity.ca_der.clone();
+        let node = node.restart().await;
+        assert_eq!(
+            Some(node.booted.identity.ca_der.clone()),
+            host.read(tls::CA_CERT).unwrap()
+        );
+        assert_ne!(node.booted.identity.ca_der, old_ca);
+        assert!(node.booted.identity.server_issued, "no certificate issued");
+        node.stop().await;
+    }
+
+    /// A stop wins over a join, and nothing joined means the desk waits.
+    #[tokio::test]
+    async fn the_desk_says_joined_only_after_an_install_and_a_stop_wins() {
+        let node = Node::start().await;
+        let waited =
+            tokio::time::timeout(std::time::Duration::from_millis(300), node.desk.joined()).await;
+        assert!(waited.is_err(), "joined with nothing installed");
+        let ended = join_desk::until_joined(node.desk.clone(), async {}).await;
+        assert_eq!(ended, Ended::Stopped);
         node.stop().await;
     }
 
@@ -267,6 +299,10 @@ mod tests {
         assert!(!rikuri_control::owner::exists(
             &StateDir::open(&node.scratch.0).unwrap()
         ));
+        // Nothing installed: the daemon is not told to start again.
+        let waited =
+            tokio::time::timeout(std::time::Duration::from_millis(300), node.desk.joined()).await;
+        assert!(waited.is_err(), "joined after a refused transfer");
         node.stop().await;
     }
 

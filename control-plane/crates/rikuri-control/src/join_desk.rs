@@ -130,6 +130,28 @@ pub struct JoinDesk {
     /// The node's state folder, whose owner refuses every join; `None` only
     /// for a desk made by [`JoinDesk::new`], which tests of the protocol use.
     state: Option<StateDir>,
+    /// The household name, once this node installed a household: the
+    /// daemon then starts again under the household's CA.
+    joined: tokio::sync::watch::Sender<Option<NodeName>>,
+}
+
+/// How [`until_joined`] ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// This node installed a household under this name: start again.
+    Joined(NodeName),
+    /// The daemon is stopping.
+    Stopped,
+}
+
+/// Waits until this node installed a household, or `stop` completes. A stop
+/// wins when both are ready.
+pub async fn until_joined(desk: Arc<JoinDesk>, stop: impl Future<Output = ()>) -> Ended {
+    tokio::select! {
+        biased;
+        () = stop => Ended::Stopped,
+        name = desk.joined() => Ended::Joined(name),
+    }
 }
 
 /// The screen's hold on an armed code: dropping it disarms the code, unless a
@@ -167,6 +189,7 @@ impl JoinDesk {
             slot: Mutex::new(None),
             now,
             state: None,
+            joined: tokio::sync::watch::channel(None).0,
         })
     }
 
@@ -177,7 +200,24 @@ impl JoinDesk {
             slot: Mutex::new(None),
             now,
             state: Some(dir),
+            joined: tokio::sync::watch::channel(None).0,
         })
+    }
+
+    /// Completes with the household name once this node installed a
+    /// household through this desk; never before.
+    pub async fn joined(&self) -> NodeName {
+        let mut rx = self.joined.subscribe();
+        loop {
+            if let Some(name) = rx.borrow_and_update().clone() {
+                return name;
+            }
+            if rx.changed().await.is_err() {
+                // The sender is this desk's own field: never while `self`
+                // lives.
+                std::future::pending::<()>().await;
+            }
+        }
     }
 
     /// Whether the node has an owner. `owner.json` is what makes a node
