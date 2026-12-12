@@ -49,7 +49,7 @@ Written 2026-12-12 for the session that builds it; builder-level choices, each t
 
 1. **When:** only after both code proofs passed, on the same TLS connection, both sides holding the 32-byte session key `K`. Each message is sealed with AES-256-GCM (ring `aead`) under a key per direction from HKDF-SHA-384 over `K` (labels `rikuri-join-transfer-v1 host` / `... joiner`), a 96-bit counter nonce per direction, the message kind as additional data; size-capped JSON with `deny_unknown_fields`, as `join_wire.rs`. A message that does not open, or comes out of order, ends the join on both sides with words.
 2. **Joiner → host, `Hello`:** its node id (`node-uuid.json`, `node_id.rs`, the registry's `uuid`) and its node key's public point.
-3. **Host:** refuses a node id or key already in its registry (not removed); picks the next free name (`rikuriNN`, the lowest number no member uses); writes its registry first, the new member marked pending (a new field in task 2's registry format: a versioned format change, with `household::check`'s tests) (a host with no registry yet first writes itself as member 1); a write failure ends the join, said on the page.
+3. **Host:** refuses a node id or key already in its registry (not removed); picks the next free name (`rikuriNN`, the lowest number no member uses); writes its registry first, the new member marked pending (a new field in task 2's registry format: a versioned format change, with `household::check`'s tests) (a host with no registry yet first writes itself as member 1); a write failure ends the join, said on the page. (Built 2026-12-12, the checks only: a removed member's id or key is refused too, see part 5c's second piece in the evidence log; the write is not built yet.)
 4. **Host → joiner, `Household`:** the household CA certificate and key, `owner.json` (the password hash only, never the password), the registry, the name given.
 5. **Joiner, before writing anything:** refuses if it now has an owner (5a, looked at again here), if the CA's key does not match its certificate, is not P-384 or not name-constrained, or if the registry does not pass `household::check` with this node's id and key; then replaces `ca.key.der`/`ca.crt.der`, deletes `server.crt.der`, `server.key.der` and `server.json` (re-issued under the new CA: a new key invalidates what the old one signed), writes `owner.json` and `household.json` last, deletes `claim.json`, sets its name, and sends `Installed`. A cut before `household.json` leaves a node that boots under the household CA without a registry: it is still unclaimed only if `owner.json` was not written, so the order and its crash cases need their own tests and a run on the real binary.
 6. **Host, on `Installed`:** marks the member joined (no longer pending) and the page says the node was added, with its new name and address; without `Installed` the page says it was not added and the pending member stays visible until "Remove a lost node" (task 6) or a later join of the same node replaces it.
@@ -71,7 +71,7 @@ Tests to write first: an honest transfer between two nodes over loopback TLS (th
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
    - 5a. **A node with an owner joins nothing**, refused by the daemon itself: done (red `57c7c5f`, green `ef61c50`).
    - 5b. **A lost or damaged node key is answered, never a stop** (the common core: the plain port's `503` with `x-rikuri-node-key`, the screen, the greenboot check, the boot once the key is whole): done (red `675b97f`, `90b0ed0`, `eddd3a6`; green `1874eca`, `c2808ea`, `ce00b17`). The recovery at the screen, asked in the handoff of 2026-12-12 and answered (below): done (red `b678da6`, green `95cf6a2`).
-   - 5c. **The transfer itself** (spec §0c): its sealed channel done (red `468b047`, green `6d60481`, known answer `719234c`); the messages, the writes on both sides, the re-issue and the name not started.
+   - 5c. **The transfer itself** (spec §0c): its sealed channel done (red `468b047`, green `6d60481`, known answer `719234c`); the new node's `Hello` and the host's admission done (`join_hello.rs`, red `5a4ca55`, green `ad0e1a4`); the host's registry write, the `Household` and `Installed` messages, the joiner's checks and writes, the re-issue and the name not started.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
 
 ## Open owner questions (asked 2026-12-12, after part 5b)
@@ -545,3 +545,27 @@ INFO rikuri_control_plane: node identity: ... instance=21da77b76d22414d... ca_fi
 | 88c | The check: a damaged key never wrong | Caught | the same |
 
 `after_left` and its test (`after_leave_nothing_typed_arms_a_code_until_the_daemon_has_started_over`) were written in the green commit, not before it: the race (Enter on the "left" screen arming a claim code before the daemon's first start, which would then find its identity lost) was found while writing the "left" screen's text. Mutants 87e and 87f are its red evidence.
+
+- **Local full gate, fifth run** (at `fbb8eca`, part 5b's recovery in, `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on this server): `full-gate: all 11 steps passed`, exit 0; Playwright `723 passed (2.9m)`; the Rust test step's binaries all `ok` (among them `key_lost` 15, the library 378); the image tests in step 3; the advisory-audit warning is the no-token case. Log `~/.hermes/cache/scratch/t3-gate5.log`. CI's `Full gate (Ubuntu)` remains the reference run. The commits after it add part 5c's hello (below) and record lines.
+
+Part 5c, second piece: the new node's `Hello` and the host's admission (`join_hello.rs`, spec §0c items 2 and 3's checks; red `5a4ca55`, green `ad0e1a4`):
+
+- **What it is:** `seal_hello` (the new node) seals `{uuid, key}` as kind `hello` (its `node-uuid.json` id and its node key's point in standard base64); `open_hello` (the host) opens it on the channel and refuses, with words, JSON that is not exactly that shape, an id that is not a version-4 UUID, a key that is not standard base64 or not a P-384 point (`household::is_p384_point`, now `pub(crate)`). `admit(members, joiner)` refuses an id already listed (`this node is already in your household, as <name>`) or a key already listed, removed members included, and otherwise gives the lowest `rikuri01`..`rikuri99` no member has in any case (a removed member keeps its name until task 6 takes its entry out); with all 99 taken, `NoName` with words. Nothing calls it yet and nothing writes the registry: no behaviour of the node changed.
+- **Builder's choice, listed in the PR under "please confirm":** the draft spec (item 3) said "already in its registry (not removed)"; a removed member's id is refused too, because `household::check` refuses an id listed twice, and a node that left gets a new id and key from `LEAVE`. Keys are compared as their base64 strings, which equals comparing keys only because base64ct reads one spelling per key; `a_key_has_one_base64_spelling` pins that.
+- **Red** (`5a4ca55`: `open_hello` refused everything, `admit` always gave `rikuri01`): `safe-run.sh cargo test --locked -p rikuri-control --test join_hello` → `FAILED. 0 passed; 6 failed`.
+- **Green** (`ad0e1a4`): `--test join_hello` 7 passed (the seventh, `a_key_has_one_base64_spelling`, and the upper-case name case were added in the green commit, as the comparisons were settled); clippy with `-D warnings` clean.
+
+| # | Mutant of part 5c's hello (`hello-mutants.sh`, strict, `--test join_hello` unfiltered) | Result | Test that kills it |
+|---|---|---|---|
+| 89a | `open_hello` opens another kind | Caught | `the_hello_opens_on_the_host_as_the_new_node_sent_it` |
+| 89b | The UUID not checked | Caught | `a_hello_that_is_not_one_is_refused_with_words` |
+| 89c | The key's curve not checked | Caught | the same |
+| 89d | `seal_hello` seals another kind | Caught | `the_hello_opens_...` |
+| 89e | The key sealed in unpadded base64 | Caught | the same |
+| 89f | An id already listed admitted | Caught | `a_node_or_key_already_listed_is_not_admitted` |
+| 89g | A key already listed admitted | Caught | the same |
+| 89h | Names in another case not the same | Caught | `the_lowest_name_no_member_has_is_given` |
+| 89i | A used name given | Caught | the same; `with_every_name_taken_none_is_given` |
+| 89j | Always the first name | Caught | the same |
+| 89k | The member's name not said (id) | Caught | `a_node_or_key_already_listed_...` |
+| 89l | The member's name not said (key) | Caught | the same |
