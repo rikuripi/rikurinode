@@ -7,6 +7,7 @@
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -62,6 +63,43 @@ impl fmt::Display for HostError {
 
 impl std::error::Error for HostError {}
 
+/// Why a typed address is not one a join may go to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetError {
+    /// Not an IP address, with or without a port.
+    NotAnAddress,
+    /// An address outside the home network.
+    NotHomeNetwork,
+}
+
+impl fmt::Display for TargetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TargetError::NotAnAddress => f.write_str(
+                "type the address the new node's screen shows, for example 192.168.1.23",
+            ),
+            TargetError::NotHomeNetwork => {
+                f.write_str("a node can be added only from an address on your home network")
+            }
+        }
+    }
+}
+
+impl std::error::Error for TargetError {}
+
+/// The port a new node takes joins on: its HTTPS port.
+pub const JOIN_PORT: u16 = 443;
+
+/// The address the owner typed, as the new node's screen shows it
+/// (`http://192.168.1.23`, `192.168.1.23`, `192.168.1.23:443`, `[fe80::1]`),
+/// read as an IP address and a port (443 when none is typed). Only
+/// addresses on the home network (private, link-local, loopback) are taken:
+/// the join is LAN only. Names are not taken yet: finding a node by name
+/// comes with the household's mDNS (task 4).
+pub fn parse_target(_text: &str) -> Result<SocketAddr, TargetError> {
+    Err(TargetError::NotAnAddress)
+}
+
 struct Attempt {
     state: watch::Sender<HostState>,
     answer: Mutex<Option<oneshot::Sender<bool>>>,
@@ -70,13 +108,21 @@ struct Attempt {
 /// This node's join attempts: at most one at a time.
 pub struct HostJoins {
     slot: Mutex<Option<Arc<Attempt>>>,
+    /// The latest attempt, followed for the page: running or ended.
+    last: Mutex<Option<watch::Receiver<HostState>>>,
 }
 
 impl HostJoins {
     pub fn new() -> Arc<HostJoins> {
         Arc::new(HostJoins {
             slot: Mutex::new(None),
+            last: Mutex::new(None),
         })
+    }
+
+    /// Where the latest attempt stands, or none since this node started.
+    pub fn state(&self) -> Option<HostState> {
+        None
     }
 
     /// Starts an attempt to `target` (`host:port`) with `code`; the receiver

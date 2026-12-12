@@ -39,6 +39,8 @@ use crate::claim::{self, Attempt, ClaimState};
 use crate::clock::{Floor, Reading};
 use crate::hostname::{self, NodeName};
 use crate::hub;
+use crate::join::Code;
+use crate::join_host::{self, HostError, HostJoins, HostState};
 use crate::limiter::{self, Gate, Limiter};
 use crate::node_id;
 use crate::owner;
@@ -97,6 +99,9 @@ pub struct Inner {
     /// Step-up's own (#186 H7): only a signed-in caller reaches it.
     stepup_limiter: tokio::sync::Mutex<Limiter>,
     grants: Mutex<Grants>,
+    /// Household task 3: adding a node from this node's page, one attempt
+    /// at a time.
+    joins: Arc<HostJoins>,
 }
 
 #[derive(Clone)]
@@ -144,6 +149,7 @@ impl App {
                 SIGNIN_DELAY_CAP,
             )),
             grants: Mutex::new(Grants::default()),
+            joins: HostJoins::new(),
         }))
     }
 
@@ -217,6 +223,8 @@ fn api_routes() -> Router<App> {
         .route("/api/hub", get(hub_handler))
         .route("/api/node/name", put(rename))
         .route("/api/node/name/suggestion", get(suggestion))
+        .route("/api/household/join", post(join_start).get(join_state))
+        .route("/api/household/join/answer", post(join_answer))
 }
 
 /// `routes` behind the API's checks, then the secure page: what
@@ -1092,6 +1100,65 @@ async fn hub_handler(
     )))
 }
 
+// ---- handlers: adding a node (household task 3) --------------------------
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+struct JoinStart {
+    address: String,
+    code: String,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+struct JoinAnswer {
+    same: bool,
+}
+
+// Where adding a node stands, for the page. (A plain comment: ts-rs copies a
+// doc comment into the generated type.)
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "state", rename_all = "lowercase")]
+enum JoinReport {
+    Idle,
+    Connecting,
+    Check { check: String },
+    Confirmed,
+    Proven,
+    Refused { why: String },
+}
+
+/// Starts adding the node at the typed address with the code its screen
+/// shows. Needs a step-up for this action (D31: the password confirmed).
+async fn join_start(
+    State(_app): State<App>,
+    Extension(_auth): Extension<Authenticated>,
+    _headers: HeaderMap,
+    Json(_body): Json<JoinStart>,
+) -> Result<Response, Refusal> {
+    Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not built"))
+}
+
+/// Where adding a node stands.
+async fn join_state(
+    State(_app): State<App>,
+    Extension(_auth): Extension<Authenticated>,
+) -> Result<Json<JoinReport>, Refusal> {
+    Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not built"))
+}
+
+/// The owner's answer to the check: the same digits on both screens, or not.
+async fn join_answer(
+    State(_app): State<App>,
+    Extension(_auth): Extension<Authenticated>,
+    Json(_body): Json<JoinAnswer>,
+) -> Result<StatusCode, Refusal> {
+    Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not built"))
+}
+
 // ---- the plain router ----------------------------------------------------
 
 async fn ca_certificate(State(app): State<App>) -> Response {
@@ -1209,6 +1276,10 @@ mod tests {
                 "NameSuggestion.ts",
                 NameSuggestion::export_to_string(&cfg).unwrap(),
             ),
+            // Household task 3: adding a node.
+            ("JoinStart.ts", JoinStart::export_to_string(&cfg).unwrap()),
+            ("JoinAnswer.ts", JoinAnswer::export_to_string(&cfg).unwrap()),
+            ("JoinReport.ts", JoinReport::export_to_string(&cfg).unwrap()),
         ] {
             let committed = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
             assert_eq!(
