@@ -71,7 +71,7 @@ Tests to write first: an honest transfer between two nodes over loopback TLS (th
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
    - 5a. **A node with an owner joins nothing**, refused by the daemon itself: done (red `57c7c5f`, green `ef61c50`).
    - 5b. **A lost or damaged node key is answered, never a stop** (the common core: the plain port's `503` with `x-rikuri-node-key`, the screen, the greenboot check, the boot once the key is whole): done (red `675b97f`, `90b0ed0`, `eddd3a6`; green `1874eca`, `c2808ea`, `ce00b17`). What the owner can do at the screen to recover is asked (handoff of 2026-12-12); nothing is offered there until answered.
-   - 5c. **The transfer itself:** not started; it writes the first registry, so it waits for 5b's recovery answer only where that answer changes it.
+   - 5c. **The transfer itself** (spec §0c): its sealed channel done (red `468b047`, green `6d60481`, known answer `719234c`); the messages, the writes on both sides, the re-issue and the name not started.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
 
 ## Open owner questions (asked 2026-12-11, before part 3)
@@ -419,3 +419,37 @@ greenboot exit: 1
 The Rust mutants of parts 5a and 5b were run twice: first with `mutate.sh` as it is (which counts a mutant that does not compile as caught), then again with every test command wrapped in `~/.hermes/cache/scratch/strict.sh`, which reports a mutant as caught only when the output holds `test result: FAILED` and as survived when it did not compile. Both runs: every one caught (logs `desk-mutants-strict.log`, `key-mutants-strict.log` in scratch).
 
 - **Local full gate, fourth run** (at `2053a88`, parts 5a and 5b in, `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on this server): `full-gate: all 11 steps passed`, exit 0; Playwright `723 passed (3.2m)`; the Rust test step's binaries all `ok` (among them `key_lost` 6, `join_desk` 14, `identity` 2); the image tests (the greenboot check's 30) in step 3; the advisory-audit warning is the no-token case. The commit after it adds only the record's draft spec of part 5c and this line. CI's `Full gate (Ubuntu)` remains the reference run.
+
+Part 5c, first piece: the transfer's sealed channel (`join_transfer.rs`, spec §0c item 1; red `468b047`, green `6d60481`, known answer `719234c`):
+
+- **What it is:** `Channel::new(&session_key, Role)` derives one AES-256-GCM key per direction by HKDF-SHA-384 over the join's session key (salt `rikuri-join-transfer-v1`, info `host` or `joiner`); `seal(kind, plain)` uses the message number as the nonce (four zero bytes, then the number big-endian) and the kind as additional data; `open(kind, sealed)` expects the next number, so a message opens once, in order, only in the direction it was sent, only as its kind and only under its own join; a failed open uses up nothing; both are capped at 64 KiB sealed; at the counter's end both refuse. Nothing uses it yet: the transfer's messages (spec items 2 to 7) come next, so no behaviour of the node changed.
+- **Red** (`468b047`, a stub that sent in the clear): `safe-run.sh cargo test --locked -p rikuri-control --test join_transfer` → `FAILED. 2 passed; 7 failed` (the two that passed: the honest round trip, which a clear channel also passes, and the error texts).
+- **Green** (`6d60481`): `--test join_transfer` 9 passed; the module's unit tests (the counters' end, set directly since 2^64 messages cannot be sent; the nonce's layout) pass; clippy with `-D warnings` clean. `SessionKey::from_test_bytes` is `#[cfg(test)]` and crate-private, for those unit tests only.
+- **Known answer** (`719234c`, a test added after green, with its reason): every other test runs the same code on both sides, so a change to the labels, the salt, the nonce or the additional data would pass them all while breaking the wire between two versions. `a_known_key_seals_a_known_message_to_known_bytes` pins three sealed messages for the key `[5; 32]`; the values were computed independently of ring by `~/.hermes/cache/scratch/kat-transfer.py` (Python's `cryptography` AES-GCM, and HKDF written from RFC 5869 with `hmac`/`hashlib`), whose output was:
+
+```
+KAT_HOST 9a53a6eb72eea17d73eb38f7273e0162b6879d
+KAT_HOST_2 9aaa08897eddd7c97157e523438df80153fa31
+KAT_JOINER 0a804df799088d1bcb3c9fc7bb75c61e9ca8b5
+```
+
+| # | Mutant of part 5c's channel (`transfer-mutants.sh`, strict: caught only on a failing test) | Result | Test that kills it |
+|---|---|---|---|
+| 84a | The joiner sends with the host's key | Caught | `both_sides_talk_both_ways_in_order`; the known answer |
+| 84b | The host opens with its own key | Caught | `both_sides_talk_...`; `a_message_sent_back_to_its_sender_does_not_open` |
+| 84c | Both directions under one key | Caught | `a_message_sent_back_...`; the known answer |
+| 84d | Another salt | Caught | the known answer (only it) |
+| 84e | The seal's cap off by one | Caught | `the_size_is_capped_both_ways` |
+| 84f | The seal's cap without the tag | Caught | the same |
+| 84g | The open's cap off by one | Caught | the same |
+| 84h | The open's cap removed | Caught | the same (`Opened` instead of `TooLarge`) |
+| 84i | The send counter not advanced | Caught | `both_sides_talk_...`; the known answer |
+| 84j | The receive counter not advanced | Caught | `a_message_opens_once_and_in_order` |
+| 84k | A failed open advances the counter | Caught | `a_changed_or_cut_message_does_not_open` |
+| 84l | The kind not sealed | Caught | `a_message_opens_only_as_its_kind`; the known answer |
+| 84m | The nonce in the first eight bytes | Caught | the nonce test; the known answer |
+| 84n | The nonce little-endian | Caught | the same |
+| 84o | The seal's end not checked | Caught | `a_channel_at_its_counters_end_seals_and_opens_nothing` |
+| 84p | The open's end not checked | Caught | the same |
+
+A first run of this table filtered the tests with `--lib join_transfer`, which cargo applied to the integration binary as well (its tests are named `tests::...`), so only the unit tests ran and five mutants survived; that run is not evidence. The table above is the second run, with the integration tests unfiltered. The same mistake was checked for in parts 5a and 5b: their commands carried no name filter.
