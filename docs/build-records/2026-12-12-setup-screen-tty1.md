@@ -4,9 +4,9 @@
 |---|---|
 | **Date** | 2026-12-12 |
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
-| **Branch** | `image/setup-screen-tty1` from `origin/main` at `8bd448e` (worktree `~/wt/rikurinode-setup-screen-tty1`) |
+| **Branch** | `image/setup-screen-tty1` from `origin/main` at `8bd448e` (worktree `~/wt/rikurinode-setup-screen-tty1`); PR #221 (draft) |
 | **Commits** | see the evidence log |
-| **Status** | IN PROGRESS |
+| **Status** | PR_READY: built, local gate passed; waiting for CI (the OS image workflow's VM drill is the real-boot proof), the verifier, and the owner's merge (high-risk) |
 | **Change type** | feature (image and console) |
 
 ## Task Contract
@@ -42,4 +42,8 @@
 - **Test changes after the red commit, and why:** `console.rs`'s test `every_screen_is_plain_ascii_that_fits_eighty_columns_and_says_how_to_go_back` renamed without `_and_says_how_to_go_back` (the screen no longer says how to go back; its assertions are unchanged from the red commit); `test_vm_drill.py`'s `CP_JOURNAL` fixture holds the daemon's log line, which this change rewords, so it follows the new words (the check it feeds looks only for "claim code armed and not shown", unchanged).
 - **Green:** `image/tests` (`python3 -m unittest discover -s . -p 'test_*.py'` in `safe-run.sh`): `Ran 883 tests` `OK`; `cargo test --locked --offline -p rikuri-control` in `safe-run.sh`: every binary `test result: ok`, the lib `389 passed; 0 failed`; `cargo fmt --all --check`: clean.
 - **Hand mutants, 12 of 12 caught** (`mutate.sh`, the script at `$TMPDIR/mutants-tty1.sh`, each against the test file that owns it): the drill without the active-VT check; without the login check; with only the first three login lines read; with the monitor check left out of the case; accepting a screen on tty2; reading `/dev/vcs2`; the image check without tty1's masks; without kmscon's; accepting `TTYPath=/dev/tty2`; the shipped unit back on tty2; the installer without its new line; greenboot's old hint back.
+- **The real binary** (`$TMPDIR/tty1-run.sh`, the gate's debug build of `8b96302`): the daemon started on a fresh scratch state folder on loopback ports (18443, 18080), then `rikuri-control-plane claim-screen` on the same folder with one Enter piped in. Exit 0. Both drawings (the prompt, then the code) show `Address:  http://<this server's address>`, the certificate fingerprint, "Press Enter to show a claim code" and "type JOIN", and end with no footer; `Ctrl+Alt` lines in the whole output: `0`. The daemon's journal line: `claim code armed and not shown: press Enter on the claim screen at the node (the node's screen) for a code to use; it replaces this one`. Which console the unit puts this on is the VM drill's to prove (above).
+- **Local full gate** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at `8b96302` plus this record, this server with Docker and user namespaces): `full-gate: all 11 steps passed`, exit 0 (step 11 warned that no token was set to read the advisory audit's age; it never fails the gate).
+- **Not done in this task (the directive's "one page"):** the screen does not show `rikurisetup.local` or the node key's fingerprint. Proposed as the next task (plan row 3b says so); nothing on the screen or in the docs claims them.
+- **Noted, not changed:** `control-plane/.cargo/mutants.toml` keeps a comment "run by its unit on tty2" on the claim screen's exclusion; that file is a control pinned by `scripts/quality/tests/test_workflows.py`, so its comment is left for the owner (backlog).
 - **Not yet proven here:** the image booted with this change. CI's OS image workflow runs the VM drill on this PR: its "the claim screen on tty1, with no login there" and "the claim screen shows the node's address" cases are the real-boot proof, and the install test shows the new INSTALLED text on the stick's console. On the N150 (the owner's): the monitor shows the screen after the start.
