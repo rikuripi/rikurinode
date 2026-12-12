@@ -130,6 +130,25 @@ impl BootError {
             _ => None,
         }
     }
+
+    /// What the daemon answers instead of stopping, if anything: a lost
+    /// identity (#186 H8) or a lost or damaged node key (household task 3).
+    /// One error is never both.
+    pub fn lost(&self) -> Option<Lost> {
+        if let Some(missing) = self.identity_lost() {
+            return Some(Lost::Identity(missing.to_owned()));
+        }
+        self.node_key_lost().map(Lost::NodeKey)
+    }
+}
+
+/// See [`BootError::lost`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum Lost {
+    /// What is missing of the identity.
+    Identity(String),
+    /// What is wrong with the node key.
+    NodeKey(String),
 }
 
 impl From<StateError> for BootError {

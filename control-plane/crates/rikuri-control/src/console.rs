@@ -147,6 +147,174 @@ impl JoinLink {
     }
 }
 
+/// What the claim screen waits for: a key line, or a line from the join desk
+/// tagged with the link it came from.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Input {
+    Line(String),
+    /// The keys ended: the screen's unit starts it again.
+    End,
+    ReadError(String),
+    Desk(u64, String),
+    DeskGone(u64, String),
+}
+
+/// What the claim screen does after one input.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next {
+    Draw,
+    /// The keys ended.
+    End,
+    /// Reading the keys failed; why, in full.
+    Failed(String),
+}
+
+/// The claim screen's state between inputs (household task 3): what it
+/// shows, the open join link, and which link a desk line may come from. The
+/// binary only draws [`ClaimLoop::shown`] and feeds it [`Input`]s; every
+/// decision is here, where tests reach it.
+pub struct ClaimLoop {
+    dir: StateDir,
+    shown: Shown,
+    link: Option<JoinLink>,
+    generation: u64,
+    tx: std::sync::mpsc::Sender<Input>,
+    clock: fn() -> Option<u64>,
+}
+
+impl ClaimLoop {
+    /// `tx` is where a join link's reader sends the desk's lines.
+    pub fn new(
+        dir: StateDir,
+        tx: std::sync::mpsc::Sender<Input>,
+        clock: fn() -> Option<u64>,
+    ) -> Self {
+        let shown = initial(&dir);
+        ClaimLoop {
+            dir,
+            shown,
+            link: None,
+            generation: 0,
+            tx,
+            clock,
+        }
+    }
+
+    pub fn dir(&self) -> &StateDir {
+        &self.dir
+    }
+
+    pub fn shown(&self) -> &Shown {
+        &self.shown
+    }
+
+    /// Whether a join link is open (the daemon holds a code for it).
+    pub fn linked(&self) -> bool {
+        self.link.is_some()
+    }
+
+    /// One input. Never shows a line from a link already let go.
+    pub fn step(&mut self, input: Input) -> Next {
+        match input {
+            Input::Line(_) if matches!(self.shown, Shown::Left) => {
+                // After LEAVE, until the daemon has started over: nothing
+                // typed arms or joins anything.
+                self.shown = after_left(&self.dir);
+            }
+            Input::Line(line) => self.on_line(&line),
+            Input::Desk(id, line) if id == self.generation && self.link.is_some() => {
+                let shown = std::mem::replace(&mut self.shown, Shown::Prompt);
+                self.shown = match join_desk::Screen::parse(&line) {
+                    Some(screen) => on_desk(shown, screen),
+                    None => Shown::JoinProblem(format!(
+                        "the control plane sent a line this screen does not know: {line:?}"
+                    )),
+                };
+            }
+            Input::DeskGone(id, why) if id == self.generation && self.link.is_some() => {
+                self.link = None;
+                self.shown = Shown::JoinProblem(format!(
+                    "the control plane closed the join ({why}); the code no longer works"
+                ));
+            }
+            // From a link already let go.
+            Input::Desk(..) | Input::DeskGone(..) => {}
+            Input::End => return Next::End,
+            Input::ReadError(e) => return Next::Failed(e),
+        }
+        Next::Draw
+    }
+
+    fn on_line(&mut self, line: &str) {
+        let joining =
+            self.link.is_some() || matches!(self.shown, Shown::Join(_) | Shown::JoinProblem(_));
+        if !joining && !wants_join(&self.dir, line) {
+            self.shown = match (self.clock)() {
+                Some(now) => self::line(&self.dir, line, now),
+                None => {
+                    Shown::Problem("the node's clock cannot be read: no code would work".to_owned())
+                }
+            };
+            return;
+        }
+        // Enter while joining stops it: the link is let go, so the daemon
+        // withdraws the code. JOIN asks again.
+        self.link = None;
+        self.generation += 1;
+        if !wants_join(&self.dir, line) {
+            self.shown = initial(&self.dir);
+            return;
+        }
+        self.shown = match JoinLink::open(&self.dir) {
+            Ok((opened, reader)) => {
+                self.link = Some(opened);
+                let desk = self.tx.clone();
+                let id = self.generation;
+                std::thread::spawn(move || read_desk(reader, id, &desk));
+                // The code arrives in a moment, or a refusal.
+                initial(&self.dir)
+            }
+            Err(e) => Shown::JoinProblem(format!(
+                "the control plane's join desk could not be reached: {e}"
+            )),
+        };
+    }
+}
+
+/// Sends each key line, then [`Input::End`] or [`Input::ReadError`], and
+/// returns; it returns as well once nobody listens.
+pub fn read_keys<R: std::io::BufRead>(mut keys: R, tx: &std::sync::mpsc::Sender<Input>) {
+    loop {
+        let mut line = String::new();
+        let input = match keys.read_line(&mut line) {
+            Ok(0) => Input::End,
+            Ok(_) => Input::Line(line),
+            Err(e) => Input::ReadError(e.to_string()),
+        };
+        let last = !matches!(input, Input::Line(_));
+        if tx.send(input).is_err() || last {
+            return;
+        }
+    }
+}
+
+/// Sends each line of link `id`, then one [`Input::DeskGone`] saying how it
+/// ended, and returns; it returns as well once nobody listens.
+pub fn read_desk<R: std::io::BufRead>(mut desk: R, id: u64, tx: &std::sync::mpsc::Sender<Input>) {
+    loop {
+        let mut line = String::new();
+        let input = match desk.read_line(&mut line) {
+            Ok(0) => Input::DeskGone(id, "it ended the connection".to_owned()),
+            Ok(_) => Input::Desk(id, line),
+            Err(e) => Input::DeskGone(id, e.to_string()),
+        };
+        let last = matches!(input, Input::DeskGone(..));
+        if tx.send(input).is_err() || last {
+            return;
+        }
+    }
+}
+
 /// The CA certificate's SHA-256 fingerprint, as a browser shows it.
 #[derive(Debug)]
 pub enum Fingerprint {

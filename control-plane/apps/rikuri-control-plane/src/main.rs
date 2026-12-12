@@ -13,7 +13,7 @@
 //! (default `/var/lib/rikuri/control-plane`).
 
 use std::error::Error;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::process::ExitCode;
 
 use rikuri_control::config::{Config, ConfigError};
@@ -100,27 +100,23 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Ok(booted) => break booted,
                 Err(e) => e,
             };
-            let identity_lost = error.identity_lost().map(str::to_owned);
-            let key_lost = error.node_key_lost();
-            if identity_lost.is_none() && key_lost.is_none() {
+            let Some(lost) = error.lost() else {
                 return Err(error.into());
-            }
-            if let Some(missing) = &identity_lost {
-                error!(
+            };
+            match &lost {
+                boot::Lost::Identity(missing) => error!(
                     %missing,
                     "the node's identity is lost: it serves no pages and makes no new CA by itself; \
                      the owner makes one at the claim screen (Ctrl+Alt+F2)"
-                );
-            }
-            // Household task 3 (task 2's flagged concern 2): a lost or
-            // damaged node key is answered, never a stop that greenboot
-            // would count toward a rollback.
-            if let Some(wrong) = &key_lost {
-                error!(
+                ),
+                // Household task 3 (task 2's flagged concern 2): a lost or
+                // damaged node key is answered, never a stop that greenboot
+                // would count toward a rollback.
+                boot::Lost::NodeKey(wrong) => error!(
                     %wrong,
                     "the node key is lost or damaged: the node serves no pages and makes no new \
                      node key by itself; its screen (Ctrl+Alt+F2) says what happened"
-                );
+                ),
             }
             let plain = match config.http {
                 Some(addr) => Some(TcpListener::bind(addr).await?),
@@ -133,15 +129,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
             let dir = StateDir::open(&config.state_dir)?;
-            if identity_lost.is_some() {
-                match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
-                    identity::Waited::Whole => {}
-                    identity::Waited::Stopped => return Ok(()),
+            match lost {
+                boot::Lost::Identity(_) => {
+                    match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
+                        identity::Waited::Whole => {}
+                        identity::Waited::Stopped => return Ok(()),
+                    }
                 }
-            } else {
-                match key_lost::serve_until_whole(dir, plain, key_lost::EVERY, stop).await? {
-                    key_lost::Waited::Whole | key_lost::Waited::Left => {}
-                    key_lost::Waited::Stopped => return Ok(()),
+                boot::Lost::NodeKey(_) => {
+                    match key_lost::serve_until_whole(dir, plain, key_lost::EVERY, stop).await? {
+                        key_lost::Waited::Whole | key_lost::Waited::Left => {}
+                        key_lost::Waited::Stopped => return Ok(()),
+                    }
                 }
             }
         };
@@ -349,22 +348,19 @@ fn claim_screen() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let (tx, rx) = std::sync::mpsc::channel::<Input>();
+    // Every decision is console::ClaimLoop's; this only draws and reads.
+    let (tx, rx) = std::sync::mpsc::channel::<console::Input>();
     let keys = tx.clone();
-    std::thread::spawn(move || read_keys(&keys));
-    let mut shown = console::initial(&dir);
-    // The open join link, and which link a desk line came from: a line from
-    // a link already let go is never shown.
-    let mut link: Option<console::JoinLink> = None;
-    let mut generation: u64 = 0;
+    std::thread::spawn(move || console::read_keys(std::io::stdin().lock(), &keys));
+    let mut screen = console::ClaimLoop::new(dir, tx, status::unix_now);
     loop {
-        let screen = console::render(
+        let drawn = console::render(
             console::lan_address(),
-            &console::ca_fingerprint(&dir),
-            &shown,
+            &console::ca_fingerprint(screen.dir()),
+            screen.shown(),
         );
         let mut out = std::io::stdout().lock();
-        if write!(out, "{CLEAR}{screen}")
+        if write!(out, "{CLEAR}{drawn}")
             .and_then(|()| out.flush())
             .is_err()
         {
@@ -374,114 +370,13 @@ fn claim_screen() -> ExitCode {
         let Ok(input) = rx.recv() else {
             return ExitCode::FAILURE;
         };
-        match input {
-            Input::Line(_) if matches!(shown, console::Shown::Left) => {
-                // After LEAVE, until the daemon has started over: nothing
-                // typed arms or joins anything.
-                shown = console::after_left(&dir);
-            }
-            Input::Line(line) => {
-                let joining = link.is_some()
-                    || matches!(
-                        shown,
-                        console::Shown::Join(_) | console::Shown::JoinProblem(_)
-                    );
-                if joining || console::wants_join(&dir, &line) {
-                    // Enter while joining stops it: the link is let go, so
-                    // the daemon withdraws the code. JOIN asks again.
-                    link = None;
-                    generation += 1;
-                    shown = if console::wants_join(&dir, &line) {
-                        match console::JoinLink::open(&dir) {
-                            Ok((opened, reader)) => {
-                                link = Some(opened);
-                                let desk = tx.clone();
-                                let id = generation;
-                                std::thread::spawn(move || read_desk(reader, id, &desk));
-                                // The code arrives in a moment, or a refusal.
-                                console::initial(&dir)
-                            }
-                            Err(e) => console::Shown::JoinProblem(format!(
-                                "the control plane's join desk could not be reached: {e}"
-                            )),
-                        }
-                    } else {
-                        console::initial(&dir)
-                    };
-                } else {
-                    shown = match status::unix_now() {
-                        Some(now) => console::line(&dir, &line, now),
-                        None => console::Shown::Problem(
-                            "the node's clock cannot be read: no code would work".to_owned(),
-                        ),
-                    }
-                }
-            }
-            Input::Desk(id, line) if id == generation && link.is_some() => {
-                shown = match join_desk::Screen::parse(&line) {
-                    Some(screen) => console::on_desk(shown, screen),
-                    None => console::Shown::JoinProblem(format!(
-                        "the control plane sent a line this screen does not know: {line:?}"
-                    )),
-                };
-            }
-            Input::DeskGone(id, why) if id == generation && link.is_some() => {
-                link = None;
-                shown = console::Shown::JoinProblem(format!(
-                    "the control plane closed the join ({why}); the code no longer works"
-                ));
-            }
-            // From a link already let go.
-            Input::Desk(..) | Input::DeskGone(..) => {}
-            Input::End => return ExitCode::SUCCESS,
-            Input::ReadError(e) => {
+        match screen.step(input) {
+            console::Next::Draw => {}
+            console::Next::End => return ExitCode::SUCCESS,
+            console::Next::Failed(e) => {
                 let _ = writeln!(std::io::stderr(), "claim-screen: reading the console: {e}");
                 return ExitCode::FAILURE;
             }
-        }
-    }
-}
-
-/// What the claim screen waits for: a key line, or a line from the join desk.
-enum Input {
-    Line(String),
-    End,
-    ReadError(String),
-    Desk(u64, String),
-    DeskGone(u64, String),
-}
-
-fn read_keys(tx: &std::sync::mpsc::Sender<Input>) {
-    let stdin = std::io::stdin();
-    loop {
-        let mut line = String::new();
-        let input = match stdin.lock().read_line(&mut line) {
-            Ok(0) => Input::End,
-            Ok(_) => Input::Line(line),
-            Err(e) => Input::ReadError(e.to_string()),
-        };
-        let last = !matches!(input, Input::Line(_));
-        if tx.send(input).is_err() || last {
-            return;
-        }
-    }
-}
-
-fn read_desk(
-    mut reader: std::io::BufReader<std::os::unix::net::UnixStream>,
-    id: u64,
-    tx: &std::sync::mpsc::Sender<Input>,
-) {
-    loop {
-        let mut line = String::new();
-        let input = match reader.read_line(&mut line) {
-            Ok(0) => Input::DeskGone(id, "it ended the connection".to_owned()),
-            Ok(_) => Input::Desk(id, line),
-            Err(e) => Input::DeskGone(id, e.to_string()),
-        };
-        let last = matches!(input, Input::DeskGone(..));
-        if tx.send(input).is_err() || last {
-            return;
         }
     }
 }
