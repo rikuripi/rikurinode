@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
 | **Branch** | `image/setup-screen-tty1` from `origin/main` at `8bd448e` (worktree `~/wt/rikurinode-setup-screen-tty1`); PR #221 (draft) |
 | **Commits** | see the evidence log |
-| **Status** | PR_READY: built, local gate passed; waiting for CI (the OS image workflow's VM drill is the real-boot proof), the verifier, and the owner's merge (high-risk) |
+| **Status** | PR_READY after repair 1 (verifier round 1 FAIL, finding 1 fixed); waiting for CI's VM drill on the repaired head, verifier round 2, and the owner's merge (high-risk) |
 | **Change type** | feature (image and console) |
 
 ## Task Contract
@@ -47,3 +47,18 @@
 - **Not done in this task (the directive's "one page"):** the screen does not show `rikurisetup.local` or the node key's fingerprint. Proposed as the next task (plan row 3b says so); nothing on the screen or in the docs claims them.
 - **Noted, not changed:** `control-plane/.cargo/mutants.toml` keeps a comment "run by its unit on tty2" on the claim screen's exclusion; that file is a control pinned by `scripts/quality/tests/test_workflows.py`, so its comment is left for the owner (backlog).
 - **Not yet proven here:** the image booted with this change. CI's OS image workflow runs the VM drill on this PR: its "the claim screen on tty1, with no login there" and "the claim screen shows the node's address" cases are the real-boot proof, and the install test shows the new INSTALLED text on the stick's console. On the N150 (the owner's): the monitor shows the screen after the start.
+
+## Repair 1 (verifier round 1, `1aacd81`, openai-codex/gpt-5.6-sol: FAIL)
+
+Report: `~/reviews/rikurinode/pr221-1aacd81c1-r1.md`. Repairs used: 1 of 2; review rounds used: 1 of 2.
+
+- **Finding 1 (Important), fixed.** CI's OS image run 49004585515 on `1aacd81`: `vm-drill: FAIL the claim screen on tty1, with no login there: ActiveState=active; SubState=running; TTYPath=/dev/tty1; User=rikuri-control; the monitor's console: 'tty1'; getty, autovt, kmscon on tty1: ''`. It was the only failing case of that run. Cause: with all three login units inactive, `systemctl is-active` exits non-zero, and `Drill.vm()` returns `None` for a non-zero exit, so the check never saw the three `inactive` lines. The stand-in drill in `test_vm_drill.py` returned its answers whatever the exit was, so the unit tests could not see this. The same run shows the monitor's console is `tty1` and the screen runs on `/dev/tty1` as `rikuri-control`.
+  - **Red** (`d37100d`, tests only): a new test, `test_no_login_on_tty1_is_read_through_vm_although_systemctl_exits_non_zero`, runs `TTY1_LOGINS` in a real `sh` through the real `Drill.vm()` (only `run()` swapped, to run locally rather than over SSH), with a `systemctl` stand-in that prints one state per unit and exits 3 unless one is active, as systemctl does. `LOGINS_NONE` and the parser cases gain the `rc=` line. `safe-run.sh python3 -m unittest image.tests.test_vm_drill.ControlPlaneReads`: `Ran 17 tests` `FAILED (failures=2)`, the new test and the parser test, both `AssertionError: False is not true`.
+  - **Fix** (`d0d999b`): `TTY1_LOGINS` adds `; echo "rc=$?"` (the form `AUTOLOGIN` and `CASE3B_SEARCH` already use), so the command exits 0 and its output reaches the check; `screen_is_the_monitors` now requires exactly three `inactive` lines and a non-zero `rc=` line (an `rc=0` means systemctl says one is active). A failed SSH still exits 255 and reads as `None`, which fails the check.
+  - **Test change after the fix, and why** (`d49c35f`): the case list in `test_each_failure_fails_its_own_case` still keyed the getty-took-tty1 answer on the old command text. After the fix it no longer matched, so the case was not exercised at all and the test failed (`True is not false`). It now keys on `d.TTY1_LOGINS`, gives `rc=0`, and adds one case where the answer cannot be read (`None`). Nothing was loosened.
+  - **The same class of bug elsewhere:** the other `systemctl is-active` reads (`wait_up`, the boot-cause unit) wait for `active`, which exits 0, so they are not affected. `AUTOLOGIN` and `CASE3B_SEARCH` already add the exit as a line.
+  - **Green:** `safe-run.sh python3 -m unittest image/tests/test_vm_drill.py`: `Ran 253 tests` `OK`.
+  - **Hand mutants, 6 of 6 caught** (`mutate.sh`, `$TMPDIR/mut-r1.sh`, against `test_vm_drill`): no `rc=` line added; `true` in place of the `echo` (exit 0, no line); `rc=0` accepted; any line count; the `rc=` line not checked; the three `inactive` lines not checked.
+  - **Deterministic check added:** the new test runs the drill's command and `vm()`'s exit rule together, so a drill command whose expected output comes with a non-zero exit now fails locally. CI's VM drill no longer has to be the first place this is seen.
+  - **Not yet proven here:** the repaired check in a real boot. CI's OS image workflow on the repaired head is that proof.
+  - **Local full gate** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at `d49c35f` plus this record's Status line, this server with Docker and user namespaces): `full-gate: all 11 steps passed`, exit 0 (step 11 warned that no token was set to read the advisory audit's age; it never fails the gate).
