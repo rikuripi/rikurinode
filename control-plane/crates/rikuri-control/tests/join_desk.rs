@@ -349,7 +349,7 @@ mod tests {
     async fn a_claimed_node_arms_no_code_and_takes_no_join() {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
-        let desk = JoinDesk::for_node(dir.clone(), clock);
+        let desk = JoinDesk::for_node(dir.clone(), clock, scratch.0.with_extension("bus"));
         let mut early = desk.arm().unwrap();
         let code = code_of(&mut early);
         rikuri_control::owner::set_password(&dir, "a long owner password", 1_800_000_000).unwrap();
@@ -372,7 +372,7 @@ mod tests {
         let dir = StateDir::open(&scratch.0).unwrap();
         rikuri_control::owner::set_password(&dir, "a long owner password", 1_800_000_000).unwrap();
         let listener = join_desk::bind_console(&dir).unwrap();
-        let desk = JoinDesk::for_node(dir, clock);
+        let desk = JoinDesk::for_node(dir, clock, scratch.0.with_extension("bus"));
         let server = tokio::spawn(join_desk::serve_console(
             listener,
             desk.clone(),

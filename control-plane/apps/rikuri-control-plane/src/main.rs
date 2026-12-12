@@ -214,7 +214,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         // no join, whatever the screen asks.
         let desk_dir = StateDir::open(&config.state_dir)?;
         let console_socket = join_desk::bind_console(&desk_dir)?;
-        let desk = join_desk::JoinDesk::for_node(desk_dir, status::unix_now);
+        let desk = join_desk::JoinDesk::for_node(desk_dir, status::unix_now, config.bus_socket.clone());
         info!(socket = join_desk::SOCKET, "join desk: the screen's socket");
         tokio::spawn(join_desk::serve_console(
             console_socket,

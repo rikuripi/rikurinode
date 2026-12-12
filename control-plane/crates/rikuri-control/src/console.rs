@@ -73,6 +73,9 @@ pub enum JoinOutcome {
     Proven,
     /// The node installed the household under this name.
     Joined(String),
+    /// The node installed the household under this name, but could not take
+    /// it as its hostname; why.
+    Unnamed(String, String),
 }
 
 /// Whether a typed line asks to join a household: `JOIN` (any case, spaces
@@ -111,6 +114,10 @@ pub fn on_desk(shown: Shown, line: join_desk::Screen) -> Shown {
         }
         (Shown::Join(mut view), Screen::Joined(name)) => {
             view.outcome = Some(JoinOutcome::Joined(name));
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Unnamed(name, why)) => {
+            view.outcome = Some(JoinOutcome::Unnamed(name, why));
             Shown::Join(view)
         }
         (_, Screen::Refused(why)) => Shown::JoinProblem(why),
@@ -233,9 +240,19 @@ impl ClaimLoop {
             }
             Input::DeskGone(id, why) if id == self.generation && self.link.is_some() => {
                 self.link = None;
-                self.shown = Shown::JoinProblem(format!(
-                    "the control plane closed the join ({why}); the code no longer works"
-                ));
+                // After an install the daemon starts again and closes the
+                // join: the screen keeps saying the node joined.
+                if !matches!(
+                    &self.shown,
+                    Shown::Join(JoinView {
+                        outcome: Some(JoinOutcome::Joined(_) | JoinOutcome::Unnamed(..)),
+                        ..
+                    })
+                ) {
+                    self.shown = Shown::JoinProblem(format!(
+                        "the control plane closed the join ({why}); the code no longer works"
+                    ));
+                }
             }
             // From a link already let go.
             Input::Desk(..) | Input::DeskGone(..) => {}
@@ -487,8 +504,22 @@ fn render_join(s: &mut String, view: &JoinView) {
                 "\n  This node installed the household; its name there is {name}."
             );
         }
+        Some(JoinOutcome::Unnamed(name, why)) => {
+            let _ = writeln!(
+                s,
+                "\n  This node installed the household; its name there is {name}.\n  \
+                 It could not take that name and keeps its present one: {why}"
+            );
+        }
     }
-    s.push_str("\n  Press Enter to stop joining; the code then stops working.\n");
+    if matches!(
+        view.outcome,
+        Some(JoinOutcome::Joined(_) | JoinOutcome::Unnamed(..))
+    ) {
+        s.push_str("\n  Press Enter for this node's own screen.\n");
+    } else {
+        s.push_str("\n  Press Enter to stop joining; the code then stops working.\n");
+    }
 }
 
 /// The whole screen, plain ASCII, at most 80 columns per line (a problem's

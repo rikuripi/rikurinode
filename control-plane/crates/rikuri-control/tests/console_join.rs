@@ -381,6 +381,91 @@ mod tests {
         assert!(shown("12345a").contains("Check:  12345a\n"));
     }
 
+    // ---- part 5c (a): the household name taken, or not -------------------
+
+    #[test]
+    fn the_name_not_taken_is_a_line_of_its_own_with_the_name_and_why() {
+        let unnamed = Screen::Unnamed("kitchen".to_owned(), "no bus: refused".to_owned());
+        assert_eq!(unnamed.line(), "unnamed kitchen no bus: refused");
+        assert_eq!(
+            Screen::parse("unnamed kitchen no bus: refused\n"),
+            Some(unnamed)
+        );
+        assert_eq!(Screen::parse("unnamed kitchen"), None, "a why is required");
+    }
+
+    #[test]
+    fn after_joining_the_screen_says_so_with_or_without_the_name() {
+        let shown = |outcome: console::JoinOutcome| {
+            console::render(
+                None,
+                &console::Fingerprint::NotYet,
+                &Shown::Join(JoinView {
+                    code: "1234-5678".to_owned(),
+                    check: Some("123456".to_owned()),
+                    outcome: Some(outcome),
+                }),
+            )
+        };
+        let unnamed = shown(console::JoinOutcome::Unnamed(
+            "kitchen".to_owned(),
+            "the bus refused".to_owned(),
+        ));
+        assert!(unnamed.contains("its name there is kitchen."), "{unnamed}");
+        assert!(
+            unnamed.contains("keeps its present one: the bus refused"),
+            "{unnamed}"
+        );
+        for screen in [
+            unnamed,
+            shown(console::JoinOutcome::Joined("kitchen".to_owned())),
+        ] {
+            assert!(
+                screen.contains("Press Enter for this node's own screen."),
+                "{screen}"
+            );
+            assert!(!screen.contains("stop joining"), "{screen}");
+        }
+        let joining = shown(console::JoinOutcome::Proven);
+        assert!(joining.contains("Press Enter to stop joining"), "{joining}");
+    }
+
+    #[test]
+    fn the_join_closed_after_an_install_keeps_saying_the_node_joined() {
+        for outcome in ["joined kitchen\n", "unnamed kitchen the bus refused\n"] {
+            let scratch = Scratch::new();
+            let dir = StateDir::open(&scratch.0).unwrap();
+            let (_desk, _runtime) = daemon(&dir);
+            let (tx, rx) = mpsc::channel();
+            let mut screen = ClaimLoop::new(dir.clone(), tx, clock);
+            screen.step(line("JOIN\n"));
+            let Input::Desk(id, code) = next(&rx) else {
+                panic!("no desk line")
+            };
+            screen.step(Input::Desk(id, code));
+            screen.step(Input::Desk(id, outcome.to_owned()));
+            screen.step(Input::DeskGone(id, "it ended the connection".to_owned()));
+            assert!(!screen.linked());
+            let Shown::Join(view) = screen.shown() else {
+                panic!("{outcome:?}: {:?}", screen.shown())
+            };
+            assert!(
+                matches!(
+                    view.outcome,
+                    Some(console::JoinOutcome::Joined(_) | console::JoinOutcome::Unnamed(..))
+                ),
+                "{outcome:?}: {view:?}"
+            );
+            // Enter: the node's own screen.
+            screen.step(line("\n"));
+            assert!(
+                matches!(screen.shown(), Shown::Prompt),
+                "{:?}",
+                screen.shown()
+            );
+        }
+    }
+
     // CI's mutant in bind_console (the NotFound guard -> true, on 9f070b3):
     // only a missing leftover is passed over; any other failure to remove
     // it is the error returned, not a later bind's.

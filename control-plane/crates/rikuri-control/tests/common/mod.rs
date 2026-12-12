@@ -139,6 +139,7 @@ impl Node {
         let desk = JoinDesk::for_node(
             rikuri_control::state::StateDir::open(&scratch.0).unwrap(),
             read_clock,
+            bus_socket(&scratch),
         );
         let api = tokio::spawn(serve_tls_with_join(
             https_listener,

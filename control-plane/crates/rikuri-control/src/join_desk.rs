@@ -12,16 +12,16 @@ use std::fmt;
 use std::future::Future;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
-use tracing::{debug, info, warn};
+use tracing::{debug, error, info, warn};
 
-use crate::hostname::NodeName;
+use crate::hostname::{self, NodeName};
 use crate::join::{CodeGate, SessionKey};
 use crate::join_household::{self, MoveError, TransferError};
 use crate::join_link::{self, LinkError};
@@ -48,6 +48,9 @@ pub enum Screen {
     Proven,
     /// The node installed the household under this name.
     Joined(String),
+    /// The node installed the household under this name (the first), but
+    /// could not take that name as its hostname; why, in words.
+    Unnamed(String, String),
 }
 
 impl Screen {
@@ -59,6 +62,7 @@ impl Screen {
             Screen::Refused(why) => format!("refused {why}"),
             Screen::Proven => "proven".to_owned(),
             Screen::Joined(name) => format!("joined {name}"),
+            Screen::Unnamed(name, why) => format!("unnamed {name} {why}"),
         }
     }
 
@@ -74,6 +78,10 @@ impl Screen {
             "check" => Some(Screen::Check(rest.to_owned())),
             "refused" => Some(Screen::Refused(rest.to_owned())),
             "joined" => Some(Screen::Joined(rest.to_owned())),
+            "unnamed" => {
+                let (name, why) = rest.split_once(' ')?;
+                Some(Screen::Unnamed(name.to_owned(), why.to_owned()))
+            }
             _ => None,
         }
     }
@@ -133,6 +141,10 @@ pub struct JoinDesk {
     /// The household name, once this node installed a household: the
     /// daemon then starts again under the household's CA.
     joined: tokio::sync::watch::Sender<Option<NodeName>>,
+    /// Where the node asks systemd-hostnamed for its household name (the
+    /// system bus); `None` only for a [`JoinDesk::new`] desk, which installs
+    /// nothing.
+    bus: Option<PathBuf>,
 }
 
 /// How [`until_joined`] ended.
@@ -190,18 +202,34 @@ impl JoinDesk {
             now,
             state: None,
             joined: tokio::sync::watch::channel(None).0,
+            bus: None,
         })
     }
 
     /// The node's desk: as [`JoinDesk::new`], and on a node with an owner
-    /// (`owner.json` in `dir`) it arms no code and serves no join.
-    pub fn for_node(dir: StateDir, now: fn() -> Option<u64>) -> Arc<JoinDesk> {
+    /// (`owner.json` in `dir`) it arms no code and serves no join. After an
+    /// install it takes the household name as its hostname through `bus`.
+    pub fn for_node(dir: StateDir, now: fn() -> Option<u64>, bus: PathBuf) -> Arc<JoinDesk> {
         Arc::new(JoinDesk {
             slot: Mutex::new(None),
             now,
             state: Some(dir),
             joined: tokio::sync::watch::channel(None).0,
+            bus: Some(bus),
         })
+    }
+
+    /// Asks systemd-hostnamed to name the node `name`, as the rename route
+    /// does; why not, in words.
+    async fn take_name(&self, name: &NodeName) -> Result<(), String> {
+        let Some(bus) = self.bus.as_ref() else {
+            return Err("this desk has no system bus to ask".to_owned());
+        };
+        let uid = hostname::own_uid()
+            .map_err(|e| format!("the service's own user could not be read: {e}"))?;
+        hostname::set_static_hostname(bus, uid, name, hostname::BUS_TIMEOUT)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// Completes with the household name once this node installed a
@@ -298,8 +326,21 @@ impl JoinDesk {
         };
         match join_household::joiner_transfer(stream, &key, dir, &me, &my_key).await {
             Ok(name) => {
-                let _ = armed.screen.send(Screen::Joined(name.as_str().to_owned()));
                 info!(name = %name.as_str(), "join: this node installed the household");
+                // Its name in the household becomes its hostname, as a
+                // rename during setup does; a failure is shown and logged,
+                // and the node keeps its present name.
+                match self.take_name(&name).await {
+                    Ok(()) => {
+                        let _ = armed.screen.send(Screen::Joined(name.as_str().to_owned()));
+                    }
+                    Err(why) => {
+                        error!(name = %name.as_str(), why = %why, "join: the node could not take its household name");
+                        let _ = armed
+                            .screen
+                            .send(Screen::Unnamed(name.as_str().to_owned(), why));
+                    }
+                }
                 // The daemon starts again under the household's CA.
                 self.joined.send_replace(Some(name.clone()));
                 Ok(name)

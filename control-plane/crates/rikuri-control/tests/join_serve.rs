@@ -23,7 +23,8 @@ mod tests {
     use tokio_rustls::TlsConnector;
     use tokio_rustls::client::TlsStream;
 
-    use super::common::{Node, Req, https};
+    use super::common::bus::{Answer, Bus};
+    use super::common::{Node, Req, bus_socket, hostname_file, https};
 
     async fn connect(addr: std::net::SocketAddr) -> Result<TlsStream<TcpStream>, String> {
         let tcp = TcpStream::connect(addr).await.map_err(|e| e.to_string())?;
@@ -186,6 +187,12 @@ mod tests {
 
         let node = Node::start().await;
         let dir = StateDir::open(&node.scratch.0).unwrap();
+        // systemd-hostnamed's stand-in: it writes the hostname file.
+        let bus = Bus::start(
+            bus_socket(&node.scratch),
+            hostname_file(&node.scratch),
+            Answer::Renamed,
+        );
         let mut ticket = node.desk.arm().unwrap();
         let code = code_of(&ticket.screen.recv().await.unwrap());
         let mut tls_stream = connect(node.https).await.unwrap();
@@ -207,6 +214,13 @@ mod tests {
             next(&mut ticket).await,
             Some(Screen::Joined(added.as_str().to_owned()))
         );
+        // It took its household name as its hostname, once.
+        assert_eq!(bus.seen().names, [added.as_str()]);
+        assert_eq!(
+            std::fs::read_to_string(hostname_file(&node.scratch)).unwrap(),
+            format!("{}\n", added.as_str())
+        );
+        drop(bus);
         // Installed on the new node: the host's CA, owner and registry.
         assert_eq!(
             dir.read(tls::CA_CERT).unwrap(),
@@ -248,6 +262,63 @@ mod tests {
         );
         assert_ne!(node.booted.identity.ca_der, old_ca);
         assert!(node.booted.identity.server_issued, "no certificate issued");
+        node.stop().await;
+    }
+
+    /// A node that cannot take its household name (here nothing answers on
+    /// the system bus) still joined: the screen says it joined, under which
+    /// name, and why it keeps its present one; the daemon starts again.
+    #[tokio::test]
+    async fn a_name_that_cannot_be_taken_is_shown_and_the_node_still_joined() {
+        use rikuri_control::hostname::NodeName;
+        use rikuri_control::state::StateDir;
+        use rikuri_control::{join_household, node_id, owner};
+
+        let host_scratch = super::common::Scratch::new();
+        let hb = super::common::boot_only(&host_scratch);
+        let host = StateDir::open(&host_scratch.0).unwrap();
+        owner::set_password(&host, "correct horse battery", 1_800_000_000).unwrap();
+        let host_uuid = node_id::ensure(&host, 1_800_000_000).unwrap();
+        let host_key = hb.node_key.public().to_vec();
+        drop(hb);
+
+        let node = Node::start().await;
+        let before = std::fs::read_to_string(hostname_file(&node.scratch)).ok();
+        let mut ticket = node.desk.arm().unwrap();
+        let code = code_of(&ticket.screen.recv().await.unwrap());
+        let mut tls_stream = connect(node.https).await.unwrap();
+        let key = host_join(&mut tls_stream, &code).await.unwrap();
+        let added = join_household::host_transfer(
+            &mut tls_stream,
+            &key,
+            &host,
+            &host_uuid,
+            &host_key,
+            &NodeName::parse("kitchen").unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(next(&mut ticket).await, Some(Screen::Check(_))));
+        assert_eq!(next(&mut ticket).await, Some(Screen::Proven));
+        match next(&mut ticket).await {
+            Some(Screen::Unnamed(name, why)) => {
+                assert_eq!(name, added.as_str());
+                assert!(!why.is_empty());
+            }
+            other => panic!("expected the name not taken, got {other:?}"),
+        }
+        assert_eq!(
+            std::fs::read_to_string(hostname_file(&node.scratch)).ok(),
+            before,
+            "the hostname file changed"
+        );
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            join_desk::until_joined(node.desk.clone(), std::future::pending()),
+        )
+        .await
+        .expect("the desk never said the node joined");
+        assert_eq!(ended, Ended::Joined(added));
         node.stop().await;
     }
 
