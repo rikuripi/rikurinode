@@ -78,6 +78,8 @@ pub enum DeskError {
     NotArmed,
     /// Another join is running.
     Busy,
+    /// The node already has an owner: it joins no household.
+    Claimed,
     /// The clock could not be read.
     Clock,
     /// The system's random source failed.
@@ -90,6 +92,9 @@ impl fmt::Display for DeskError {
         match self {
             DeskError::NotArmed => f.write_str("no join code is shown on this node's screen"),
             DeskError::Busy => f.write_str("another node is joining: try again when it ends"),
+            DeskError::Claimed => {
+                f.write_str("this node already has an owner, so it cannot join a household")
+            }
             DeskError::Clock => f.write_str("this node's clock could not be read"),
             DeskError::Random => f.write_str("the system's random source failed"),
             DeskError::Link(e) => write!(f, "{e}"),
@@ -109,6 +114,9 @@ struct Armed {
 pub struct JoinDesk {
     slot: Mutex<Option<Arc<Armed>>>,
     now: fn() -> Option<u64>,
+    /// The node's state folder, whose owner refuses every join; `None` only
+    /// for a desk made by [`JoinDesk::new`], which tests of the protocol use.
+    state: Option<StateDir>,
 }
 
 /// The screen's hold on an armed code: dropping it disarms the code, unless a
@@ -144,7 +152,16 @@ impl JoinDesk {
         Arc::new(JoinDesk {
             slot: Mutex::new(None),
             now,
+            state: None,
         })
+    }
+
+    /// The node's desk: as [`JoinDesk::new`], and on a node with an owner
+    /// (`owner.json` in `dir`) it arms no code and serves no join.
+    pub fn for_node(dir: StateDir, now: fn() -> Option<u64>) -> Arc<JoinDesk> {
+        // RED STUB: the owner is not looked at yet.
+        let _ = dir;
+        Self::new(now)
     }
 
     /// A new code for the screen; it replaces any code shown before. The

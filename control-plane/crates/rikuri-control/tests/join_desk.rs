@@ -342,6 +342,53 @@ mod tests {
         server.abort();
     }
 
+    // A node with an owner joins no household: its desk arms no code, and a
+    // code armed before the owner claimed the node takes no join. The screen
+    // offers JOIN only on an unclaimed node; this is the daemon's own refusal.
+    #[tokio::test]
+    async fn a_claimed_node_arms_no_code_and_takes_no_join() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let desk = JoinDesk::for_node(dir.clone(), clock);
+        let mut early = desk.arm().unwrap();
+        let code = code_of(&mut early);
+        rikuri_control::owner::set_password(&dir, "a long owner password", 1_800_000_000).unwrap();
+        assert_eq!(desk.arm().err(), Some(DeskError::Claimed));
+        let (host, joiner, check) = join(&desk, &code).await;
+        assert_eq!(joiner.err(), Some(DeskError::Claimed));
+        assert!(host.is_err());
+        assert_eq!(check, None, "no check on a claimed node");
+        assert_eq!(
+            early.screen.try_recv().unwrap(),
+            Screen::Refused(
+                "this node already has an owner, so it cannot join a household".to_owned()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_socket_tells_the_screen_a_claimed_node_joins_nothing() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        rikuri_control::owner::set_password(&dir, "a long owner password", 1_800_000_000).unwrap();
+        let listener = join_desk::bind_console(&dir).unwrap();
+        let desk = JoinDesk::for_node(dir, clock);
+        let server = tokio::spawn(join_desk::serve_console(
+            listener,
+            desk.clone(),
+            std::future::pending(),
+        ));
+        let mut screen = join_desk::ask(&scratch.0).await.unwrap();
+        assert_eq!(
+            next_line(&mut screen).await,
+            Screen::Refused(
+                "this node already has an owner, so it cannot join a household".to_owned()
+            )
+        );
+        assert!(!desk.armed());
+        server.abort();
+    }
+
     #[tokio::test]
     async fn the_socket_tells_the_screen_when_no_code_can_be_armed() {
         let scratch = Scratch::new();
