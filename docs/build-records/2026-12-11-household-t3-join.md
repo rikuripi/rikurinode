@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build sessions) |
 | **Branch** | `household/t3-join` (worktree `~/wt/rikurinode-household-t3`) |
 | **Commits** | see the evidence log |
-| **Status** | IN PROGRESS: parts 1, 2, 3, 4a and 4b's API built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`; the new node's join desk `join_desk.rs`, the join on the HTTPS port by ALPN, and the screen's JOIN; the host's attempt `join_host.rs`; the API for adding a node behind a step-up; the "Add a node" page at `/add-node`, linked from the node's page), each red first, in draft PR. The page's hand mutants are done; part 5a (a node with an owner joins nothing) and 5b (a lost or damaged node key answered, never a stop; its recovery at the screen asked of the owner, 2026-12-12) are built. Not built yet: part 5c (the transfer) and part 6. The owner answered the two questions before part 3 (1a and 2A, 2026-12-11). Nothing ships yet (standing rule (a)): on this branch the screen already offers JOIN, so the PR stays a draft until parts 4 to 6 exist, because the screen's JOIN leads to an "Add a node" page part 4 builds and a proven code transfers nothing until part 5 |
+| **Status** | IN PROGRESS: parts 1, 2, 3, 4a and 4b's API built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`; the new node's join desk `join_desk.rs`, the join on the HTTPS port by ALPN, and the screen's JOIN; the host's attempt `join_host.rs`; the API for adding a node behind a step-up; the "Add a node" page at `/add-node`, linked from the node's page), each red first, in draft PR. The page's hand mutants are done; part 5a (a node with an owner joins nothing) and 5b (a lost or damaged node key answered, never a stop; its recovery at the screen, `LEAVE`, and a damaged key made again where no household exists, per the owner's answers 1a and 2a) are built. Not built yet: the rest of part 5c (the transfer's messages and writes; its sealed channel is built) and part 6. The owner answered the two questions before part 3 (1a and 2A, 2026-12-11). Nothing ships yet (standing rule (a)): on this branch the screen already offers JOIN, so the PR stays a draft until parts 4 to 6 exist, because the screen's JOIN leads to an "Add a node" page part 4 builds and a proven code transfers nothing until part 5 |
 | **Change type** | feature |
 
 ## Task Contract
@@ -70,9 +70,16 @@ Tests to write first: an honest transfer between two nodes over loopback TLS (th
    - 4b. **The API** (`http.rs`, `access.rs`, `join_host.rs`'s `parse_target` and `state`; `tests/join_route.rs`): done (red `700b396`, green `11c22d9`). `POST /api/household/join` (`{address, code}`, a signed-in owner with the CSRF token and a step-up bound to this action: D31's password confirm, consumed only after the address and the code are read, so a typing mistake does not ask for the password again; `202`, or `400`/`403`/`409` with words), `GET /api/household/join` (the latest attempt since the node started: `idle`, `connecting`, `check` with its digits, `confirmed`, `proven`, `refused` with why), `POST /api/household/join/answer` (`{same}`; `204`, or `409` when no check waits). The typed address is an IP address with an optional port (443 when none), `http://` or `https://` and one trailing slash allowed, as the new node's screen shows it; only home-network addresses (private, link-local, loopback) are taken, so the join stays on the LAN. **Builder's narrowing, please confirm:** names (`rikuri02.local`) are refused for now with words pointing at the address on the new node's screen: resolving a `.local` name from the daemon is not testable on this host or in CI, and finding nodes by name comes with task 4's mDNS. Still to do in 4b: hand mutants of the page. The page itself: done (red `d6858b3`, green `5ad3c4a`; evidence below). **Builder's narrowing, please confirm:** the password is confirmed when the owner starts (the step-up is spent by the start), not again at the answer to the check: one password per added node.
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
    - 5a. **A node with an owner joins nothing**, refused by the daemon itself: done (red `57c7c5f`, green `ef61c50`).
-   - 5b. **A lost or damaged node key is answered, never a stop** (the common core: the plain port's `503` with `x-rikuri-node-key`, the screen, the greenboot check, the boot once the key is whole): done (red `675b97f`, `90b0ed0`, `eddd3a6`; green `1874eca`, `c2808ea`, `ce00b17`). What the owner can do at the screen to recover is asked (handoff of 2026-12-12); nothing is offered there until answered.
+   - 5b. **A lost or damaged node key is answered, never a stop** (the common core: the plain port's `503` with `x-rikuri-node-key`, the screen, the greenboot check, the boot once the key is whole): done (red `675b97f`, `90b0ed0`, `eddd3a6`; green `1874eca`, `c2808ea`, `ce00b17`). The recovery at the screen, asked in the handoff of 2026-12-12 and answered (below): done (red `b678da6`, green `95cf6a2`).
    - 5c. **The transfer itself** (spec §0c): its sealed channel done (red `468b047`, green `6d60481`, known answer `719234c`); the messages, the writes on both sides, the re-issue and the name not started.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
+
+## Open owner questions (asked 2026-12-12, after part 5b)
+
+1. **What the owner can do at the screen when the node key is lost or damaged.** **Answered** (owner, 2026-12-11 in the owner's time, relayed by the Hermes conductor): "1a. The screen offers the typed word LEAVE: the node makes a new key, forgets the household (registry, household CA, owner password), starts over as a new unclaimed node with its Bitcoin data kept, and is re-added with 'Add a node'; other nodes keep a dead entry until task 6."
+2. **A node that never joined a household, with its node key damaged.** **Not answered by the owner**; the conductor took the recommendation, **2a**: "a node that never joined a household makes a new key at startup when its key is damaged, and logs it", which the owner may change. Undoing it is one branch in `node_key::ensure` (and its line in `key_lost::problem` and greenboot's `node_key_wrong`).
+
+How it was built (part 5b's recovery in the evidence log): `LEAVE` forgets every file in the control plane's state folder (`/var/lib/rikuri/control-plane`) but its `.lock` files. That folder holds no Bitcoin data (none exists yet in this stage), so "its Bitcoin data kept" holds by construction, and the node's name file (`/etc/hostname`, outside the folder) is kept too. "Other nodes keep a dead entry until task 6" needs nothing here: no node writes a registry until the transfer (part 5c) exists.
 
 ## Open owner questions (asked 2026-12-11, before part 3)
 
@@ -453,3 +460,88 @@ KAT_JOINER 0a804df799088d1bcb3c9fc7bb75c61e9ca8b5
 | 84p | The open's end not checked | Caught | the same |
 
 A first run of this table filtered the tests with `--lib join_transfer`, which cargo applied to the integration binary as well (its tests are named `tests::...`), so only the unit tests ran and five mutants survived; that run is not evidence. The table above is the second run, with the integration tests unfiltered. The same mistake was checked for in parts 5a and 5b: their commands carried no name filter.
+
+Part 5b's recovery: `LEAVE` at the screen and a damaged key made again with no household (the owner's answers of 2026-12-12 in the conductor's state, "Open owner questions (asked 2026-12-12, after part 5b)" above; `key_lost.rs`, `node_key.rs`, `boot.rs`, `console.rs`, `main.rs`, the greenboot check; red `b678da6`, green `95cf6a2`, then `4119acb` and `874e3e0` after hand mutants):
+
+- **What the node does now:** on the lost-key screen, `LEAVE` (any case, spaces aside) is the one word that does anything; any other line keeps the screen as it was. `key_lost::leave` is refused while the key is whole (the daemon has not marked it, or it loads); otherwise, holding `leave.lock`, it writes `leaving-household`, removes every other file of the state folder in name order but the `.lock` files, and removes `leaving-household` last. The screen shows that the node left, and until the daemon has written a new `node.json` no line arms a code or opens a join (`console::after_left`: a claim file written before the daemon's first start would make that start not a first one). The waiting daemon sees the folder forgotten (no key, no node record), logs at WARN that the node left its household, and boots as a new node: a new CA, a new node key, a new instance, no owner, a claim code armed. A leave cut short (power cut) leaves `leaving-household`: `key_lost::problem` then says so ("type LEAVE again, or restart the node"), the daemon keeps serving the lost answer, and the next boot finishes the leave first and logs it. A file that cannot be removed stops the leave with its path on the screen ("could not leave its household ... type LEAVE"), the mark stays, and nothing boots over the half-left folder. **2a:** where no `household.json` exists, `node_key::ensure` replaces a damaged key and logs a WARN naming the new key's fingerprint; `key_lost::problem` and greenboot's `node_key_wrong` count a damaged key only beside a registry. With a registry, a damaged key is still refused and kept as it was.
+- **Accepted details (builder's, no change to funds, data or authority beyond the owner's answer):** the `.lock` files stay (removing one another process holds would let a second holder in); removal in name order (so a failure stops at the same file every time); the leave is logged by the daemon, not by the screen, which has no log. `node-uuid.json`, `sessions.json`, the heartbeat and the claim state are forgotten with the rest, as "a new unclaimed node" needs.
+- **Red** (`b678da6`, stubs: `leave` forgot nothing, `finish_leave` finished nothing, the screen ignored LEAVE, `ensure` and the check unchanged): `safe-run.sh cargo test --locked -p rikuri-control --test key_lost` → `FAILED. 6 passed; 6 failed`; `--lib` → `FAILED. 372 passed; 5 failed` (the four LEAVE screen tests and `with_no_registry_a_damaged_key_is_replaced_and_the_log_says_so`); `python3 -m unittest image/tests/test_greenboot_control_plane.py` → `FAILED (failures=1)`. `leave_does_nothing_unless_the_node_key_is_lost` passed on the stub, as a guard test does.
+- **Tests changed, with their reason:** `a_damaged_or_other_curve_key_is_refused_and_never_replaced` became `with_a_registry_...` (the no-registry half is now the opposite rule, 2a, tested by its own new test); `the_lost_key_screen_says_what_happened_and_offers_nothing` became `..._offers_leave_only` (1a: the screen now offers LEAVE; every old assertion kept); `damaged_folder()` in `tests/key_lost.rs` now writes a registry (with none, 2a boots); the greenboot test's damaged-key loop now asks for "not wrong" without a registry and "wrong" with one (2a). `the_waiting_daemon_starts_over_once_the_screen_has_left` first asserted `Whole` and asserts `Left` since `874e3e0`, which added that variant.
+- **Green:** `--test key_lost` 15 passed, `--lib` 378 passed, the image test 30 OK; `cargo test --workspace --locked` inside `safe-run.sh`: every binary `ok`; clippy `--workspace --all-targets -D warnings` clean; `cargo fmt --all` clean.
+- **The real binary** (`~/.hermes/cache/scratch/t5r-run.sh`, at `874e3e0`: one daemon on `127.0.0.1:18743`/`18380`, its screen run as `claim-screen`, the image's greenboot check loaded from this tree by `t5r-greenboot.py`; instance ids cut to 16 digits, the doubled screen lines are the two renders before and after Enter):
+
+```
+== 0. first start; the owner claims it (code from its screen, POST /api/claim)
+claim: HTTP 201
+CA de92e634a9af6c17  node key 3f0c7c8b0ee98973  node.json "instance_id": "5ca54fd8ce7bb91a..."
+files: ca.crt.der ca.key.der clock-floor heartbeat join.sock node-key.der node-uuid.json node.json owner.json server.crt.der server.json server.key.der sessions.json
+== 1. it is in a household (a registry) and its node key is damaged: start
+plain /: HTTP/1.1 503 Service Unavailable x-rikuri-node-key: lost
+  This node's household key was lost or damaged, so it serves no pages.
+  What is wrong: node-key.der does not hold a P-384 key
+  To make it a new node instead, type LEAVE and press Enter. It then
+  forgets your household, its certificate and the owner's password, and
+  starts over with no owner; its Bitcoin data is kept. Then add it again
+  with "Add a node" on another node of your household.
+== 2. LEAVE at the screen; Enter at once; Enter again after the daemon started over
+screen 0: This node's household key was lost or damaged, so it serves no pages.
+screen 1: This node left its household. It starts again as a new node within a | few seconds, with no owner and a new certificate. To add it back, | type JOIN on this screen, then choose "Add a node" on a node of your
+screen 2: (the same: Enter at once, before the daemon started over)
+screen 3: Press Enter to show a claim code. Whoever types it on the setup page | Already have a Rikuri household? To add this node to it, type JOIN
+after: CA 7fc8e5498c47c35c  node key bb31abd83c82d68c  node.json "instance_id": "b99bf8986383eeee..."
+files: ca.crt.der ca.key.der claim.json clock-floor heartbeat join.sock node-key.der node.json server.crt.der server.json server.key.der
+{"claimed":false,"claim":"armed","ca_fingerprint_sha256":"7F:C8:E5:49:...","names":["localhost","rikuri01.local","srv2208811.local"]} (HTTP 200)
+plain /: HTTP 200
+greenboot exit: 0
+== 3. (2a) a damaged key with no household: the start makes a new one and says so
+CA kept: yes  node.json kept: yes  node key 87e4a8afcc7f438c
+{"claimed":false,"claim":"armed","ca_fingerprint_sha256":"7F:C8:E5:49:...",...} (HTTP 200)
+== 4. a leave cut short (the mark and one file gone, as after a power cut): the next start finishes it
+files: ca.crt.der claim.json clock-floor heartbeat household.json join.sock leaving-household node-key.der node.json server.crt.der server.json server.key.der
+after: CA 2f10347580b64263  node.json "instance_id": "21da77b76d22414d..."
+files: ca.crt.der ca.key.der claim.json clock-floor heartbeat join.sock node-key.der node.json server.crt.der server.json server.key.der
+{"claimed":false,"claim":"armed","ca_fingerprint_sha256":"2F:10:34:75:...",...} (HTTP 200)
+== the daemon's log (key lines)
+ERROR rikuri_control_plane: the node key is lost or damaged: ... wrong=node-key.der does not hold a P-384 key
+WARN rikuri_control::key_lost: this node left its household at its screen (LEAVE): it starts over as a new node, with no owner and a new certificate
+INFO rikuri_control::node_key: the node key was made node_key_sha256=34dcc5dc...
+INFO rikuri_control_plane: node identity: ... instance=b99bf8986383eeee... ca_fingerprint_sha256=7F:C8:E5:49:...
+WARN rikuri_control::node_key: node-key.der was damaged and no household knows this node by its key: a new node key was made node_key_sha256=7cb50c00...
+WARN rikuri_control::key_lost: a leave of the household cut short was finished: this node starts over as a new node
+INFO rikuri_control_plane: node identity: ... instance=21da77b76d22414d... ca_fingerprint_sha256=2F:10:34:75:...
+```
+
+| # | Mutant of part 5b's recovery (strict: caught only on a failing test; `leave-mutants.sh` and its follow-ups against `--test key_lost --lib`, no name filter; `leave-greenboot-mutants.sh` against the image test) | Result | Test that kills it |
+|---|---|---|---|
+| 85a | `leave`: the whole-key refusal removed | Caught | `leave_is_refused_while_the_node_key_is_whole`; `leave_does_nothing_unless_...` |
+| 85b | `leave`: the mark not written | Survived at first | Killed by `a_leave_that_fails_leaves_the_node_waiting`, strengthened in `4119acb` (the mark must stay) |
+| 85c | `forget`: the `.lock` files removed too | Survived at first | Killed by `a_leave_keeps_the_lock_files` (`4119acb`) |
+| 85d | `forget`: the mark removed with the other files | Survived at first | Killed by the strengthened failure test (a file named after the mark; removal now in name order, `4119acb`) |
+| 85e | `forget`: a failed removal ignored | Caught | `a_leave_that_fails_...` (both binaries) |
+| 85f | `forget`: the mark left | Caught | `leave_forgets_everything_...` |
+| 85g | `finish_leave`: never finishes | Caught | `a_leave_cut_short_is_seen_and_the_next_boot_finishes_it` |
+| 85h | `finish_leave`: finishes with no leave begun | Caught | every boot test |
+| 85i | The boot: a cut-short leave not finished | Caught | `a_leave_cut_short_...` |
+| 85j | `problem`: a cut-short leave not seen | Caught | the same |
+| 85k | `problem`: a damaged key with no registry still a problem | Caught | `a_damaged_key_with_no_registry_is_no_problem_...` |
+| 85l | `problem`: a lost key never a problem | Caught | `the_problem_is_named_...` |
+| 85m | `forget`: not in name order | Caught | `a_failed_leave_stops_at_the_first_file_in_name_order` (added in `4119acb`) |
+| 85n | The wait: a leave never told apart | Caught | `the_waiting_daemon_starts_over_once_the_screen_has_left` |
+| 85o | The wait: a key put back taken for a leave | Caught | `the_wait_ends_once_the_key_is_whole_again` |
+| 85p | The wait: the node record not looked at | Survived at first | Killed by `a_registry_taken_away_is_not_taken_for_a_leave` (in `874e3e0`) |
+| 86a | `ensure`: a damaged key with a registry said lost | Caught | `with_a_registry_a_damaged_..._never_replaced` |
+| 86b | `ensure`: a damaged key never replaced (the old rule) | Caught | `with_no_registry_a_damaged_key_is_replaced_...`; the integration test |
+| 86c | `ensure`: the replacement logged at INFO | Caught | the same (reads the log line) |
+| 86d | `ensure`: a damaged key with a registry replaced | Caught | `with_a_registry_...` |
+| 87a | The screen: any line leaves | Caught | `a_lost_node_key_is_the_first_thing_shown_and_nothing_typed_arms_anything` |
+| 87b | The screen: LEAVE never leaves | Caught | `leave_at_the_lost_key_screen_...` |
+| 87c | The screen: LEAVE untrimmed | Caught | the same (`"  Leave \n"`) |
+| 87d | The screen: a failed leave shown as left | Caught | `a_leave_that_fails_is_shown_and_can_be_typed_again` |
+| 87e | `after_left`: the new screen at once | Caught | `after_leave_nothing_typed_arms_a_code_until_...` |
+| 87f | `after_left`: never the new screen | Caught | the same |
+| 87g | The screen: the LEAVE offer not shown | Caught | `the_lost_key_screen_..._offers_leave_only` |
+| 88a | The check: a damaged key wrong without a registry | Caught | `test_node_key_wrong_reads_the_key_and_the_registry` |
+| 88b | The check: the shape not looked at | Caught | the same |
+| 88c | The check: a damaged key never wrong | Caught | the same |
+
+`after_left` and its test (`after_leave_nothing_typed_arms_a_code_until_the_daemon_has_started_over`) were written in the green commit, not before it: the race (Enter on the "left" screen arming a claim code before the daemon's first start, which would then find its identity lost) was found while writing the "left" screen's text. Mutants 87e and 87f are its red evidence.

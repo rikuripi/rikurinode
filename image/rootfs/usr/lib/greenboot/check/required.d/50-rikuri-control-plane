@@ -23,9 +23,10 @@ here, so an image cannot claim a lost identity while its CA is on disk. The
 owner makes the new CA at the node's screen.
 
 Likewise a node whose node key is lost (missing while household.json exists)
-or damaged (not the shape ring writes) serves no HTTPS and answers 503 on the
-plain port with `x-rikuri-node-key: lost`; that passes, with a message, only
-when the files show the problem.
+or damaged (not the shape ring writes, while household.json exists; with none
+the daemon makes a new key) serves no HTTPS and answers 503 on the plain port
+with `x-rikuri-node-key: lost`; that passes, with a message, only when the
+files show the problem. The owner may type LEAVE at the node's screen.
 Records: docs/build-records/2026-11-06-5c1-control-plane-on-node.md,
 docs/build-records/2026-12-04-ca-never-silently.md,
 docs/build-records/2026-12-11-household-t3-join.md
