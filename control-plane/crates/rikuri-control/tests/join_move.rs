@@ -225,4 +225,27 @@ mod tests {
         assert!(matches!(h, Err(MoveError::TooLarge)), "{h:?}");
         assert!(!t.host.exists(household::FILE));
     }
+
+    // CI's mutant `len > MAX_SEALED` -> `>=` (on 9f070b3): a frame of
+    // exactly the cap is read and judged by the channel, not refused by
+    // its length. Junk of that length fails to open instead.
+    #[tokio::test]
+    async fn a_frame_of_exactly_the_cap_is_read_and_judged_not_refused_by_length() {
+        let t = two();
+        let (hk, _jk) = keys().await;
+        let (a, mut b) = tokio::io::duplex(1 << 17);
+        let joiner = async move {
+            let max = rikuri_control::join_transfer::MAX_SEALED;
+            b.write_all(&u32::try_from(max).unwrap().to_be_bytes())
+                .await
+                .unwrap();
+            b.write_all(&vec![7u8; max]).await.unwrap();
+            b
+        };
+        let (h, _b) = tokio::join!(host_side(&t, hk, a), joiner);
+        assert!(h.is_err(), "junk was taken for a hello");
+        assert!(!matches!(h, Err(MoveError::TooLarge)), "{h:?}");
+        assert!(!matches!(h, Err(MoveError::Timeout)), "{h:?}");
+        assert!(!t.host.exists(household::FILE));
+    }
 }

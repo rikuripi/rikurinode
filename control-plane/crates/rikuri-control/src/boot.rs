@@ -458,6 +458,31 @@ mod tests {
         }
     }
 
+    // CI's mutant in main.rs (`&&` -> `||` on the two lost checks, on
+    // 9f070b3): the choice is now `lost`, and each kind is answered as
+    // itself; any other error is not answered.
+    #[test]
+    fn lost_is_the_identity_or_the_node_key_and_nothing_else() {
+        let identity = BootError::Tls(TlsError::IdentityLost("missing: ca.key.der".to_owned()));
+        assert_eq!(
+            identity.lost(),
+            Some(Lost::Identity("missing: ca.key.der".to_owned()))
+        );
+        for key in [NodeKeyError::Lost, NodeKeyError::Unreadable] {
+            let wrong = key.to_string();
+            assert_eq!(BootError::NodeKey(key).lost(), Some(Lost::NodeKey(wrong)));
+        }
+        for other in [
+            BootError::Tls(TlsError::CaWhole),
+            BootError::State(StateError::Io {
+                path: "x".into(),
+                source: std::io::Error::other("disk"),
+            }),
+        ] {
+            assert_eq!(other.lost(), None, "{other}");
+        }
+    }
+
     // #186 H8: after the owner's new CA, the node boots under it, and the
     // mark the claim screen reads is gone.
     #[test]
