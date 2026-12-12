@@ -292,7 +292,11 @@ TTY1_TEXT = "cat /dev/vcs1"
 # Owner directive 11 (2026-12-11): the monitor shows tty1 by itself, and no login runs
 # there (Fedora 45's kmscon, getty or autovt would each take it from the claim screen).
 ACTIVE_VT = "cat /sys/class/tty/tty0/active"
-TTY1_LOGINS = "systemctl is-active getty@tty1.service autovt@tty1.service kmsconvt@tty1.service"
+# systemctl is-active exits non-zero unless a unit is active, and vm() drops the
+# output of a non-zero exit, so the exit is added as a last line and the command
+# exits 0 (as AUTOLOGIN does; repair 1, verifier finding 1).
+TTY1_LOGINS = ("systemctl is-active getty@tty1.service autovt@tty1.service kmsconvt@tty1.service; "
+               'echo "rc=$?"')
 # The interface of the guest's global IPv4 address, the one PROBE_ROUTE_ADD routes on.
 NIC = "ip -o -4 addr show scope global | awk '{print $2; exit}'"
 # The drill's network (restrict=on) has no default route, as a node without its
@@ -746,9 +750,12 @@ def screen_ok(show: str) -> bool:
 
 def screen_is_the_monitors(active, logins) -> bool:
     """The console the monitor shows is tty1 (ACTIVE_VT), and each of the three
-    login services TTY1_LOGINS names is inactive (masked units read inactive)."""
+    login services TTY1_LOGINS names is inactive (masked units read inactive),
+    with systemctl's exit saying none is active (non-zero)."""
+    lines = (logins or "").splitlines()
     return ((active or "").strip() == "tty1"
-            and (logins or "").splitlines() == ["inactive"] * 3)
+            and len(lines) == 4 and lines[:3] == ["inactive"] * 3
+            and re.fullmatch(r"rc=[1-9][0-9]*", lines[3]) is not None)
 
 
 def route_source(route: str):
