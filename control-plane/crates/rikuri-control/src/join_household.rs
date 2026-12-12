@@ -15,12 +15,15 @@ use std::fmt;
 
 use base64ct::{Base64, Encoding};
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
+use crate::claim;
 use crate::hostname::NodeName;
 use crate::household::{self, Registry, RegistryFile};
 use crate::join_transfer::{Channel, SealError};
+use crate::key_lost;
 use crate::owner::{self, OwnerFile};
-use crate::state::StateDir;
+use crate::state::{StateDir, StateError};
 use crate::tls;
 
 /// The kinds the two messages are sealed as.
@@ -217,20 +220,56 @@ pub fn check_household(
 /// first and removed last, so an install cut short is seen by the next
 /// start, which forgets the folder ([`finish_join`]).
 pub const JOINING: &str = "joining-household";
+/// Held while the new node installs a household, and by the start that
+/// finishes one cut short.
+const INSTALL_LOCK: &str = "install.lock";
 
-/// The new node installs `household` (spec §0c item 5's writes), after
-/// [`check_household`] passed. Not built yet: refuses.
+/// The new node installs `household` (spec §0c item 5's writes): first
+/// [`check_household`] (a refusal writes nothing), then, under [`JOINING`],
+/// the server certificate the old CA signed goes (it must never be served
+/// under the new CA), the household CA's key and certificate replace the
+/// node's own, `owner.json` is written, the claim goes, and the registry is
+/// written last; then the mark goes. A failure part way is
+/// [`TransferError::Install`] and leaves the mark: the node's next start
+/// forgets the folder and starts over as a new node, holding no household
+/// secret. The node's id and key stay: the registry pins them.
 pub fn install(
-    _dir: &StateDir,
-    _me: &str,
-    _my_key: &[u8],
-    _household: &Household,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+    household: &Household,
 ) -> Result<Registry, TransferError> {
-    Err(TransferError::Refused("not built yet".to_owned()))
+    let failed = |e: StateError| TransferError::Install(e.to_string());
+    let _held = dir.lock(INSTALL_LOCK).map_err(failed)?;
+    let registry = check_household(dir, me, my_key, household)?;
+    dir.write(JOINING, b"").map_err(failed)?;
+    for file in [tls::SERVER_META, tls::SERVER_CERT, tls::SERVER_KEY] {
+        dir.remove(file).map_err(failed)?;
+    }
+    dir.write(tls::CA_KEY, &household.ca_key).map_err(failed)?;
+    dir.write(tls::CA_CERT, &household.ca_cert)
+        .map_err(failed)?;
+    dir.write_json(owner::FILE, &household.owner)
+        .map_err(failed)?;
+    dir.remove(claim::FILE).map_err(failed)?;
+    dir.write_json(household::FILE, &household.registry)
+        .map_err(failed)?;
+    dir.remove(JOINING).map_err(failed)?;
+    Ok(registry)
 }
 
-/// Finishes an install cut short ([`JOINING`] still there); `true` when one
-/// was. Not built yet.
-pub fn finish_join(_dir: &StateDir) -> Result<bool, crate::state::StateError> {
-    Ok(false)
+/// Finishes an install cut short ([`JOINING`] still there), as the next
+/// start does before it reads anything: the folder is forgotten (every file
+/// but the `.lock` files, the mark last), so the node starts over as a new
+/// unclaimed node. `true` when one was.
+pub fn finish_join(dir: &StateDir) -> Result<bool, StateError> {
+    let _held = dir.lock(INSTALL_LOCK)?;
+    if dir.read(JOINING)?.is_none() {
+        return Ok(false);
+    }
+    key_lost::forget(dir, JOINING)?;
+    warn!(
+        "joining a household was cut short: this node forgot what it had written and starts over as a new node"
+    );
+    Ok(true)
 }

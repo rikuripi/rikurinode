@@ -180,6 +180,9 @@ pub fn boot_with_clock(
     // The owner's answer 1a (2026-12-11): a leave of the household begun at
     // the screen and cut short is finished before anything is read.
     crate::key_lost::finish_leave(&dir)?;
+    // Household task 3 (spec §0c item 5): an install of a household cut
+    // short is forgotten the same way, so the node starts over as new.
+    crate::join_household::finish_join(&dir)?;
     let now = read_clock().unwrap_or(0);
     let names = Arc::new(LiveNames::load(
         config.names.clone(),

@@ -112,7 +112,7 @@ pub fn leave(dir: &StateDir) -> Result<(), LeaveError> {
         return Err(LeaveError::KeyWhole);
     }
     dir.write(LEAVING, b"")?;
-    forget(dir)?;
+    forget(dir, LEAVING)?;
     // The screen has no log: the waiting daemon logs the leave when it
     // sees the folder forgotten (`Waited::Left`).
     Ok(())
@@ -124,16 +124,17 @@ pub fn finish_leave(dir: &StateDir) -> Result<bool, StateError> {
     if dir.read(LEAVING)?.is_none() {
         return Ok(false);
     }
-    forget(dir)?;
+    forget(dir, LEAVING)?;
     warn!("a leave of the household cut short was finished: this node starts over as a new node");
     Ok(true)
 }
 
 /// Removes every file in the folder but the `.lock` files (another process
 /// may hold one: removing it would let a second holder in), in name order,
-/// [`LEAVING`] last. Anything that cannot be removed (never a folder in a
-/// real one) stops it with an error, and [`LEAVING`] stays.
-fn forget(dir: &StateDir) -> Result<(), StateError> {
+/// `mark` last ([`LEAVING`] for a leave, `join_household::JOINING` for an
+/// install cut short). Anything that cannot be removed (never a folder in a
+/// real one) stops it with an error, and `mark` stays.
+pub(crate) fn forget(dir: &StateDir, mark: &str) -> Result<(), StateError> {
     let io = |source| StateError::Io {
         path: dir.root().to_path_buf(),
         source,
@@ -148,7 +149,7 @@ fn forget(dir: &StateDir) -> Result<(), StateError> {
                 "{name:?} in the state folder is not a name the node writes"
             ))));
         };
-        if name.ends_with(".lock") || name == LEAVING {
+        if name.ends_with(".lock") || name == mark {
             continue;
         }
         names.push(name.to_owned());
@@ -158,7 +159,7 @@ fn forget(dir: &StateDir) -> Result<(), StateError> {
     for name in names {
         dir.remove(&name)?;
     }
-    dir.remove(LEAVING).map(|_| ())
+    dir.remove(mark).map(|_| ())
 }
 
 /// Tells the node's screen that the node key is lost, and what is wrong.
