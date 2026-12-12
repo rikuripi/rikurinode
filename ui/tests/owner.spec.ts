@@ -909,3 +909,298 @@ test.describe('naming the node', () => {
     expect(errors).toEqual([]);
   });
 });
+
+// Household task 3 (D31): adding a node from a signed-in node's own page.
+// The password is confirmed by a step-up bound to this one action; the page
+// follows the attempt to its end, and every refusal is said in words.
+// Record: docs/build-records/2026-12-11-household-t3-join.md
+test.describe('adding a node', () => {
+  const SIGNED_IN = { 'GET /api/session': { status: 200, body: INFO } } as const;
+  const TOKEN = 'step-up-token-for-the-test';
+  const GRANTED = { status: 201, body: { token: TOKEN, expires_in_seconds: 300, bound_to: { method: 'POST', path: '/api/household/join' } } };
+  const ADDRESS = '192.168.1.23';
+  type Join = { state: string; check?: string; name?: string; why?: string } | 'unreadable';
+
+  /** GET /api/household/join answers whatever `now.state` is when asked. */
+  async function joinState(page: Page, first: Join): Promise<{ now: Join }> {
+    const box = { now: first };
+    await page.route('**/api/household/join', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const body = box.now === 'unreadable' ? { state: 'check', check: '12345' } : box.now;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    return box;
+  }
+
+  async function fill(page: Page, address = ADDRESS, code = '12345678', password = PASSWORD) {
+    await page.getByLabel(t('add.address')).fill(address);
+    await page.getByLabel(t('add.code')).fill(code);
+    await page.getByLabel(t('add.password')).fill(password);
+  }
+  const submit = (page: Page) => page.getByRole('button', { name: t('add.submit') });
+  const posts = (seen: Request[], path: string) => seen.filter((r) => r.method() === 'POST' && new URL(r.url()).pathname === path);
+
+  test('the node\'s page links to it', async ({ page }) => {
+    await api(page, SIGNED_IN);
+    await page.goto('/home');
+    await expect(page.getByRole('link', { name: t('home.add_link') })).toHaveAttribute('href', '/add-node');
+    await expect(page.getByText(t('home.household'))).toBeVisible();
+  });
+
+  test('asks for the address, the 8-digit code on a numeric keypad, and the password, with help', async ({ page }) => {
+    const errors = watchErrors(page);
+    await api(page, SIGNED_IN);
+    await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('add.title'));
+    await expect(page.getByText(t('add.lead'))).toBeVisible();
+    for (const key of ['add.address_hint', 'add.code_hint', 'add.password_hint']) await expect(page.getByText(t(key))).toBeVisible();
+    const code = page.getByLabel(t('add.code'));
+    await expect(code).toHaveAttribute('inputmode', 'numeric');
+    await expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+    await expect(code).toHaveAttribute('placeholder', '1234-5678');
+    const password = page.getByLabel(t('add.password'));
+    await expect(password).toHaveAttribute('type', 'password');
+    await expect(password).toHaveAttribute('autocomplete', 'current-password');
+    await expect(submit(page)).toBeDisabled();
+    await fill(page);
+    await expect(submit(page)).toBeEnabled();
+    expect(await page.locator('form[action]').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('confirms the password for this one action, starts, shows the check, and says how it ended', async ({ page }) => {
+    const seen = await api(page, {
+      ...SIGNED_IN,
+      'POST /api/step-up': GRANTED,
+      'POST /api/household/join': { status: 202 },
+      'POST /api/household/join/answer': { status: 204 },
+    });
+    const join = await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page, ` ${ADDRESS} `, '12345678');
+    await submit(page).click();
+    await expect(page.getByText(t('add.connecting'))).toBeVisible();
+
+    const [step] = posts(seen, '/api/step-up');
+    expect(step!.headers()['x-csrf-token']).toBe(CSRF);
+    expect(step!.postDataJSON()).toEqual({ password: PASSWORD, method: 'POST', path: '/api/household/join' });
+    const [start] = posts(seen, '/api/household/join');
+    expect(start!.headers()['x-step-up']).toBe(TOKEN);
+    expect(start!.headers()['x-csrf-token']).toBe(CSRF);
+    // The password goes only to the step-up; the code as the screen shows it.
+    expect(start!.postDataJSON()).toEqual({ address: ADDRESS, code: '1234-5678' });
+    for (const r of seen) expect(r.url()).not.toContain(encodeURIComponent(PASSWORD));
+
+    join.now = { state: 'check', check: '042917' };
+    await expect(page.getByTestId('check')).toHaveText('042 917');
+    await expect(page.getByText(t('add.check'))).toBeVisible();
+    await page.getByRole('button', { name: t('add.same') }).click();
+    await expect.poll(() => posts(seen, '/api/household/join/answer').length).toBe(1);
+    const [answer] = posts(seen, '/api/household/join/answer');
+    expect(answer!.postDataJSON()).toEqual({ same: true });
+    expect(answer!.headers()['x-csrf-token']).toBe(CSRF);
+    join.now = { state: 'confirmed' };
+    await expect(page.getByText(t('add.confirmed'))).toBeVisible();
+    join.now = { state: 'proven' };
+    await expect(page.getByText(t('add.proven'))).toBeVisible();
+    // Sending the household is not an end: no "Start again" yet.
+    await expect(page.getByRole('button', { name: t('add.again') })).toHaveCount(0);
+    join.now = { state: 'added', name: 'rikuri02' };
+    await expect(page.getByText(t('add.added').replace('{name}', 'rikuri02'))).toBeVisible();
+    await page.getByRole('button', { name: t('add.again') }).click();
+    await expect(page.getByLabel(t('add.code'))).toHaveValue('');
+    await expect(page.getByLabel(t('add.address'))).toHaveValue(` ${ADDRESS} `);
+  });
+
+  test('"Different" answers no, and the refusal is said with the node\'s reason', async ({ page }) => {
+    const seen = await api(page, {
+      ...SIGNED_IN,
+      'POST /api/step-up': GRANTED,
+      'POST /api/household/join': { status: 202 },
+      'POST /api/household/join/answer': { status: 204 },
+    });
+    const join = await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page);
+    await submit(page).click();
+    join.now = { state: 'check', check: '123456' };
+    await page.getByRole('button', { name: t('add.different') }).click();
+    await expect.poll(() => posts(seen, '/api/household/join/answer').length).toBe(1);
+    expect(posts(seen, '/api/household/join/answer')[0]!.postDataJSON()).toEqual({ same: false });
+    join.now = { state: 'refused', why: 'the owner said the checks differ' };
+    await expect(page.getByText(t('add.refused'))).toBeVisible();
+    await expect(page.getByText(t('add.refused_why').replace('{why}', 'the owner said the checks differ'))).toBeVisible();
+    await expect(page.getByText(t('add.added').replace('{name}', 'rikuri02'))).toHaveCount(0);
+  });
+
+  test('a household sent but never said installed is said as unsure, with the name it is listed under', async ({ page }) => {
+    await api(page, {
+      ...SIGNED_IN,
+      'POST /api/step-up': GRANTED,
+      'POST /api/household/join': { status: 202 },
+      'POST /api/household/join/answer': { status: 204 },
+    });
+    const join = await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page);
+    await submit(page).click();
+    join.now = { state: 'unsure', name: 'rikuri02', why: 'the other node closed the connection' };
+    await expect(page.getByText(t('add.unsure'))).toBeVisible();
+    await expect(page.getByText(t('add.unsure_name').replace('{name}', 'rikuri02'))).toBeVisible();
+    await expect(page.getByText(t('add.refused_why').replace('{why}', 'the other node closed the connection'))).toBeVisible();
+    await expect(page.getByText(t('add.refused'), { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: t('add.again') })).toBeVisible();
+  });
+
+  for (const typed of ['1234567', '123456789', '1234-567', 'abcd-5678', '12345-678']) {
+    test(`a code that is not 8 digits (${typed}): said, and the password is not sent`, async ({ page }) => {
+      const seen = await api(page, SIGNED_IN);
+      await joinState(page, { state: 'idle' });
+      await page.goto('/add-node');
+      await fill(page, ADDRESS, typed);
+      await submit(page).click();
+      await expect(page.getByText(t('add.code_rule'))).toBeVisible();
+      expect(posts(seen, '/api/step-up')).toHaveLength(0);
+    });
+  }
+
+  for (const typed of ['1234 5678', '1234-5678']) {
+    test(`the code with a space or a hyphen (${typed}) is the screen's code`, async ({ page }) => {
+      const seen = await api(page, { ...SIGNED_IN, 'POST /api/step-up': GRANTED, 'POST /api/household/join': { status: 202 } });
+      await joinState(page, { state: 'idle' });
+      await page.goto('/add-node');
+      await fill(page, ADDRESS, typed);
+      await submit(page).click();
+      await expect(page.getByText(t('add.connecting'))).toBeVisible();
+      expect(posts(seen, '/api/household/join')[0]!.postDataJSON()).toEqual({ address: ADDRESS, code: '1234-5678' });
+    });
+  }
+
+  test('a wrong password: said and cleared, and nothing is started', async ({ page }) => {
+    const seen = await api(page, { ...SIGNED_IN, 'POST /api/step-up': { status: 401, body: refused('password refused') } });
+    await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page);
+    await submit(page).click();
+    await expect(page.getByText(t('add.wrong_password'))).toBeVisible();
+    await expect(page.getByLabel(t('add.password'))).toHaveValue('');
+    await expect(page).toHaveURL(/\/add-node$/);
+    expect(posts(seen, '/api/household/join')).toHaveLength(0);
+  });
+
+  test('too many password tries: the wait is said', async ({ page }) => {
+    await api(page, { ...SIGNED_IN, 'POST /api/step-up': { status: 429, body: refused('too many tries', { retry_after_seconds: 30 }) } });
+    await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page);
+    await submit(page).click();
+    await expect(page.getByText(t('form.wait').replace('{seconds}', '30'))).toBeVisible();
+  });
+
+  for (const [why, answer, key] of [
+    ['an address off the home network', { status: 400, body: refused('a node can be added only from an address on your home network') }, 'add.not_home'],
+    ['a code the node refuses', { status: 400, body: refused("type the 8-digit code the new node's screen shows") }, 'add.code_rule'],
+    ['not an address', { status: 400, body: refused("type the address the new node's screen shows, for example 192.168.1.23") }, 'add.address_rule'],
+    ['no step-up', { status: 403, body: refused('step-up required') }, 'add.step_up_failed'],
+    ['another join running', { status: 409, body: refused('another node is being added: wait until it ends') }, 'add.busy'],
+    ['the node fails', { status: 500, body: refused('internal') }, 'form.unknown'],
+    ['an answer that is not the API\'s', { status: 200, body: {} }, 'form.unknown'],
+    ['no answer', 'offline', 'form.offline'],
+  ] as const) {
+    test(`a start refused (${why}): said, the form stays with the password`, async ({ page }) => {
+      await api(page, { ...SIGNED_IN, 'POST /api/step-up': GRANTED, 'POST /api/household/join': answer as Answer });
+      await joinState(page, { state: 'idle' });
+      await page.goto('/add-node');
+      await fill(page);
+      await submit(page).click();
+      await expect(page.getByText(t(key))).toBeVisible();
+      await expect(page.getByText(t('add.connecting'))).toHaveCount(0);
+      await expect(page.getByLabel(t('add.password'))).toHaveValue(PASSWORD);
+    });
+  }
+
+  test('an answer when no check waits: said', async ({ page }) => {
+    await api(page, { ...SIGNED_IN, 'POST /api/household/join/answer': { status: 409, body: refused('no check is waiting for an answer') } });
+    await joinState(page, { state: 'check', check: '123456' });
+    await page.goto('/add-node');
+    await page.getByRole('button', { name: t('add.same') }).click();
+    await expect(page.getByText(t('add.no_check'))).toBeVisible();
+  });
+
+  test('a reload during an attempt shows it again', async ({ page }) => {
+    await api(page, SIGNED_IN);
+    await joinState(page, { state: 'check', check: '987654' });
+    await page.goto('/add-node');
+    await expect(page.getByTestId('check')).toHaveText('987 654');
+    await expect(submit(page)).toHaveCount(0);
+  });
+
+  test('an ended attempt from before leaves the form', async ({ page }) => {
+    await api(page, SIGNED_IN);
+    await joinState(page, { state: 'refused', why: 'no answer within five minutes' });
+    await page.goto('/add-node');
+    await expect(submit(page)).toBeVisible();
+    await expect(page.getByText(t('add.refused'))).toHaveCount(0);
+  });
+
+  test('a state it cannot read: said, never a guess, and it keeps asking', async ({ page }) => {
+    await api(page, { ...SIGNED_IN, 'POST /api/step-up': GRANTED, 'POST /api/household/join': { status: 202 } });
+    const join = await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page);
+    join.now = 'unreadable';
+    await submit(page).click();
+    await expect(page.getByText(t('add.unread'))).toBeVisible();
+    await expect(page.getByTestId('check')).toHaveCount(0);
+    join.now = { state: 'check', check: '123456' };
+    await expect(page.getByTestId('check')).toHaveText('123 456');
+    await expect(page.getByText(t('add.unread'))).toHaveCount(0);
+  });
+
+  test('the attempt gone (the node restarted): said, with the way to start again', async ({ page }) => {
+    await api(page, { ...SIGNED_IN, 'POST /api/step-up': GRANTED, 'POST /api/household/join': { status: 202 } });
+    await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page);
+    await submit(page).click();
+    await expect(page.getByText(t('add.ended'))).toBeVisible();
+    await expect(page.getByRole('button', { name: t('add.again') })).toBeVisible();
+  });
+
+  test('signed out: to sign-in', async ({ page }) => {
+    await api(page, { 'GET /api/session': { status: 401, body: refused('sign-in required') }, 'GET /api/setup': { status: 200, body: CLAIMED } });
+    await page.goto('/add-node');
+    await expect(page).toHaveURL(/\/signin$/);
+  });
+
+  for (const [view, first, ready] of [
+    ['the form', { state: 'idle' }, 'add.submit'],
+    ['the check', { state: 'check', check: '123456' }, 'add.different'],
+  ] as const) {
+    test(`/add-node (${view}) fits, with every control at least 44 px, under the node's CSP`, async ({ page }) => {
+      await page.addInitScript(() => {
+        const seen: string[] = [];
+        (window as unknown as { __violations: string[] }).__violations = seen;
+        document.addEventListener('securitypolicyviolation', (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`));
+      });
+      const errors = watchErrors(page);
+      await api(page, SIGNED_IN);
+      await joinState(page, first);
+      await page.goto('/add-node');
+      await expect(page.getByRole('button', { name: t(ready) })).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, 'no sideways scroll').toBeLessThanOrEqual(0);
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll('a[href], button, input')]
+          .filter((el) => (el as HTMLElement).offsetParent !== null)
+          .map((el) => ({ text: el.textContent?.trim() || el.id, box: el.getBoundingClientRect() }))
+          .filter(({ box }) => box.height < 44 || box.width < 44)
+          .map(({ text }) => text),
+      );
+      expect(small, 'every control at least 44 px').toEqual([]);
+      expect(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  }
+});

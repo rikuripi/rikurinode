@@ -5,10 +5,14 @@
 //! hash is kept. Record: docs/build-records/2026-11-06-5c1-control-plane-on-node.md
 
 use std::fmt::Write as _;
+use std::io::{BufReader, Write as _};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::os::unix::net::UnixStream;
 
 use crate::claim::{self, Code};
 use crate::identity;
+use crate::join_desk;
+use crate::key_lost;
 use crate::owner;
 use crate::pass;
 use crate::random;
@@ -34,6 +38,298 @@ pub enum Shown {
     /// A new CA, just made by `NEW`: its fingerprint, to compare once the
     /// owner has installed it again.
     IdentityMade(String),
+    /// The node key is lost or damaged (household task 3, task 2's flagged
+    /// concern 2): what is wrong, as the daemon marked it. Nothing typed
+    /// here arms or makes anything.
+    NodeKeyLost(String),
+    /// The node just left its household by `LEAVE` (owner's answer 1a,
+    /// 2026-12-11): it starts over as a new unclaimed node.
+    Left,
+    /// `LEAVE` was typed but the node could not forget its folder; why, in
+    /// full. The node still serves no pages and `LEAVE` can be typed again.
+    LeaveFailed(String),
+    /// Joining a household (household task 3; owner's answer 1a): the code
+    /// the daemon armed, and what the join desk reported since.
+    Join(JoinView),
+    /// `JOIN` was typed but the join desk could not be asked, or it went
+    /// away; why, in full.
+    JoinProblem(String),
+}
+
+/// The screen while joining.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinView {
+    /// `1234-5678`.
+    pub code: String,
+    /// A host's 6-digit check, once one arrived.
+    pub check: Option<String>,
+    /// How the last join ended, if it did.
+    pub outcome: Option<JoinOutcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinOutcome {
+    Refused(String),
+    Proven,
+    /// The node installed the household under this name.
+    Joined(String),
+    /// The node installed the household under this name, but could not take
+    /// it as its hostname; why.
+    Unnamed(String, String),
+}
+
+/// Whether a typed line asks to join a household: `JOIN` (any case, spaces
+/// around it aside) on a node with no owner and its identity whole. On a
+/// claimed node it stays what any line is there: Enter.
+pub fn wants_join(dir: &StateDir, typed: &str) -> bool {
+    typed.trim().eq_ignore_ascii_case("join")
+        && !identity_lost(dir)
+        && node_key_lost(dir).is_none()
+        && !owner::exists(dir)
+}
+
+/// What the screen shows after one line from the join desk. A check or an
+/// outcome arriving with no code on the screen is shown as a problem, never
+/// as a join.
+pub fn on_desk(shown: Shown, line: join_desk::Screen) -> Shown {
+    use join_desk::Screen;
+    match (shown, line) {
+        (_, Screen::Code(code)) => Shown::Join(JoinView {
+            code,
+            check: None,
+            outcome: None,
+        }),
+        (Shown::Join(mut view), Screen::Check(check)) => {
+            view.check = Some(check);
+            view.outcome = None;
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Refused(why)) => {
+            view.outcome = Some(JoinOutcome::Refused(why));
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Proven) => {
+            view.outcome = Some(JoinOutcome::Proven);
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Joined(name)) => {
+            view.outcome = Some(JoinOutcome::Joined(name));
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Unnamed(name, why)) => {
+            view.outcome = Some(JoinOutcome::Unnamed(name, why));
+            Shown::Join(view)
+        }
+        (_, Screen::Refused(why)) => Shown::JoinProblem(why),
+        (_, other) => Shown::JoinProblem(format!(
+            "the control plane sent \"{}\" with no join code on this screen",
+            other.line()
+        )),
+    }
+}
+
+/// The screen's side of the join desk, blocking (the claim screen has no
+/// async runtime): asks for a code; dropping it withdraws the code, even
+/// while the reader (a clone of the same socket) lives on another thread.
+pub struct JoinLink {
+    stream: UnixStream,
+}
+
+impl Drop for JoinLink {
+    fn drop(&mut self) {
+        // Shutting the socket down ends it for every clone; the daemon reads
+        // the end and withdraws the code. An error means it is already gone.
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+impl JoinLink {
+    /// Connects to the daemon's socket in `dir` and asks for a code; the
+    /// reader yields the desk's lines.
+    pub fn open(dir: &StateDir) -> std::io::Result<(JoinLink, BufReader<UnixStream>)> {
+        let mut stream = UnixStream::connect(dir.path(join_desk::SOCKET))?;
+        stream.write_all(b"JOIN\n")?;
+        let reader = BufReader::new(stream.try_clone()?);
+        Ok((JoinLink { stream }, reader))
+    }
+}
+
+/// What the claim screen waits for: a key line, or a line from the join desk
+/// tagged with the link it came from.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Input {
+    Line(String),
+    /// The keys ended: the screen's unit starts it again.
+    End,
+    ReadError(String),
+    Desk(u64, String),
+    DeskGone(u64, String),
+}
+
+/// What the claim screen does after one input.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next {
+    Draw,
+    /// The keys ended.
+    End,
+    /// Reading the keys failed; why, in full.
+    Failed(String),
+}
+
+/// The claim screen's state between inputs (household task 3): what it
+/// shows, the open join link, and which link a desk line may come from. The
+/// binary only draws [`ClaimLoop::shown`] and feeds it [`Input`]s; every
+/// decision is here, where tests reach it.
+pub struct ClaimLoop {
+    dir: StateDir,
+    shown: Shown,
+    link: Option<JoinLink>,
+    generation: u64,
+    tx: std::sync::mpsc::Sender<Input>,
+    clock: fn() -> Option<u64>,
+}
+
+impl ClaimLoop {
+    /// `tx` is where a join link's reader sends the desk's lines.
+    pub fn new(
+        dir: StateDir,
+        tx: std::sync::mpsc::Sender<Input>,
+        clock: fn() -> Option<u64>,
+    ) -> Self {
+        let shown = initial(&dir);
+        ClaimLoop {
+            dir,
+            shown,
+            link: None,
+            generation: 0,
+            tx,
+            clock,
+        }
+    }
+
+    pub fn dir(&self) -> &StateDir {
+        &self.dir
+    }
+
+    pub fn shown(&self) -> &Shown {
+        &self.shown
+    }
+
+    /// Whether a join link is open (the daemon holds a code for it).
+    pub fn linked(&self) -> bool {
+        self.link.is_some()
+    }
+
+    /// One input. Never shows a line from a link already let go.
+    pub fn step(&mut self, input: Input) -> Next {
+        match input {
+            Input::Line(_) if matches!(self.shown, Shown::Left) => {
+                // After LEAVE, until the daemon has started over: nothing
+                // typed arms or joins anything.
+                self.shown = after_left(&self.dir);
+            }
+            Input::Line(line) => self.on_line(&line),
+            Input::Desk(id, line) if id == self.generation && self.link.is_some() => {
+                let shown = std::mem::replace(&mut self.shown, Shown::Prompt);
+                self.shown = match join_desk::Screen::parse(&line) {
+                    Some(screen) => on_desk(shown, screen),
+                    None => Shown::JoinProblem(format!(
+                        "the control plane sent a line this screen does not know: {line:?}"
+                    )),
+                };
+            }
+            Input::DeskGone(id, why) if id == self.generation && self.link.is_some() => {
+                self.link = None;
+                // After an install the daemon starts again and closes the
+                // join: the screen keeps saying the node joined.
+                if !matches!(
+                    &self.shown,
+                    Shown::Join(JoinView {
+                        outcome: Some(JoinOutcome::Joined(_) | JoinOutcome::Unnamed(..)),
+                        ..
+                    })
+                ) {
+                    self.shown = Shown::JoinProblem(format!(
+                        "the control plane closed the join ({why}); the code no longer works"
+                    ));
+                }
+            }
+            // From a link already let go.
+            Input::Desk(..) | Input::DeskGone(..) => {}
+            Input::End => return Next::End,
+            Input::ReadError(e) => return Next::Failed(e),
+        }
+        Next::Draw
+    }
+
+    fn on_line(&mut self, line: &str) {
+        let joining =
+            self.link.is_some() || matches!(self.shown, Shown::Join(_) | Shown::JoinProblem(_));
+        if !joining && !wants_join(&self.dir, line) {
+            self.shown = match (self.clock)() {
+                Some(now) => self::line(&self.dir, line, now),
+                None => {
+                    Shown::Problem("the node's clock cannot be read: no code would work".to_owned())
+                }
+            };
+            return;
+        }
+        // Enter while joining stops it: the link is let go, so the daemon
+        // withdraws the code. JOIN asks again.
+        self.link = None;
+        self.generation += 1;
+        if !wants_join(&self.dir, line) {
+            self.shown = initial(&self.dir);
+            return;
+        }
+        self.shown = match JoinLink::open(&self.dir) {
+            Ok((opened, reader)) => {
+                self.link = Some(opened);
+                let desk = self.tx.clone();
+                let id = self.generation;
+                std::thread::spawn(move || read_desk(reader, id, &desk));
+                // The code arrives in a moment, or a refusal.
+                initial(&self.dir)
+            }
+            Err(e) => Shown::JoinProblem(format!(
+                "the control plane's join desk could not be reached: {e}"
+            )),
+        };
+    }
+}
+
+/// Sends each key line, then [`Input::End`] or [`Input::ReadError`], and
+/// returns; it returns as well once nobody listens.
+pub fn read_keys<R: std::io::BufRead>(mut keys: R, tx: &std::sync::mpsc::Sender<Input>) {
+    loop {
+        let mut line = String::new();
+        let input = match keys.read_line(&mut line) {
+            Ok(0) => Input::End,
+            Ok(_) => Input::Line(line),
+            Err(e) => Input::ReadError(e.to_string()),
+        };
+        let last = !matches!(input, Input::Line(_));
+        if tx.send(input).is_err() || last {
+            return;
+        }
+    }
+}
+
+/// Sends each line of link `id`, then one [`Input::DeskGone`] saying how it
+/// ended, and returns; it returns as well once nobody listens.
+pub fn read_desk<R: std::io::BufRead>(mut desk: R, id: u64, tx: &std::sync::mpsc::Sender<Input>) {
+    loop {
+        let mut line = String::new();
+        let input = match desk.read_line(&mut line) {
+            Ok(0) => Input::DeskGone(id, "it ended the connection".to_owned()),
+            Ok(_) => Input::Desk(id, line),
+            Err(e) => Input::DeskGone(id, e.to_string()),
+        };
+        let last = matches!(input, Input::DeskGone(..));
+        if tx.send(input).is_err() || last {
+            return;
+        }
+    }
 }
 
 /// The CA certificate's SHA-256 fingerprint, as a browser shows it.
@@ -50,6 +346,9 @@ pub enum Fingerprint {
 pub fn initial(dir: &StateDir) -> Shown {
     if identity_lost(dir) {
         return Shown::IdentityLost;
+    }
+    if let Some(wrong) = node_key_lost(dir) {
+        return Shown::NodeKeyLost(wrong);
     }
     if owner::exists(dir) {
         Shown::Claimed
@@ -78,6 +377,17 @@ pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
 /// CA. Otherwise the line is Enter, whatever it says.
 pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
     if !identity_lost(dir) {
+        // Household task 3: with the node key lost or damaged, only LEAVE
+        // does anything (the owner's answer 1a, 2026-12-11).
+        if let Some(wrong) = node_key_lost(dir) {
+            if !typed.trim().eq_ignore_ascii_case("leave") {
+                return Shown::NodeKeyLost(wrong);
+            }
+            return match key_lost::leave(dir) {
+                Ok(()) => Shown::Left,
+                Err(e) => Shown::LeaveFailed(e.to_string()),
+            };
+        }
         return press_enter(dir, now_unix);
     }
     if !typed.trim().eq_ignore_ascii_case("new") {
@@ -93,9 +403,35 @@ pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
     }
 }
 
+/// What a line shows after `LEAVE` ([`Shown::Left`]): the same until the
+/// daemon has started over (its `node.json` is written again), then the new
+/// node's first screen. Nothing typed meanwhile arms a code: a claim file
+/// written before the daemon's first start would make that start not a first
+/// one, and the new node would find its identity lost.
+pub fn after_left(dir: &StateDir) -> Shown {
+    if dir.exists(crate::boot::NODE_FILE) {
+        initial(dir)
+    } else {
+        Shown::Left
+    }
+}
+
 /// The daemon has marked the identity lost and the CA is not whole yet.
 fn identity_lost(dir: &StateDir) -> bool {
     identity::is_marked(dir) && tls::ca_problem(dir).is_ok_and(|problem| problem.is_some())
+}
+
+/// What is wrong, if the daemon has marked the node key lost and it is still
+/// lost or damaged (household task 3).
+fn node_key_lost(dir: &StateDir) -> Option<String> {
+    if !key_lost::is_marked(dir) {
+        return None;
+    }
+    // A folder that cannot be read is shown, never taken for a whole key.
+    match key_lost::problem(dir) {
+        Ok(wrong) => wrong,
+        Err(e) => Some(format!("the node key could not be checked: {e}")),
+    }
 }
 
 pub fn ca_fingerprint(dir: &StateDir) -> Fingerprint {
@@ -125,6 +461,66 @@ pub fn lan_address() -> Option<IpAddr> {
 
 /// Pairs of the fingerprint per line: 16 pairs are 47 columns.
 const PAIRS_PER_LINE: usize = 16;
+
+/// The second way in, on an unclaimed node (owner's answer 1a, 2026-12-11).
+const JOIN_OFFER: &str =
+    "\n  Already have a Rikuri household? To add this node to it, type JOIN\n  and press Enter.\n";
+
+/// What the owner can do with the node key lost (the owner's answer 1a,
+/// 2026-12-11).
+const LEAVE_OFFER: &str = "\n  To make it a new node instead, type LEAVE and press Enter. It then\n  \
+forgets your household, its certificate and the owner's password, and\n  \
+starts over with no owner; its Bitcoin data is kept. Then add it again\n  \
+with \"Add a node\" on another node of your household.\n";
+
+fn render_join(s: &mut String, view: &JoinView) {
+    s.push_str("  Joining your household. On a node of your household, open its page,\n");
+    s.push_str("  choose \"Add a node\", and type this code there:\n\n");
+    let _ = writeln!(s, "    Join code:  {}\n", view.code);
+    match &view.check {
+        None => s.push_str("  Both screens will then show a 6-digit check.\n"),
+        Some(check) => {
+            // Shown as two groups of three, as the host's page shows it; any
+            // other text from the desk is shown as it came.
+            if check.len() == 6 && check.bytes().all(|b| b.is_ascii_digit()) {
+                let _ = writeln!(s, "    Check:  {} {}\n", &check[..3], &check[3..]);
+            } else {
+                let _ = writeln!(s, "    Check:  {check}\n");
+            }
+            s.push_str("  Confirm on the other node only if it shows the same check.\n");
+        }
+    }
+    match &view.outcome {
+        None => {}
+        Some(JoinOutcome::Refused(why)) => {
+            let _ = writeln!(s, "\n  The join was refused: {why}");
+        }
+        Some(JoinOutcome::Proven) => {
+            s.push_str("\n  The other node proved the code.\n");
+        }
+        Some(JoinOutcome::Joined(name)) => {
+            let _ = writeln!(
+                s,
+                "\n  This node installed the household; its name there is {name}."
+            );
+        }
+        Some(JoinOutcome::Unnamed(name, why)) => {
+            let _ = writeln!(
+                s,
+                "\n  This node installed the household; its name there is {name}.\n  \
+                 It could not take that name and keeps its present one: {why}"
+            );
+        }
+    }
+    if matches!(
+        view.outcome,
+        Some(JoinOutcome::Joined(_) | JoinOutcome::Unnamed(..))
+    ) {
+        s.push_str("\n  Press Enter for this node's own screen.\n");
+    } else {
+        s.push_str("\n  Press Enter to stop joining; the code then stops working.\n");
+    }
+}
 
 /// The whole screen, plain ASCII, at most 80 columns per line (a problem's
 /// text aside, which the console wraps).
@@ -168,11 +564,13 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
         Shown::Prompt => {
             s.push_str("  Press Enter to show a claim code. Whoever types it on the setup page\n");
             s.push_str("  first becomes the node's owner.\n");
+            s.push_str(JOIN_OFFER);
         }
         Shown::Code(code) => {
             let _ = writeln!(s, "  Claim code:  {}", code.formatted());
             s.push_str("  Type it on the setup page within 24 hours. It works once.\n");
             s.push_str("  Press Enter for a new code; this one then stops working.\n");
+            s.push_str(JOIN_OFFER);
         }
         Shown::Claimed => {
             s.push_str("  This node has an owner. Sign in on the setup page with your password.\n");
@@ -200,8 +598,34 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  The node starts again within a few seconds. Open its address in a\n");
             s.push_str("  browser and install it again on each device, as at setup.\n");
         }
+        Shown::NodeKeyLost(wrong) => {
+            s.push_str("  This node's household key was lost or damaged, so it serves no pages.\n");
+            s.push_str("  It makes no new key by itself: your other nodes know this node by\n");
+            s.push_str("  its key. If you did not expect this, stop and report it.\n");
+            let _ = writeln!(s, "  What is wrong: {wrong}");
+            s.push_str(LEAVE_OFFER);
+        }
+        Shown::Left => {
+            s.push_str("  This node left its household. It starts again as a new node within a\n");
+            s.push_str("  few seconds, with no owner and a new certificate. To add it back,\n");
+            s.push_str(
+                "  type JOIN on this screen, then choose \"Add a node\" on a node of your\n",
+            );
+            s.push_str("  household. Press Enter to see this node's screen again.\n");
+        }
+        Shown::LeaveFailed(why) => {
+            s.push_str("  This node could not leave its household, and still serves no pages.\n");
+            s.push_str("  To try again, type LEAVE and press Enter.\n");
+            let _ = writeln!(s, "  {why}");
+        }
         Shown::Problem(why) => {
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
+            let _ = writeln!(s, "  {why}");
+        }
+        Shown::Join(view) => render_join(&mut s, view),
+        Shown::JoinProblem(why) => {
+            s.push_str("  This node could not start joining your household. Press Enter to\n");
+            s.push_str("  go back; type JOIN to try again.\n");
             let _ = writeln!(s, "  {why}");
         }
     }
@@ -612,5 +1036,413 @@ mod tests {
         assert!(text.contains("new certificate"), "{text}");
         assert!(text.contains("00:11:22:33"), "{text}");
         assert!(text.contains("install it again"), "{text}");
+    }
+
+    // ---- household task 3: the node key lost or damaged --------------------
+
+    /// A node in a household whose node key is gone, as the daemon marks it.
+    fn key_gone(dir: &StateDir) {
+        dir.write(crate::household::FILE, b"{}").unwrap();
+        crate::key_lost::mark_lost(dir, "node-key.der is missing").unwrap();
+    }
+
+    #[test]
+    fn a_lost_node_key_is_the_first_thing_shown_and_nothing_typed_arms_anything() {
+        for owner in [false, true] {
+            let (_scratch, dir) = open();
+            if owner {
+                claimed(&dir);
+            }
+            key_gone(&dir);
+            let Shown::NodeKeyLost(wrong) = initial(&dir) else {
+                panic!("owner {owner}: not shown");
+            };
+            assert_eq!(Some(wrong), crate::key_lost::problem(&dir).unwrap());
+            for typed in ["", "NEW", "JOIN", "yes"] {
+                assert!(
+                    matches!(line(&dir, typed, NOW), Shown::NodeKeyLost(_)),
+                    "{typed:?} (owner {owner})"
+                );
+                assert!(!wants_join(&dir, typed), "{typed:?} (owner {owner})");
+            }
+            assert_eq!(claim::load(&dir).unwrap(), None, "no claim code armed");
+            assert_eq!(crate::pass::load(&dir).unwrap(), None, "no pass armed");
+            assert!(!dir.exists(crate::node_key::FILE), "no key made");
+        }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_shown_never_taken_for_a_whole_key() {
+        let (scratch, dir) = open();
+        crate::key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
+        std::fs::create_dir(scratch.0.join(crate::household::FILE)).unwrap();
+        let Shown::NodeKeyLost(wrong) = initial(&dir) else {
+            panic!("an unreadable registry was taken for a whole key");
+        };
+        assert!(
+            wrong.starts_with("the node key could not be checked: "),
+            "{wrong}"
+        );
+        assert!(!wants_join(&dir, "JOIN"));
+    }
+
+    // The screen agrees with the daemon: until the daemon has found the key
+    // lost and serves its answer (the mark), the screen shows what it shows.
+    #[test]
+    fn the_screen_shows_a_lost_key_only_once_the_daemon_has_marked_it() {
+        let (_scratch, dir) = open();
+        dir.write(crate::household::FILE, b"{}").unwrap();
+        assert!(matches!(initial(&dir), Shown::Prompt));
+        crate::key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
+        assert!(matches!(initial(&dir), Shown::NodeKeyLost(_)));
+    }
+
+    #[test]
+    fn the_key_mark_alone_shows_nothing_once_the_key_is_whole() {
+        let (_scratch, dir) = open();
+        crate::key_lost::mark_lost(&dir, "was damaged").unwrap();
+        crate::node_key::ensure(&dir).unwrap();
+        assert!(matches!(initial(&dir), Shown::Prompt));
+        assert!(wants_join(&dir, "JOIN"));
+    }
+
+    // Changed with the owner's answer 1a (2026-12-11): the screen now offers
+    // LEAVE, and nothing else. It was `..._and_offers_nothing`.
+    #[test]
+    fn the_lost_key_screen_says_what_happened_and_offers_leave_only() {
+        let text = render(
+            Some(LAN),
+            &made(),
+            &Shown::NodeKeyLost("node-key.der is missing".to_owned()),
+        );
+        assert!(text.contains("household key was lost or damaged"), "{text}");
+        assert!(
+            text.contains("What is wrong: node-key.der is missing"),
+            "{text}"
+        );
+        assert!(!text.contains("Claim code:"), "{text}");
+        assert!(!text.contains("Press Enter"), "{text}");
+        assert!(!text.contains("JOIN"), "{text}");
+        for said in [
+            "type LEAVE",
+            "forgets your household",
+            "owner's password",
+            "Bitcoin data is kept",
+            "Add a node",
+        ] {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+    }
+
+    /// The names left in the folder, `.lock` files aside.
+    fn left_in(dir: &StateDir) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.root())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.ends_with(".lock"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn leave_at_the_lost_key_screen_forgets_the_household_and_says_what_comes_next() {
+        for typed in ["LEAVE", "leave", "  Leave \n"] {
+            let (_scratch, dir) = open();
+            claimed(&dir);
+            tls::load_or_create(
+                &dir,
+                &crate::names::Names::new(["rikuri01.local"]).unwrap(),
+                None,
+                time::OffsetDateTime::now_utc(),
+            )
+            .unwrap();
+            key_gone(&dir);
+            assert!(matches!(line(&dir, typed, NOW), Shown::Left), "{typed:?}");
+            assert_eq!(left_in(&dir), Vec::<String>::new(), "{typed:?}");
+            assert!(!owner::exists(&dir));
+            // The daemon starts over; until then the screen shows the prompt
+            // of a new node.
+            assert!(matches!(initial(&dir), Shown::Prompt), "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn leave_does_nothing_unless_the_node_key_is_lost() {
+        // A claimed node with its key whole: LEAVE is any line, Enter.
+        let (_scratch, dir) = open();
+        claimed(&dir);
+        crate::node_key::ensure(&dir).unwrap();
+        dir.write(crate::household::FILE, b"{}").unwrap();
+        let before = left_in(&dir);
+        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Pass(_)));
+        assert!(owner::exists(&dir));
+        assert!(dir.exists(crate::household::FILE));
+        assert!(dir.exists(crate::node_key::FILE));
+        assert!(
+            left_in(&dir)
+                .iter()
+                .all(|n| before.contains(n) || n == crate::pass::FILE)
+        );
+        // The key lost but the daemon has not marked it: still nothing.
+        let (_s, unmarked) = open();
+        claimed(&unmarked);
+        unmarked.write(crate::household::FILE, b"{}").unwrap();
+        assert!(matches!(line(&unmarked, "LEAVE", NOW), Shown::Pass(_)));
+        assert!(owner::exists(&unmarked));
+        // With the identity lost, LEAVE is not NEW and does nothing.
+        let (_s, ca_lost) = open();
+        lost(&ca_lost);
+        key_gone(&ca_lost);
+        assert!(matches!(line(&ca_lost, "LEAVE", NOW), Shown::IdentityLost));
+        assert!(ca_lost.exists(crate::household::FILE));
+    }
+
+    #[test]
+    fn after_leave_nothing_typed_arms_a_code_until_the_daemon_has_started_over() {
+        let (_scratch, dir) = open();
+        claimed(&dir);
+        key_gone(&dir);
+        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Left));
+        for _ in 0..3 {
+            assert!(matches!(after_left(&dir), Shown::Left));
+        }
+        assert_eq!(left_in(&dir), Vec::<String>::new(), "nothing written");
+        // The daemon has booted the new node.
+        dir.write(crate::boot::NODE_FILE, b"{}").unwrap();
+        assert!(matches!(after_left(&dir), Shown::Prompt));
+    }
+
+    #[test]
+    fn a_leave_that_fails_is_shown_and_can_be_typed_again() {
+        let (scratch, dir) = open();
+        claimed(&dir);
+        key_gone(&dir);
+        // Something in the folder that is not a file: never in a real one.
+        std::fs::create_dir(scratch.0.join("in-the-way")).unwrap();
+        let Shown::LeaveFailed(why) = line(&dir, "LEAVE", NOW) else {
+            panic!("a failed leave was not shown");
+        };
+        assert!(why.contains("in-the-way"), "{why}");
+        // The leave is unfinished: the screen still shows the lost key.
+        assert!(matches!(initial(&dir), Shown::NodeKeyLost(_)));
+        std::fs::remove_dir(scratch.0.join("in-the-way")).unwrap();
+        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Left));
+        assert_eq!(left_in(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_left_and_failed_screens_say_what_happened_and_what_to_do() {
+        let left = render(Some(LAN), &made(), &Shown::Left);
+        for said in [
+            "left its household",
+            "new node",
+            "JOIN",
+            "Add a node",
+            "Press Enter",
+        ] {
+            assert!(left.contains(said), "{said}: {left}");
+        }
+        let failed = render(
+            Some(LAN),
+            &made(),
+            &Shown::LeaveFailed("disk full".to_owned()),
+        );
+        for said in ["could not leave", "disk full", "type LEAVE"] {
+            assert!(failed.contains(said), "{said}: {failed}");
+        }
+        for text in [left, failed] {
+            assert!(text.is_ascii(), "{text}");
+            assert!(text.lines().all(|l| l.len() <= 80), "{text}");
+            assert!(text.contains("Ctrl+Alt+F1"), "{text}");
+        }
+    }
+
+    // ---- household task 3: JOIN at the screen (owner's answer 1a) ---------
+
+    fn joining(check: Option<&str>, outcome: Option<JoinOutcome>) -> Shown {
+        Shown::Join(JoinView {
+            code: "1234-5678".to_owned(),
+            check: check.map(str::to_owned),
+            outcome,
+        })
+    }
+
+    #[test]
+    fn join_is_asked_only_on_an_unclaimed_node_with_its_identity_whole() {
+        let (_scratch, dir) = open();
+        for typed in ["JOIN\n", "join", "  Join  \n"] {
+            assert!(wants_join(&dir, typed), "{typed:?}");
+        }
+        for typed in ["", "\n", "JOINT", "JO IN", "join now", "NEW"] {
+            assert!(!wants_join(&dir, typed), "{typed:?}");
+        }
+        claimed(&dir);
+        assert!(!wants_join(&dir, "JOIN"), "a claimed node never joins");
+    }
+
+    #[test]
+    fn join_is_not_asked_while_the_identity_is_lost() {
+        let (_scratch, dir) = open();
+        let _ = lost(&dir);
+        assert!(!wants_join(&dir, "JOIN"));
+    }
+
+    fn view(shown: &Shown) -> JoinView {
+        match shown {
+            Shown::Join(view) => view.clone(),
+            other => panic!("not the join screen: {other:?}"),
+        }
+    }
+
+    fn problem(shown: &Shown) -> String {
+        match shown {
+            Shown::JoinProblem(why) => why.clone(),
+            other => panic!("not a join problem: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_desks_lines_build_the_join_screen() {
+        use crate::join_desk::Screen;
+        let shown = on_desk(Shown::Prompt, Screen::Code("1234-5678".to_owned()));
+        assert_eq!(view(&shown), view(&joining(None, None)));
+        let shown = on_desk(shown, Screen::Check("012345".to_owned()));
+        assert_eq!(view(&shown), view(&joining(Some("012345"), None)));
+        let shown = on_desk(
+            shown,
+            Screen::Refused("the code is wrong; 4 tries left".to_owned()),
+        );
+        assert_eq!(
+            view(&shown),
+            view(&joining(
+                Some("012345"),
+                Some(JoinOutcome::Refused(
+                    "the code is wrong; 4 tries left".to_owned()
+                ))
+            ))
+        );
+        // A new attempt's check replaces the last outcome.
+        let shown = on_desk(shown, Screen::Check("999999".to_owned()));
+        assert_eq!(view(&shown), view(&joining(Some("999999"), None)));
+        let shown = on_desk(shown, Screen::Proven);
+        assert_eq!(
+            view(&shown),
+            view(&joining(Some("999999"), Some(JoinOutcome::Proven)))
+        );
+        let joined = on_desk(shown, Screen::Joined("rikuri02".to_owned()));
+        assert_eq!(
+            view(&joined),
+            view(&joining(
+                Some("999999"),
+                Some(JoinOutcome::Joined("rikuri02".to_owned()))
+            ))
+        );
+        assert_eq!(
+            Screen::parse("joined rikuri02\n"),
+            Some(Screen::Joined("rikuri02".to_owned()))
+        );
+        assert_eq!(
+            Screen::Joined("rikuri02".to_owned()).line(),
+            "joined rikuri02"
+        );
+        // A refusal before any code (the desk could not arm one) is a problem.
+        assert_eq!(
+            problem(&on_desk(
+                Shown::Prompt,
+                Screen::Refused("this node's clock could not be read".to_owned())
+            )),
+            "this node's clock could not be read"
+        );
+        // A check or an outcome with no code shown is not trusted as one.
+        let _ = problem(&on_desk(Shown::Prompt, Screen::Check("123456".to_owned())));
+        let _ = problem(&on_desk(Shown::Prompt, Screen::Proven));
+    }
+
+    #[test]
+    fn the_prompt_offers_join_on_an_unclaimed_node_only() {
+        let (_scratch, dir) = open();
+        let code = press_enter(&dir, NOW);
+        assert!(matches!(code, Shown::Code(_)));
+        for shown in [Shown::Prompt, code] {
+            let text = render(Some(LAN), &made(), &shown);
+            assert!(text.contains("type JOIN"), "{text}");
+        }
+        for shown in [Shown::Claimed, Shown::IdentityLost] {
+            let text = render(Some(LAN), &made(), &shown);
+            assert!(!text.contains("JOIN"), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_join_screen_shows_the_code_the_check_and_how_it_ended() {
+        let text = render(Some(LAN), &made(), &joining(None, None));
+        assert!(text.contains("Join code:  1234-5678"), "{text}");
+        assert!(text.contains("Add a node"), "{text}");
+        assert!(text.contains("Press Enter to stop joining"), "{text}");
+        assert!(!text.contains("Check:"), "{text}");
+        assert!(!text.contains("Claim code:"), "{text}");
+
+        let text = render(Some(LAN), &made(), &joining(Some("012345"), None));
+        assert!(text.contains("Check:  012 345"), "{text}");
+        assert!(text.contains("only if"), "{text}");
+
+        let refused = JoinOutcome::Refused("the code is wrong; 4 tries left".to_owned());
+        let text = render(Some(LAN), &made(), &joining(Some("012345"), Some(refused)));
+        assert!(
+            text.contains("refused: the code is wrong; 4 tries left"),
+            "{text}"
+        );
+
+        let text = render(
+            Some(LAN),
+            &made(),
+            &joining(Some("012345"), Some(JoinOutcome::Proven)),
+        );
+        assert!(text.contains("proved the code"), "{text}");
+
+        let text = render(
+            Some(LAN),
+            &made(),
+            &joining(
+                Some("012345"),
+                Some(JoinOutcome::Joined("rikuri02".to_owned())),
+            ),
+        );
+        assert!(
+            text.contains("installed the household; its name there is rikuri02."),
+            "{text}"
+        );
+        assert!(!text.contains("proved the code"), "{text}");
+
+        let text = render(
+            Some(LAN),
+            &made(),
+            &Shown::JoinProblem("no daemon".to_owned()),
+        );
+        assert!(text.contains("could not start joining"), "{text}");
+        assert!(text.contains("no daemon"), "{text}");
+        assert!(text.contains("Press Enter"), "{text}");
+    }
+
+    #[test]
+    fn every_join_screen_is_plain_ascii_that_fits_eighty_columns() {
+        for shown in [
+            joining(None, None),
+            joining(Some("012345"), None),
+            joining(Some("012345"), Some(JoinOutcome::Proven)),
+            joining(
+                Some("012345"),
+                Some(JoinOutcome::Joined("rikuri99".to_owned())),
+            ),
+            joining(Some("012345"), Some(JoinOutcome::Refused("x".to_owned()))),
+            Shown::JoinProblem("x".to_owned()),
+        ] {
+            let text = render(Some(LAN), &made(), &shown);
+            assert!(text.is_ascii(), "{text}");
+            for line in text.lines() {
+                assert!(line.len() <= 80, "{} columns: {line}", line.len());
+            }
+        }
     }
 }

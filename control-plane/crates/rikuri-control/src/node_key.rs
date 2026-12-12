@@ -1,12 +1,15 @@
 //! The node key (household plan P5): this node's own ECDSA P-384 key, made
 //! once, kept as PKCS#8 DER in the state folder, and never replaced by
-//! itself. Other nodes of the household pin its public half in the household
+//! itself once a household registry exists. Other nodes of the household pin its public half in the household
 //! registry (`household.rs`) and accept a node-to-node message only when this
 //! key signed it (`message.rs`); the household CA cannot stand in for it,
 //! since every node holds the CA's key (P1).
 //!
 //! The key is made where the folder holds none and no household registry
 //! exists: until a registry exists, no other node can have pinned this key.
+//! For the same reason a damaged key is replaced, with a warning, where no
+//! registry exists (the owner's answer 2a, 2026-12-11; record
+//! docs/build-records/2026-12-11-household-t3-join.md).
 //! With a registry and no readable key, the node has lost the key its peers
 //! know it by: an error the caller reports, never a new key made quietly
 //! (AGENTS.md, "Nothing important fails silently").
@@ -16,7 +19,7 @@ use std::fmt;
 
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::household;
 use crate::random;
@@ -107,27 +110,45 @@ pub fn load(dir: &StateDir) -> Result<Option<NodeKey>, NodeKeyError> {
     dir.read(FILE)?.map(|der| parse(&der)).transpose()
 }
 
-/// The node key, made now if the folder holds none and no household registry
-/// exists; `true` when it was made.
+/// The node key, made now if the folder holds none (or a damaged one, the
+/// owner's answer 2a, 2026-12-11) and no household registry exists; `true`
+/// when it was made.
 pub fn ensure(dir: &StateDir) -> Result<(NodeKey, bool), NodeKeyError> {
     let _held = dir.lock(LOCK)?;
-    if let Some(key) = load(dir)? {
-        return Ok((key, false));
-    }
+    let damaged = match load(dir) {
+        Ok(Some(key)) => return Ok((key, false)),
+        Ok(None) => false,
+        Err(NodeKeyError::Unreadable) => true,
+        Err(e) => return Err(e),
+    };
     // Read, not `exists`: a registry that cannot be read is an error, never
     // taken for an absent one.
     if dir.read(household::FILE)?.is_some() {
-        return Err(NodeKeyError::Lost);
+        return Err(if damaged {
+            NodeKeyError::Unreadable
+        } else {
+            NodeKeyError::Lost
+        });
     }
     let der = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &SystemRandom::new())
         .map_err(|_| NodeKeyError::Random)?;
     dir.write(FILE, der.as_ref())?;
     // Read back what was written: the key in use is the one on disk.
     let key = load(dir)?.ok_or(NodeKeyError::Unreadable)?;
-    info!(
-        node_key_sha256 = %fingerprint(key.public()),
-        "the node key was made"
-    );
+    if damaged {
+        // The owner's answer 2a (2026-12-11, taken as recommended): no
+        // household knows this node by its key, so a damaged one is
+        // replaced, and said so.
+        warn!(
+            node_key_sha256 = %fingerprint(key.public()),
+            "{FILE} was damaged and no household knows this node by its key: a new node key was made"
+        );
+    } else {
+        info!(
+            node_key_sha256 = %fingerprint(key.public()),
+            "the node key was made"
+        );
+    }
     Ok((key, true))
 }
 
@@ -220,23 +241,46 @@ mod tests {
         assert!(!dir.exists(FILE));
     }
 
+    // With the owner's answer 2a (2026-12-11, taken as recommended) a damaged
+    // key is replaced where no registry exists; this test now covers the
+    // registry case only. It was `..._refused_and_never_replaced`, for both.
     #[test]
-    fn a_damaged_or_other_curve_key_is_refused_and_never_replaced() {
+    fn with_a_registry_a_damaged_or_other_curve_key_is_refused_and_never_replaced() {
         let p256 =
             EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
                 .unwrap();
         for written in [b"".as_slice(), b"not a key", p256.as_ref()] {
-            for registry in [false, true] {
-                let (_s, dir) = folder();
-                dir.write(FILE, written).unwrap();
-                if registry {
-                    dir.write(household::FILE, b"{}").unwrap();
-                }
-                assert!(matches!(load(&dir), Err(NodeKeyError::Unreadable)));
-                let err = ensure(&dir).unwrap_err();
-                assert!(matches!(err, NodeKeyError::Unreadable), "{err}");
-                assert_eq!(dir.read(FILE).unwrap().unwrap(), written, "left as it was");
-            }
+            let (_s, dir) = folder();
+            dir.write(FILE, written).unwrap();
+            dir.write(household::FILE, b"{}").unwrap();
+            assert!(matches!(load(&dir), Err(NodeKeyError::Unreadable)));
+            let err = ensure(&dir).unwrap_err();
+            assert!(matches!(err, NodeKeyError::Unreadable), "{err}");
+            assert_eq!(dir.read(FILE).unwrap().unwrap(), written, "left as it was");
+        }
+    }
+
+    #[test]
+    fn with_no_registry_a_damaged_key_is_replaced_and_the_log_says_so() {
+        let p256 =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+                .unwrap();
+        for written in [b"".as_slice(), b"not a key", p256.as_ref()] {
+            let (_s, dir) = folder();
+            dir.write(FILE, written).unwrap();
+            let mut made = None;
+            let log = crate::names::tests::logged(|| made = Some(ensure(&dir)));
+            let (key, made) = made.unwrap().expect("a new key");
+            assert!(made);
+            assert_eq!(load(&dir).unwrap().unwrap().public(), key.public());
+            assert_ne!(dir.read(FILE).unwrap().unwrap(), written);
+            let line = log
+                .lines()
+                .find(|l| l.contains("damaged"))
+                .unwrap_or_else(|| panic!("no line about the damaged key: {log}"));
+            assert!(line.trim_start().starts_with("WARN"), "{log}");
+            assert!(line.contains(&fingerprint(key.public())), "{log}");
+            assert!(line.contains("no household"), "{log}");
         }
     }
 
