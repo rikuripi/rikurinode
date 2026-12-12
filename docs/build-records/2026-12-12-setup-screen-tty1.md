@@ -4,9 +4,9 @@
 |---|---|
 | **Date** | 2026-12-12 |
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
-| **Branch** | `image/setup-screen-tty1` from `origin/main` at `8bd448e` (worktree `~/wt/rikurinode-setup-screen-tty1`); PR #221 (draft) |
+| **Branch** | `image/setup-screen-tty1` from `origin/main` at `8bd448e` (worktree `~/wt/rikurinode-setup-screen-tty1`); PR #221 |
 | **Commits** | see the evidence log |
-| **Status** | PR_READY after repair 1 (verifier round 1 FAIL, finding 1 fixed); waiting for CI's VM drill on the repaired head, verifier round 2, and the owner's merge (high-risk) |
+| **Status** | Verifier round 2 PASS at `9c73e0e`; CI green there, VM drill included; PR #221 ready for review, waiting for the owner's merge (high-risk) |
 | **Change type** | feature (image and console) |
 
 ## Task Contract
@@ -62,3 +62,13 @@ Report: `~/reviews/rikurinode/pr221-1aacd81c1-r1.md`. Repairs used: 1 of 2; revi
   - **Deterministic check added:** the new test runs the drill's command and `vm()`'s exit rule together, so a drill command whose expected output comes with a non-zero exit now fails locally. CI's VM drill no longer has to be the first place this is seen.
   - **Not yet proven here:** the repaired check in a real boot. CI's OS image workflow on the repaired head is that proof.
   - **Local full gate** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at `d49c35f` plus this record's Status line, this server with Docker and user namespaces): `full-gate: all 11 steps passed`, exit 0 (step 11 warned that no token was set to read the advisory audit's age; it never fails the gate).
+
+## Verifier round 2 (`9c73e0e`, openai-codex/gpt-5.6-sol: PASS)
+
+Report: `~/reviews/rikurinode/pr221-9c73e0ed2-r2.md`. Repairs used: 1 of 2; review rounds used: 2 of 2.
+
+- **Finding 1:** corrected. The reviewer read CI's OS image run 49009673922 on `9c73e0e`: `vm-drill: PASS the claim screen on tty1, with no login there: ActiveState=active; SubState=running; TTYPath=/dev/tty1; User=rikuri-control; the monitor's console: 'tty1'; getty, autovt, kmscon on tty1: 'inactive inactive inactive rc=3'` and `vm-drill: PASS the claim screen shows the node's address: tty1 shows 'Address:  http://10.0.2.15'`. That is the real-boot proof the earlier "Not yet proven here" items waited for.
+- The reviewer also ran four mutants of the correction lines in a scratch archive; all were caught. Local `cargo mutants` is not installed on this server; CI's `Rust mutants (changed lines)` passed on `9c73e0e`.
+- **Open Important findings:** none. **Nits:** none in round 1 or round 2.
+- **CI on `9c73e0e`** (`gh pr checks 221`): `Full gate (Ubuntu)` pass (run 49009673844); `Boot the image in a VM and run the rollback drill` pass, `Build the USB installer and install the node from it in a VM` pass, `Build and check the OS image` pass (run 49009673922); `Rust mutants (changed lines)` pass; the guard and quality-tool tests pass.
+- **Still the owner's:** the merge (high-risk), and the N150 check that its monitor shows the screen after the start. The screen's `rikurisetup.local` line and the node key's fingerprint are the proposed next task.
