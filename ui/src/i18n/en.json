@@ -156,7 +156,7 @@
   "add.proven": "The new node proved its join code. Sending it your household…",
   "add.added": "{name} is now in your household. The new node’s screen says it joined, and it starts again by itself.",
   "add.unsure": "Your household was sent to the new node, but it never said it installed it, so this node can’t tell whether it joined. Look at the new node’s screen: if it says it joined, it is in your household.",
-  "add.unsure_name": "This node lists it as still joining, as {name}. If it did not join, that name stays taken for now: this version of Rikuri Node can’t remove a node yet.",
+  "add.unsure_name": "This node lists it as still joining, as {name}. If the new node’s screen says it did not join, add it again: the new try replaces that entry.",
   "add.refused": "The node was not added.",
   "add.refused_why": "Why: {why}",
   "add.ended": "Adding the node ended without an answer: this node may have restarted. Start again.",
