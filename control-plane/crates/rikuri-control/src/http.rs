@@ -15,7 +15,11 @@
 //! loopback peer, a session for anyone else); `GET /api/hub` (5c.4a: the
 //! node's UUID and what setup still needs, for a session only); `PUT
 //! /api/node/name` (5c.4b-1: renames the node, for a session with its CSRF
-//! token; the names the checks use and the certificate follow at once).
+//! token; the names the checks use and the certificate follow at once);
+//! `POST /api/household/join` (household task 3: adding a node at a typed
+//! LAN address with the code its screen shows, behind a step-up), `GET
+//! /api/household/join` (where it stands) and `POST
+//! /api/household/join/answer` (the owner's answer to the 6-digit check).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
