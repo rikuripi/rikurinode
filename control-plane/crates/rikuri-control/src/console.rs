@@ -186,10 +186,16 @@ pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
 /// CA. Otherwise the line is Enter, whatever it says.
 pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
     if !identity_lost(dir) {
-        // Household task 3: with the node key lost or damaged, nothing
-        // typed arms anything.
+        // Household task 3: with the node key lost or damaged, only LEAVE
+        // does anything (the owner's answer 1a, 2026-12-11).
         if let Some(wrong) = node_key_lost(dir) {
-            return Shown::NodeKeyLost(wrong);
+            if !typed.trim().eq_ignore_ascii_case("leave") {
+                return Shown::NodeKeyLost(wrong);
+            }
+            return match key_lost::leave(dir) {
+                Ok(()) => Shown::Left,
+                Err(e) => Shown::LeaveFailed(e.to_string()),
+            };
         }
         return press_enter(dir, now_unix);
     }
@@ -203,6 +209,19 @@ pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
     match tls::recreate_ca(dir, now) {
         Ok(fingerprint) => Shown::IdentityMade(fingerprint),
         Err(e) => Shown::Problem(e.to_string()),
+    }
+}
+
+/// What a line shows after `LEAVE` ([`Shown::Left`]): the same until the
+/// daemon has started over (its `node.json` is written again), then the new
+/// node's first screen. Nothing typed meanwhile arms a code: a claim file
+/// written before the daemon's first start would make that start not a first
+/// one, and the new node would find its identity lost.
+pub fn after_left(dir: &StateDir) -> Shown {
+    if dir.exists(crate::boot::NODE_FILE) {
+        initial(dir)
+    } else {
+        Shown::Left
     }
 }
 
@@ -255,6 +274,13 @@ const PAIRS_PER_LINE: usize = 16;
 /// The second way in, on an unclaimed node (owner's answer 1a, 2026-12-11).
 const JOIN_OFFER: &str =
     "\n  Already have a Rikuri household? To add this node to it, type JOIN\n  and press Enter.\n";
+
+/// What the owner can do with the node key lost (the owner's answer 1a,
+/// 2026-12-11).
+const LEAVE_OFFER: &str = "\n  To make it a new node instead, type LEAVE and press Enter. It then\n  \
+forgets your household, its certificate and the owner's password, and\n  \
+starts over with no owner; its Bitcoin data is kept. Then add it again\n  \
+with \"Add a node\" on another node of your household.\n";
 
 fn render_join(s: &mut String, view: &JoinView) {
     s.push_str("  Joining your household. On a node of your household, open its page,\n");
@@ -366,8 +392,21 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  It makes no new key by itself: your other nodes know this node by\n");
             s.push_str("  its key. If you did not expect this, stop and report it.\n");
             let _ = writeln!(s, "  What is wrong: {wrong}");
+            s.push_str(LEAVE_OFFER);
         }
-        Shown::Left | Shown::LeaveFailed(_) => {}
+        Shown::Left => {
+            s.push_str("  This node left its household. It starts again as a new node within a\n");
+            s.push_str("  few seconds, with no owner and a new certificate. To add it back,\n");
+            s.push_str(
+                "  type JOIN on this screen, then choose \"Add a node\" on a node of your\n",
+            );
+            s.push_str("  household. Press Enter to see this node's screen again.\n");
+        }
+        Shown::LeaveFailed(why) => {
+            s.push_str("  This node could not leave its household, and still serves no pages.\n");
+            s.push_str("  To try again, type LEAVE and press Enter.\n");
+            let _ = writeln!(s, "  {why}");
+        }
         Shown::Problem(why) => {
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
             let _ = writeln!(s, "  {why}");
@@ -946,6 +985,21 @@ mod tests {
         key_gone(&ca_lost);
         assert!(matches!(line(&ca_lost, "LEAVE", NOW), Shown::IdentityLost));
         assert!(ca_lost.exists(crate::household::FILE));
+    }
+
+    #[test]
+    fn after_leave_nothing_typed_arms_a_code_until_the_daemon_has_started_over() {
+        let (_scratch, dir) = open();
+        claimed(&dir);
+        key_gone(&dir);
+        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Left));
+        for _ in 0..3 {
+            assert!(matches!(after_left(&dir), Shown::Left));
+        }
+        assert_eq!(left_in(&dir), Vec::<String>::new(), "nothing written");
+        // The daemon has booted the new node.
+        dir.write(crate::boot::NODE_FILE, b"{}").unwrap();
+        assert!(matches!(after_left(&dir), Shown::Prompt));
     }
 
     #[test]

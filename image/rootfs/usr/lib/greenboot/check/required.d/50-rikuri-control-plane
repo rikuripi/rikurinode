@@ -70,15 +70,18 @@ NODE_KEY_MIDDLE = "a16403620004"
 
 def node_key_wrong() -> bool:
     """Whether the node key is lost (missing while a household registry
-    exists) or damaged (not the shape ring writes). The daemon checks the key
-    itself; this reads the files so an image cannot claim a lost key."""
+    exists) or damaged (not the shape ring writes) while a registry exists:
+    with none, the daemon makes a new key for a damaged one (the owner's
+    answer 2a, 2026-12-11). The daemon checks the key itself; this reads the
+    files so an image cannot claim a lost key."""
     try:
         with open(NODE_KEY, "rb") as f:
             key = f.read(MAX_BYTES)
     except FileNotFoundError:
         return os.path.exists(REGISTRY)
     head, middle = bytes.fromhex(NODE_KEY_HEAD), bytes.fromhex(NODE_KEY_MIDDLE)
-    return not (len(key) == 185 and key.startswith(head) and key[83:89] == middle)
+    shaped = len(key) == 185 and key.startswith(head) and key[83:89] == middle
+    return not shaped and os.path.exists(REGISTRY)
 
 
 def verdict(raw: bytes):

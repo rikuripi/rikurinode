@@ -1,12 +1,15 @@
 //! The node key (household plan P5): this node's own ECDSA P-384 key, made
 //! once, kept as PKCS#8 DER in the state folder, and never replaced by
-//! itself. Other nodes of the household pin its public half in the household
+//! itself once a household registry exists. Other nodes of the household pin its public half in the household
 //! registry (`household.rs`) and accept a node-to-node message only when this
 //! key signed it (`message.rs`); the household CA cannot stand in for it,
 //! since every node holds the CA's key (P1).
 //!
 //! The key is made where the folder holds none and no household registry
 //! exists: until a registry exists, no other node can have pinned this key.
+//! For the same reason a damaged key is replaced, with a warning, where no
+//! registry exists (the owner's answer 2a, 2026-12-11; record
+//! docs/build-records/2026-12-11-household-t3-join.md).
 //! With a registry and no readable key, the node has lost the key its peers
 //! know it by: an error the caller reports, never a new key made quietly
 //! (AGENTS.md, "Nothing important fails silently").
@@ -16,7 +19,7 @@ use std::fmt;
 
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::household;
 use crate::random;
@@ -107,27 +110,45 @@ pub fn load(dir: &StateDir) -> Result<Option<NodeKey>, NodeKeyError> {
     dir.read(FILE)?.map(|der| parse(&der)).transpose()
 }
 
-/// The node key, made now if the folder holds none and no household registry
-/// exists; `true` when it was made.
+/// The node key, made now if the folder holds none (or a damaged one, the
+/// owner's answer 2a, 2026-12-11) and no household registry exists; `true`
+/// when it was made.
 pub fn ensure(dir: &StateDir) -> Result<(NodeKey, bool), NodeKeyError> {
     let _held = dir.lock(LOCK)?;
-    if let Some(key) = load(dir)? {
-        return Ok((key, false));
-    }
+    let damaged = match load(dir) {
+        Ok(Some(key)) => return Ok((key, false)),
+        Ok(None) => false,
+        Err(NodeKeyError::Unreadable) => true,
+        Err(e) => return Err(e),
+    };
     // Read, not `exists`: a registry that cannot be read is an error, never
     // taken for an absent one.
     if dir.read(household::FILE)?.is_some() {
-        return Err(NodeKeyError::Lost);
+        return Err(if damaged {
+            NodeKeyError::Unreadable
+        } else {
+            NodeKeyError::Lost
+        });
     }
     let der = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &SystemRandom::new())
         .map_err(|_| NodeKeyError::Random)?;
     dir.write(FILE, der.as_ref())?;
     // Read back what was written: the key in use is the one on disk.
     let key = load(dir)?.ok_or(NodeKeyError::Unreadable)?;
-    info!(
-        node_key_sha256 = %fingerprint(key.public()),
-        "the node key was made"
-    );
+    if damaged {
+        // The owner's answer 2a (2026-12-11, taken as recommended): no
+        // household knows this node by its key, so a damaged one is
+        // replaced, and said so.
+        warn!(
+            node_key_sha256 = %fingerprint(key.public()),
+            "{FILE} was damaged and no household knows this node by its key: a new node key was made"
+        );
+    } else {
+        info!(
+            node_key_sha256 = %fingerprint(key.public()),
+            "the node key was made"
+        );
+    }
     Ok((key, true))
 }
 

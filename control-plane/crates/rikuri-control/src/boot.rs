@@ -177,6 +177,9 @@ pub fn boot_with_clock(
     read_clock: fn() -> Option<u64>,
 ) -> Result<Booted, BootError> {
     let dir = StateDir::open(&config.state_dir)?;
+    // The owner's answer 1a (2026-12-11): a leave of the household begun at
+    // the screen and cut short is finished before anything is read.
+    crate::key_lost::finish_leave(&dir)?;
     let now = read_clock().unwrap_or(0);
     let names = Arc::new(LiveNames::load(
         config.names.clone(),

@@ -375,6 +375,11 @@ fn claim_screen() -> ExitCode {
             return ExitCode::FAILURE;
         };
         match input {
+            Input::Line(_) if matches!(shown, console::Shown::Left) => {
+                // After LEAVE, until the daemon has started over: nothing
+                // typed arms or joins anything.
+                shown = console::after_left(&dir);
+            }
             Input::Line(line) => {
                 let joining = link.is_some()
                     || matches!(

@@ -1,13 +1,17 @@
 //! The node with its node key lost or damaged (household plan P5; task 2's
 //! flagged concern 2, closed in task 3 before any registry is written). Once
 //! a household registry exists, other nodes know this node by its key, so a
-//! new key is never made by itself; a damaged key is never replaced by
-//! itself either. Instead of stopping (which the greenboot required check
+//! new key is never made by itself, and a damaged key is never replaced by
+//! itself either (with no registry, the boot replaces a damaged key and logs
+//! it: the owner's answer 2a, 2026-12-11). Instead of stopping (which the greenboot required check
 //! would count toward rolling an update back, and no image can bring a key
 //! back), the daemon serves no website: the plain listener answers every
 //! request 503, says what happened and where to look, and carries
 //! [`HEADER`], which the greenboot check reads; [`MARK`] tells the node's
-//! screen. Every [`EVERY`] it looks for a whole key again, then boots.
+//! screen. Every [`EVERY`] it looks for a whole key again, then boots. At
+//! the screen the owner may type `LEAVE` ([`leave`], the owner's answer 1a,
+//! 2026-12-11): the node forgets its household and starts over as a new
+//! unclaimed node, to be added again with "Add a node".
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::future::Future;
@@ -43,21 +47,22 @@ pages: a new one is never made by itself, because your other nodes know this nod
 by its key. At the node, press Ctrl+Alt+F2 and read its screen.\n";
 
 /// What is wrong with the node key, if anything stops the node from booting
-/// with it: damaged, or missing while a household registry exists. `None`
-/// when it loads, or when it is missing and none was ever needed (the boot
-/// makes one).
+/// with it: damaged or missing while a household registry exists, or a leave
+/// cut short. `None` when it loads, or when no registry needs it (the boot
+/// makes one, for a damaged key too: the owner's answer 2a, 2026-12-11).
 pub fn problem(dir: &StateDir) -> Result<Option<String>, StateError> {
-    match node_key::load(dir) {
-        Ok(Some(_)) => Ok(None),
-        Err(NodeKeyError::State(e)) => Err(e),
-        Err(e) => Ok(Some(e.to_string())),
-        // Read, not `exists`: a registry that cannot be read is an error,
-        // never taken for an absent one (as `node_key::ensure` reads it).
-        Ok(None) => match dir.read(household::FILE)? {
-            Some(_) => Ok(Some(NodeKeyError::Lost.to_string())),
-            None => Ok(None),
-        },
+    if dir.read(LEAVING)?.is_some() {
+        return Ok(Some(CUT_SHORT.to_owned()));
     }
+    let wrong = match node_key::load(dir) {
+        Ok(Some(_)) => return Ok(None),
+        Err(NodeKeyError::State(e)) => return Err(e),
+        Err(e) => e,
+        Ok(None) => NodeKeyError::Lost,
+    };
+    // Read, not `exists`: a registry that cannot be read is an error, never
+    // taken for an absent one (as `node_key::ensure` reads it).
+    Ok(dir.read(household::FILE)?.map(|_| wrong.to_string()))
 }
 
 /// In the state folder while the node leaves its household at the screen
@@ -67,6 +72,8 @@ pub fn problem(dir: &StateDir) -> Result<Option<String>, StateError> {
 pub const LEAVING: &str = "leaving-household";
 /// Held while a leave forgets the folder, and by the boot that finishes one.
 const LEAVE_LOCK: &str = "leave.lock";
+const CUT_SHORT: &str = "leaving the household was cut short: type LEAVE again, or restart \
+the node, to finish it";
 
 #[derive(Debug)]
 pub enum LeaveError {
@@ -99,13 +106,51 @@ impl From<StateError> for LeaveError {
 /// node forgets its household, its CA and its owner, everything in the state
 /// folder, and starts over as a new unclaimed node with a new node key.
 /// Refused while the node key is whole.
-pub fn leave(_dir: &StateDir) -> Result<(), LeaveError> {
+pub fn leave(dir: &StateDir) -> Result<(), LeaveError> {
+    let _held = dir.lock(LEAVE_LOCK)?;
+    if dir.read(LEAVING)?.is_none() && problem(dir)?.is_none() {
+        return Err(LeaveError::KeyWhole);
+    }
+    dir.write(LEAVING, b"")?;
+    forget(dir)?;
+    warn!("this node left its household at its screen: it starts over as a new node");
     Ok(())
 }
 
 /// Finishes a leave cut short ([`LEAVING`] still there); `true` when one was.
-pub fn finish_leave(_dir: &StateDir) -> Result<bool, StateError> {
-    Ok(false)
+pub fn finish_leave(dir: &StateDir) -> Result<bool, StateError> {
+    let _held = dir.lock(LEAVE_LOCK)?;
+    if dir.read(LEAVING)?.is_none() {
+        return Ok(false);
+    }
+    forget(dir)?;
+    warn!("a leave of the household cut short was finished: this node starts over as a new node");
+    Ok(true)
+}
+
+/// Removes every file in the folder but the `.lock` files, [`LEAVING`] last.
+/// Anything that cannot be removed (never a folder in a real one) stops it
+/// with an error, and [`LEAVING`] stays.
+fn forget(dir: &StateDir) -> Result<(), StateError> {
+    let io = |source| StateError::Io {
+        path: dir.root().to_path_buf(),
+        source,
+    };
+    for entry in std::fs::read_dir(dir.root()).map_err(io)? {
+        let name = entry.map_err(io)?.file_name();
+        // A name that is not UTF-8 is never one the node writes; it is
+        // refused by name, never skipped.
+        let Some(name) = name.to_str() else {
+            return Err(io(io::Error::other(format!(
+                "{name:?} in the state folder is not a name the node writes"
+            ))));
+        };
+        if name.ends_with(".lock") || name == LEAVING {
+            continue;
+        }
+        dir.remove(name)?;
+    }
+    dir.remove(LEAVING).map(|_| ())
 }
 
 /// Tells the node's screen that the node key is lost, and what is wrong.
