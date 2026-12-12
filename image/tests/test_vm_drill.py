@@ -1593,7 +1593,7 @@ UDP = ("UNCONN 0 0 0.0.0.0:5353 0.0.0.0:*\n"
        "UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:*\n"
        "UNCONN 0 0 127.0.0.1:323 0.0.0.0:*\n")
 CP_JOURNAL = ("rikuri-control-plane[812]: INFO rikuri_control_plane: claim code armed and not shown: "
-              "press Enter on the claim screen at the node (Ctrl+Alt+F2) for a code to use; it replaces this one\n")
+              "press Enter on the claim screen at the node (the node's screen) for a code to use; it replaces this one\n")
 REQUIRED_OK = ("INFO greenboot::handler > required script "
                "/usr/lib/greenboot/check/required.d/50-rikuri-control-plane success!\n")
 

@@ -38,7 +38,7 @@
       <section class="card" aria-labelledby="check">
         <h2 id="check">{t('secure.check')}</h2>
         <ol aria-label={t('secure.check_steps')}>
-          <li><span class="n" aria-hidden="true">1</span><span>{t('secure.check1_before')} <kbd>Ctrl+Alt+F2</kbd>{t('secure.check1_after')}</span></li>
+          <li><span class="n" aria-hidden="true">1</span><span>{t('secure.check1')}</span></li>
           <li><span class="n" aria-hidden="true">2</span><span>{t('secure.check2')}</span></li>
           <li><span class="n" aria-hidden="true">3</span><span>{t('secure.check3')}</span></li>
         </ol>

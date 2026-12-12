@@ -1,5 +1,6 @@
 //! The claim screen at the node's console (`rikuri-control-plane claim-screen`,
-//! on `tty2`, reached with Ctrl+Alt+F2): the node's address, the CA fingerprint,
+//! on `tty1`, what the node's monitor shows by itself: owner directive 11,
+//! 2026-12-11): the node's address, the CA fingerprint,
 //! and a claim code that only a key press at the node arms (stage 1 change
 //! 5c.1; owner, 2026-11-06). The code is shown here and nowhere else: only its
 //! hash is kept. Record: docs/build-records/2026-11-06-5c1-control-plane-on-node.md
@@ -630,7 +631,6 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
         }
     }
     s.push('\n');
-    s.push_str("  Ctrl+Alt+F1 returns to the login screen.\n");
     s
 }
 
@@ -912,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn every_screen_is_plain_ascii_that_fits_eighty_columns_and_says_how_to_go_back() {
+    fn every_screen_is_plain_ascii_that_fits_eighty_columns() {
         let (_scratch, dir) = open();
         let Shown::Code(code) = press_enter(&dir, NOW) else {
             panic!("no code");

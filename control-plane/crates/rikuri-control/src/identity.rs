@@ -29,8 +29,8 @@ pub const HEADER: &str = "x-rikuri-identity";
 pub const EVERY: Duration = Duration::from_secs(5);
 
 const SAID: &str = "This node's certificate was lost, so it serves no pages: \
-a new one is made only when you ask for it. At the node, press Ctrl+Alt+F2 \
-and follow its screen. Then install the new certificate again on each device.\n";
+a new one is made only when you ask for it. Go to the node and follow \
+the node's screen. Then install the new certificate again on each device.\n";
 
 /// Tells the claim screen that the identity is lost, and what is missing.
 pub fn mark_lost(dir: &StateDir, missing: &str) -> Result<(), StateError> {

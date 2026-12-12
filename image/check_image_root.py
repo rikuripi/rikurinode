@@ -220,7 +220,7 @@ CONTAINERS_USER_LINES = ['u! containers - "Podman\'s range of container user IDs
 CONTAINERS_USER_OVERRIDES = ("etc/sysusers.d/rikuri-containers.conf", "run/sysusers.d/rikuri-containers.conf")
 # The control plane on the node (stage 1 change 5c.1): its program, built in the image's first
 # stage; its service and the claim screen, each a closed world like the subid unit; their user;
-# the masks that keep any login off the claim screen's tty2; the firewalld policy that opens 80
+# the masks that keep any login off the claim screen's tty1 (and tty2); the firewalld policy that opens 80
 # and 443 to the node; greenboot's required check of the API
 # (docs/build-records/2026-11-06-5c1-control-plane-on-node.md).
 CP_BIN = "usr/bin/rikuri-control-plane"
@@ -251,7 +251,7 @@ SCREEN_KEYS = {"[Unit]": {"Description": None, "After": "rikuri-control-plane.se
                "[Service]": {"Type": "idle", **_AS_ITS_USER, "ExecStart": "/" + CP_BIN + " claim-screen",
                              "Environment": "RIKURI_STATE_DIR=/var/lib/rikuri/control-plane",
                              "StandardInput": "tty", "StandardOutput": "tty", "StandardError": "journal",
-                             "TTYPath": "/dev/tty2", "TTYReset": "yes", "TTYVHangup": "yes",
+                             "TTYPath": "/dev/tty1", "TTYReset": "yes", "TTYVHangup": "yes",
                              "TTYVTDisallocate": "yes", "CapabilityBoundingSet": "", "IPAddressDeny": "any",
                              **_HARDENING, "Restart": "always", "RestartSec": "1"},
                "[Install]": {"WantedBy": "multi-user.target"}}
@@ -274,8 +274,10 @@ SMOKE_TIMER_KEYS = {"[Unit]": {"Description": None},
 CP_USER = "usr/lib/sysusers.d/rikuri-control-plane.conf"
 CP_USER_LINES = ['u! rikuri-control - "Rikuri Node control plane; no login" - -']
 CP_USER_OVERRIDES = ("etc/sysusers.d/rikuri-control-plane.conf", "run/sysusers.d/rikuri-control-plane.conf")
-TTY2_MASKS = ("usr/lib/systemd/system/getty@tty2.service", "usr/lib/systemd/system/autovt@tty2.service",
-              "usr/lib/systemd/system/kmsconvt@tty2.service")
+# No login on the claim screen's console, tty1, the one the monitor shows by itself (owner
+# directive 11, 2026-12-11), nor on tty2, where the screen used to be.
+SCREEN_TTY_MASKS = tuple("usr/lib/systemd/system/%s@%s.service" % (unit, tty)
+                         for tty in ("tty1", "tty2") for unit in ("getty", "autovt", "kmsconvt"))
 FIREWALL_POLICY = "usr/lib/firewalld/policies/rikuri-node.xml"
 FIREWALL_POLICY_LINES = [
     '<?xml version="1.0" encoding="utf-8"?>',
@@ -940,7 +942,7 @@ def check_control_plane(root: str) -> list:
     if problem:
         found.append(problem)
     found += _unit_found(root, CP_UNIT, CP_KEYS, "is not the control plane as its own user, with one capability")
-    found += _unit_found(root, SCREEN_UNIT, SCREEN_KEYS, "is not the claim screen on tty2, as the control "
+    found += _unit_found(root, SCREEN_UNIT, SCREEN_KEYS, "is not the claim screen on tty1, as the control "
                                                          "plane's user, with no capability and no traffic")
     found += _unit_found(root, SMOKE_UNIT, SMOKE_KEYS, "is not the smoke run as the control plane's user, "
                                                        "writing nothing, with no capability and loopback only")
@@ -949,7 +951,7 @@ def check_control_plane(root: str) -> list:
         problem = _enabled_problem(root, wants, unit)
         if problem:
             found.append(problem)
-    for rel in TTY2_MASKS:
+    for rel in SCREEN_TTY_MASKS:
         full = os.path.join(root, rel)
         if (_lstat_in(root, os.path.dirname(rel)) is None or not os.path.islink(full)
                 or os.readlink(full) != "/dev/null"):

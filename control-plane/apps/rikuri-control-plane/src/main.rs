@@ -1,7 +1,7 @@
 //! The control plane daemon. Serves the API over TLS (and, if configured, the
 //! CA certificate and a redirect in the clear) until SIGTERM or SIGINT, and
 //! offers two console subcommands: `rearm-claim`, and `claim-screen`, the
-//! claim screen on `tty2` (stage 1 change 5c.1); and `smoke`, the smoke run
+//! claim screen on `tty1` (stage 1 change 5c.1; owner directive 11); and `smoke`, the smoke run
 //! against the daemon its environment names (B1; the image's weekly
 //! `rikuri-smoke.timer`). Logs go to stderr (the
 //! journal, under systemd), filtered by `RUST_LOG` (default `info`).
@@ -29,7 +29,7 @@ use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
-const USAGE: &str = "usage: rikuri-control-plane             serve (the default)\n       rikuri-control-plane rearm-claim   arm a new claim code at the console\n       rikuri-control-plane claim-screen  the claim screen (its unit runs it on tty2)\n       rikuri-control-plane smoke         probe the running daemon (its timer runs it weekly)\n";
+const USAGE: &str = "usage: rikuri-control-plane             serve (the default)\n       rikuri-control-plane rearm-claim   arm a new claim code at the console\n       rikuri-control-plane claim-screen  the claim screen (its unit runs it on tty1)\n       rikuri-control-plane smoke         probe the running daemon (its timer runs it weekly)\n";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -121,7 +121,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 boot::Lost::Identity(missing) => error!(
                     %missing,
                     "the node's identity is lost: it serves no pages and makes no new CA by itself; \
-                     the owner makes one at the claim screen (Ctrl+Alt+F2)"
+                     the owner makes one at the node's screen"
                 ),
                 // Household task 3 (task 2's flagged concern 2): a lost or
                 // damaged node key is answered, never a stop that greenboot
@@ -129,7 +129,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 boot::Lost::NodeKey(wrong) => error!(
                     %wrong,
                     "the node key is lost or damaged: the node serves no pages and makes no new \
-                     node key by itself; its screen (Ctrl+Alt+F2) says what happened"
+                     node key by itself; the node's screen says what happened"
                 ),
             }
             let plain = match config.http {
@@ -169,7 +169,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             // replaces this one (stage 1 change 5c.1).
             info!(
                 "claim code armed and not shown: press Enter on the claim screen at the node \
-                 (Ctrl+Alt+F2) for a code to use; it replaces this one"
+                 (the node's screen) for a code to use; it replaces this one"
             );
         }
         let https = TcpListener::bind(config.https).await?;

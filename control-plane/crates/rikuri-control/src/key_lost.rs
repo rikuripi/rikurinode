@@ -44,7 +44,7 @@ pub const KEY_MIDDLE: &str = "a16403620004";
 
 const SAID: &str = "This node's household key was lost or damaged, so it serves no \
 pages: a new one is never made by itself, because your other nodes know this node \
-by its key. At the node, press Ctrl+Alt+F2 and read its screen.\n";
+by its key. Go to the node and read the node's screen.\n";
 
 /// What is wrong with the node key, if anything stops the node from booting
 /// with it: damaged or missing while a household registry exists, or a leave
