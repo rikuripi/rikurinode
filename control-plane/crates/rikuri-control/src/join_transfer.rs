@@ -152,6 +152,32 @@ mod tests {
         assert_eq!(joiner.open("k", &last), Err(SealError::Exhausted));
     }
 
+    // A known answer: the labels, the salt, the key per direction, the
+    // nonce and the additional data are the wire format two versions must
+    // share. Both sides of every other test run the same code, so only a
+    // fixed answer catches a change to any of them. The three values were
+    // computed independently (Python's `cryptography` AES-GCM and an RFC 5869
+    // HKDF from `hmac`; the script is quoted in the Build Record).
+    #[test]
+    fn a_known_key_seals_a_known_message_to_known_bytes() {
+        let key = SessionKey::from_test_bytes([5; 32]);
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let mut host = Channel::new(&key, Role::Host).unwrap();
+        let mut joiner = Channel::new(&key, Role::Joiner).unwrap();
+        assert_eq!(
+            hex(&host.seal("household", b"abc").unwrap()),
+            "9a53a6eb72eea17d73eb38f7273e0162b6879d"
+        );
+        assert_eq!(
+            hex(&host.seal("household", b"abc").unwrap()),
+            "9aaa08897eddd7c97157e523438df80153fa31"
+        );
+        assert_eq!(
+            hex(&joiner.seal("hello", b"abc").unwrap()),
+            "0a804df799088d1bcb3c9fc7bb75c61e9ca8b5"
+        );
+    }
+
     #[test]
     fn the_nonce_is_the_message_number_after_four_zero_bytes() {
         let n = nonce(0x0102_0304_0506_0708);
