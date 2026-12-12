@@ -157,6 +157,12 @@ impl SessionKey {
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+
+    /// A key from fixed bytes, for unit tests in this crate only.
+    #[cfg(test)]
+    pub(crate) fn from_test_bytes(bytes: [u8; 32]) -> SessionKey {
+        SessionKey(bytes)
+    }
 }
 
 impl fmt::Debug for SessionKey {
