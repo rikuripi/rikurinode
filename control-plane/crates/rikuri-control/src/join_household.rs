@@ -273,3 +273,55 @@ pub fn finish_join(dir: &StateDir) -> Result<bool, StateError> {
     );
     Ok(true)
 }
+
+/// Why the transfer over the join connection ended without the node added.
+#[derive(Debug)]
+pub enum MoveError {
+    /// Reading or writing the connection failed.
+    Io,
+    /// The other side closed the connection.
+    Closed,
+    /// The other side sent nothing in time.
+    Timeout,
+    /// A message longer than the cap, refused unread.
+    TooLarge,
+    Hello(crate::join_hello::HelloError),
+    Transfer(TransferError),
+    /// The host could not write the new node down.
+    Add(household::AddError),
+    /// The host could not mark the new node joined.
+    Mark(household::HouseholdError),
+    /// This node cannot add a node: why (no owner, no household CA).
+    CannotHost(String),
+}
+
+impl fmt::Display for MoveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for MoveError {}
+
+/// The host's side of the transfer. Not built yet: refuses.
+pub async fn host_transfer<S>(
+    _stream: &mut S,
+    _key: &crate::join::SessionKey,
+    _dir: &StateDir,
+    _me: &str,
+    _my_key: &[u8],
+    _my_name: &NodeName,
+) -> Result<NodeName, MoveError> {
+    Err(MoveError::CannotHost("not built yet".to_owned()))
+}
+
+/// The new node's side of the transfer. Not built yet: refuses.
+pub async fn joiner_transfer<S>(
+    _stream: &mut S,
+    _key: &crate::join::SessionKey,
+    _dir: &StateDir,
+    _me: &str,
+    _my_key: &[u8],
+) -> Result<NodeName, MoveError> {
+    Err(MoveError::CannotHost("not built yet".to_owned()))
+}

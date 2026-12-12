@@ -1,0 +1,205 @@
+//! The transfer between the host and the new node over one connection
+//! (household task 3, part 5c, spec §0c items 2 to 6): after the join's
+//! session key, the new node's hello, the host's registry write, the
+//! household, the new node's install and its `Installed`, the host's mark;
+//! each failure ends both sides with words and leaves the registries and the
+//! new node's folder as the spec says.
+//! Record: docs/build-records/2026-12-11-household-t3-join.md
+
+mod common;
+
+// The tests sit in a `#[cfg(test)]` module so that clippy.toml's
+// `allow-unwrap-in-tests` covers their helpers too, with no `#[allow]`.
+#[cfg(test)]
+mod tests {
+    use rikuri_control::hostname::NodeName;
+    use rikuri_control::household::{self, NotAPeer, RegistryFile};
+    use rikuri_control::join::{CodeGate, SessionKey};
+    use rikuri_control::join_hello;
+    use rikuri_control::join_household::{self, JOINING, MoveError};
+    use rikuri_control::join_link;
+    use rikuri_control::join_transfer::{Channel, Role};
+    use rikuri_control::owner;
+    use rikuri_control::state::StateDir;
+    use rikuri_control::{node_id, tls};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+
+    use crate::common::{Scratch, boot_only};
+
+    const MADE: u64 = 1_800_000_000;
+
+    async fn keys() -> (SessionKey, SessionKey) {
+        let gate = CodeGate::new(MADE).unwrap();
+        let code = gate.code();
+        let (mut a, mut b) = tokio::io::duplex(8192);
+        let host = async move { join_link::host(&mut a, [9; 48], &code, |_| async { true }).await };
+        let joiner =
+            async move { join_link::joiner(&mut b, [9; 48], &gate, || MADE + 1, |_| {}).await };
+        let (h, j) = tokio::join!(host, joiner);
+        (h.unwrap(), j.unwrap())
+    }
+
+    /// A claimed host and an unclaimed new node, both booted as real nodes.
+    struct Two {
+        _host_scratch: Scratch,
+        host: StateDir,
+        host_uuid: String,
+        host_key: Vec<u8>,
+        new_scratch: Scratch,
+        dir: StateDir,
+        uuid: String,
+        key: Vec<u8>,
+    }
+
+    fn two() -> Two {
+        let (h, j) = (Scratch::new(), Scratch::new());
+        let hb = boot_only(&h);
+        let host = StateDir::open(&h.0).unwrap();
+        owner::set_password(&host, "correct horse battery", MADE).unwrap();
+        let host_uuid = node_id::ensure(&host, MADE).unwrap();
+        let host_key = hb.node_key.public().to_vec();
+        drop(hb);
+        let jb = boot_only(&j);
+        let dir = StateDir::open(&j.0).unwrap();
+        let uuid = node_id::ensure(&dir, MADE).unwrap();
+        let key = jb.node_key.public().to_vec();
+        drop(jb);
+        Two {
+            _host_scratch: h,
+            host,
+            host_uuid,
+            host_key,
+            new_scratch: j,
+            dir,
+            uuid,
+            key,
+        }
+    }
+
+    /// The host's side over `a`, closing it when done (as a real connection
+    /// closes when its task ends).
+    async fn host_side(
+        t: &Two,
+        key: SessionKey,
+        mut a: DuplexStream,
+    ) -> Result<NodeName, MoveError> {
+        let name = NodeName::parse("kitchen").unwrap();
+        join_household::host_transfer(&mut a, &key, &t.host, &t.host_uuid, &t.host_key, &name).await
+    }
+
+    async fn joiner_side(
+        t: &Two,
+        key: SessionKey,
+        mut b: DuplexStream,
+    ) -> Result<NodeName, MoveError> {
+        join_household::joiner_transfer(&mut b, &key, &t.dir, &t.uuid, &t.key).await
+    }
+
+    #[tokio::test]
+    async fn an_honest_transfer_adds_the_node_on_both_sides() {
+        let t = two();
+        let (hk, jk) = keys().await;
+        let (a, b) = tokio::io::duplex(1 << 17);
+        let (h, j) = tokio::join!(host_side(&t, hk, a), joiner_side(&t, jk, b));
+        let added = h.unwrap();
+        assert_eq!(added.as_str(), "rikuri01");
+        assert_eq!(j.unwrap(), added);
+        // Both registries are the same, the new node joined on both.
+        let host_file: RegistryFile = t.host.read_json(household::FILE).unwrap().unwrap();
+        let new_file: RegistryFile = t.dir.read_json(household::FILE).unwrap().unwrap();
+        assert_eq!(host_file, new_file);
+        let on_host = household::load(&t.host, &t.host_uuid, &t.host_key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(on_host.peer_key(&t.uuid).unwrap(), t.key.as_slice());
+        let on_new = household::load(&t.dir, &t.uuid, &t.key).unwrap().unwrap();
+        assert_eq!(
+            on_new.peer_key(&t.host_uuid).unwrap(),
+            t.host_key.as_slice()
+        );
+        // The new node holds the host's CA and owner; its next start serves
+        // the household CA.
+        assert!(owner::verify_password(&t.dir, "correct horse battery").unwrap());
+        let booted = boot_only(&t.new_scratch);
+        assert_eq!(
+            Some(booted.identity.ca_der),
+            t.host.read(tls::CA_CERT).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_host_without_an_owner_sends_nothing_and_writes_nothing() {
+        let t = two();
+        assert!(t.host.remove(owner::FILE).unwrap());
+        let (hk, jk) = keys().await;
+        let (a, b) = tokio::io::duplex(1 << 17);
+        let (h, j) = tokio::join!(host_side(&t, hk, a), joiner_side(&t, jk, b));
+        let err = h.unwrap_err();
+        assert!(err.to_string().contains("owner"), "{err}");
+        assert!(matches!(j, Err(MoveError::Closed)), "{j:?}");
+        assert!(!t.host.exists(household::FILE), "a registry was written");
+        assert!(!t.dir.exists(household::FILE));
+        assert!(!t.dir.exists(JOINING));
+    }
+
+    #[tokio::test]
+    async fn a_new_node_that_never_says_installed_stays_pending_on_the_host() {
+        let t = two();
+        let (hk, jk) = keys().await;
+        let (a, mut b) = tokio::io::duplex(1 << 17);
+        let (uuid, key) = (t.uuid.clone(), t.key.clone());
+        // A new node that sends its hello, reads the household, then closes.
+        let joiner = async move {
+            let mut ch = Channel::new(&jk, Role::Joiner).unwrap();
+            let hello = join_hello::seal_hello(&mut ch, &uuid, &key).unwrap();
+            b.write_all(&u32::try_from(hello.len()).unwrap().to_be_bytes())
+                .await
+                .unwrap();
+            b.write_all(&hello).await.unwrap();
+            let mut len = [0u8; 4];
+            b.read_exact(&mut len).await.unwrap();
+            let mut body = vec![0u8; u32::from_be_bytes(len) as usize];
+            b.read_exact(&mut body).await.unwrap();
+        };
+        let (h, ()) = tokio::join!(host_side(&t, hk, a), joiner);
+        let err = h.unwrap_err();
+        assert!(matches!(err, MoveError::Closed), "{err:?}");
+        let on_host = household::load(&t.host, &t.host_uuid, &t.host_key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(on_host.peer_key(&t.uuid), Err(NotAPeer::Pending));
+    }
+
+    #[tokio::test]
+    async fn a_new_node_with_an_owner_refuses_and_the_host_keeps_it_pending() {
+        let t = two();
+        owner::set_password(&t.dir, "another long password", MADE).unwrap();
+        let (hk, jk) = keys().await;
+        let (a, b) = tokio::io::duplex(1 << 17);
+        let (h, j) = tokio::join!(host_side(&t, hk, a), joiner_side(&t, jk, b));
+        let err = j.unwrap_err();
+        assert!(err.to_string().contains("already has an owner"), "{err}");
+        assert!(matches!(h, Err(MoveError::Closed)), "{h:?}");
+        assert!(!t.dir.exists(household::FILE));
+        assert!(!t.dir.exists(JOINING));
+        let on_host = household::load(&t.host, &t.host_uuid, &t.host_key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(on_host.peer_key(&t.uuid), Err(NotAPeer::Pending));
+    }
+
+    #[tokio::test]
+    async fn a_frame_longer_than_the_cap_is_refused_unread() {
+        let t = two();
+        let (hk, _jk) = keys().await;
+        let (a, mut b) = tokio::io::duplex(1 << 17);
+        let joiner = async move {
+            let too_long = u32::try_from(rikuri_control::join_transfer::MAX_SEALED + 1).unwrap();
+            b.write_all(&too_long.to_be_bytes()).await.unwrap();
+            b
+        };
+        let (h, _b) = tokio::join!(host_side(&t, hk, a), joiner);
+        assert!(matches!(h, Err(MoveError::TooLarge)), "{h:?}");
+        assert!(!t.host.exists(household::FILE));
+    }
+}
