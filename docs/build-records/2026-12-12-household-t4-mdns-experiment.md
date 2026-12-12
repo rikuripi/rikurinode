@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
 | **Branch** | `exp/household-t4-mdns` (worktree `~/wt/rikurinode-household-t4`); draft PR #222 |
 | **Commits** | see the evidence log |
-| **Status** | Experiment run; result **keep option B, with two changes** (below). Waiting for the owner's keep/simplify/drop decision before any election or responder code (owner, 2026-12-12, answer 2b) |
+| **Status** | Experiment run off the image; result: **option B looks feasible, with two changes** (below), **not chosen**: the plan asks for the experiment on the image, which has not run (verifier round 1, I1). Waiting for the owner: the image run, or this run accepted in its place, then keep/simplify/drop, before any election or responder code (owner, 2026-12-12, answer 2b) |
 | **Change type** | ops (experiment; documents and evidence only, no product code) |
 
 ## Task Contract
@@ -53,9 +53,11 @@
 - systemd v259 `src/resolve/resolved-mdns.c`, `manager_mdns_ipv4_fd()` and `_ipv6_fd()`: resolved first binds without `SO_REUSEADDR` "to detect another mDNS responder", warns and retries with it if the port is taken, and otherwise sets `SO_REUSEADDR` after binding "for the case that the user really wants multiple mDNS responders"; `on_mdns_packet()`: "Refuse traffic from the local host, to avoid query loops" for packets from port 5353 (<https://github.com/systemd/systemd/blob/v259/src/resolve/resolved-mdns.c>). `resolved-link.c`: a link's mDNS support defaults to yes, so no bus or network manager was needed in the experiment.
 - Avahi v0.8 `avahi-utils/avahi-publish.c`, `entry_group_callback()`: on `AVAHI_ENTRY_GROUP_COLLISION` an address publication takes `avahi_alternative_host_name()` and prints "Name collision, picking new name"; `avahi-daemon/main.c`: on `AVAHI_SERVER_COLLISION` the daemon renames its own host name ("Host name conflict, retrying with ...") (<https://github.com/avahi/avahi/blob/v0.8/avahi-utils/avahi-publish.c>, <https://github.com/avahi/avahi/blob/v0.8/avahi-daemon/main.c>). Read, not run: Avahi is not installed here and none was installed.
 
-## 3. Verdict: keep option B, with two changes
+## 3. Result off the image: option B looks feasible, with two changes (not a choice)
 
-- **Keep:** a second responder shares UDP 5353 with resolved on systemd 259, answers `rikuri.local` to a LAN device in both start orders, and can follow "probe, withdraw, never rename, goodbye" because that logic is ours. No OS package is added.
+The plan (P8) recommends "an experiment on the image" before B is chosen. This run used this server's systemd-resolved 259.9 (Ubuntu's build) on kernel 7.0, not the image (Fedora's 259.10, NetworkManager, `rikuri-mdns-links`). So what follows is a recommendation for the owner, not a selection of B. The image run cannot be made on this server: it has no `/dev/kvm` and no QEMU, and Docker is used here only through the repository's own scripts.
+
+- **Feasible:** a second responder shares UDP 5353 with resolved on systemd 259, answers `rikuri.local` to a LAN device in both start orders, and can follow "probe, withdraw, never rename, goodbye" because that logic is ours. No OS package is added.
 - **Change 1, bind the group address** (`224.0.0.251:5353`, and `ff02::fb` for IPv6), not `0.0.0.0`: with `0.0.0.0` the kernel hands a unicast datagram to one socket only, and a responder started after resolved silently takes resolved's unicast queries for the host name (case `01`). Bound to the group, the cost moves to `rikuri.local` alone: a device that asks it unicast (RFC 6762 §5.5) gets no answer from the prototype and falls back to asking the group.
 - **Change 2, start after resolved** (systemd ordering): resolved then binds cleanly; otherwise it logs a warning on every start or restart.
 - **What this means for the host node:** its own resolved cannot resolve `rikuri.local` while it serves it. The host must never need to look itself up by that name; other nodes and devices can.
@@ -100,3 +102,10 @@ Folder: [`evidence/2026-12-12-household-t4-mdns-experiment/`](evidence/2026-12-1
 - After that run only this "Checks" section and the Status line changed (this record, documentation only); `git diff --check`, `repo_hygiene.py` and `debt_ratchet.py --base origin/main` are rerun on the final commit (below), and CI's `Full gate (Ubuntu)` on the PR head is the reference run.
 - **Links:** the new links (`../build-records/2026-12-12-household-t4-mdns-experiment.md` from the plan, `evidence/2026-12-12-household-t4-mdns-experiment/` from this record) resolve to files in this commit; the cited GitHub sources were read at the tags named (systemd `v259`, Avahi `v0.8`).
 - **Independent check:** not run by the builder; the conductor runs the verifier on the PR head.
+
+## Verifier round 1 and repair 1
+
+- **Round 1: FAIL** at `1d664bc` (openai-codex/gpt-5.6-sol; report `~/reviews/rikurinode/pr222-1d664bcce-r1.md`, outside git). One Important finding, no nits.
+- **I1, approved-plan divergence:** P8 recommends "an experiment on the image" before choosing B, but the change recorded "keep option B" from a run on the agent server (Ubuntu's systemd 259.9), not on the image (Fedora's 259.10, NetworkManager, `rikuri-mdns-links`). **Disposition: fixed in documents (repair 1 of 2).** The plan's P8 result, its §8 row 4 and this record's Status line and section 3 now say that B looks feasible off the image and is **not chosen**: the choice waits for the image run or for the owner accepting this run in its place, then keep/simplify/drop. The image run was not attempted here: this server has no `/dev/kvm` and no QEMU, and Docker is used only through the repository's scripts; running it in CI would need a new workflow, a control change that is the owner's. That choice goes to the owner with the PR.
+- No deterministic check is added for this finding: it is a wording claim in a plan, which no repository check can judge; the rule it breaks (no claim beyond the evidence) is already the owner's standing rule (b).
+- After the repair, on the working tree before the repair commit: `git diff --check` exit 0, no output; a relative-link check of the three changed documents `local_links=20 problems=0`; `repo_hygiene.py .` exit 0; `debt_ratchet.py --base origin/main .` `ok, 10 counters at their floors`. The full gate was not rerun locally: the repair changes only these documents, which its Rust and UI steps do not check; CI's `Full gate (Ubuntu)` on the new head is the reference run.
