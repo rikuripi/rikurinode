@@ -142,6 +142,29 @@ mod tests {
         assert!(!t.dir.exists(JOINING));
     }
 
+    // Hand mutant 93d survived: a host whose CA is not a household CA (made
+    // before 2026-12-11, without name constraints) adds no node and writes
+    // nothing, rather than leaving the new node to refuse it.
+    #[tokio::test]
+    async fn a_host_without_a_household_ca_sends_nothing_and_writes_nothing() {
+        let t = two();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let cert = params.self_signed(&key).unwrap();
+        t.host.write(tls::CA_KEY, &key.serialize_der()).unwrap();
+        t.host.write(tls::CA_CERT, cert.der()).unwrap();
+        let (hk, jk) = keys().await;
+        let (a, b) = tokio::io::duplex(1 << 17);
+        let (h, j) = tokio::join!(host_side(&t, hk, a), joiner_side(&t, jk, b));
+        let err = h.unwrap_err();
+        assert!(matches!(err, MoveError::CannotHost(_)), "{err:?}");
+        assert!(err.to_string().contains("no name constraints"), "{err}");
+        assert!(matches!(j, Err(MoveError::Closed)), "{j:?}");
+        assert!(!t.host.exists(household::FILE), "a registry was written");
+        assert!(!t.dir.exists(JOINING));
+    }
+
     #[tokio::test]
     async fn a_new_node_that_never_says_installed_stays_pending_on_the_host() {
         let t = two();
