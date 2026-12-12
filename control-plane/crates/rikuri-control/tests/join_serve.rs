@@ -258,7 +258,12 @@ mod tests {
         let waited =
             tokio::time::timeout(std::time::Duration::from_millis(300), node.desk.joined()).await;
         assert!(waited.is_err(), "joined with nothing installed");
-        let ended = join_desk::until_joined(node.desk.clone(), async {}).await;
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            join_desk::until_joined(node.desk.clone(), async {}),
+        )
+        .await
+        .expect("a completed stop was not taken");
         assert_eq!(ended, Ended::Stopped);
         node.stop().await;
     }
