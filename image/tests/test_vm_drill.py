@@ -1943,8 +1943,8 @@ class ControlPlaneSteps(unittest.TestCase):
                 ("the claim screen on tty1, with no login there", {"answers": {
                     "cat /sys/class/tty/tty0/active": "tty2\n"}}),
                 ("the claim screen on tty1, with no login there", {"answers": {
-                    "systemctl is-active getty@tty1.service autovt@tty1.service kmsconvt@tty1.service":
-                        "inactive\ninactive\nactive\n"}}),
+                    d.TTY1_LOGINS: "inactive\ninactive\nactive\nrc=0\n"}}),
+                ("the claim screen on tty1, with no login there", {"answers": {d.TTY1_LOGINS: None}}),
                 ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs1": TTY1_NONE_YET}}),
                 ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs1": None}}),
                 ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs1": vcs()}}),
