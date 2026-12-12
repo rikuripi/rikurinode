@@ -332,6 +332,38 @@ pub fn san_names(names: &Names, lan: Option<IpAddr>) -> Vec<String> {
     all
 }
 
+/// The name constraints extension's identifier (2.5.29.30), then
+/// `critical: TRUE`, as every household CA made since 2026-12-11 carries it.
+const CRITICAL_NAME_CONSTRAINTS_DER: &[u8] = &[0x06, 0x03, 0x55, 0x1D, 0x1E, 0x01, 0x01, 0xFF];
+
+/// What keeps `key` and `cert` from being a household CA a node may take
+/// at a join (household task 3, spec §0c item 5), or `None`: the key is not
+/// a P-384 PKCS#8 key, it does not belong to the certificate (its public
+/// point is not in it), or the certificate carries no critical name
+/// constraints (a CA made before 2026-12-11, which T28 says cannot host or
+/// join a household). The host sending them was authenticated by the join
+/// code, so this guards against its mistakes, not a forger.
+pub fn household_ca_problem(key: &[u8], cert: &[u8]) -> Option<String> {
+    let Ok(key) =
+        KeyPair::from_pkcs8_der_and_sign_algo(&PrivatePkcs8KeyDer::from(key.to_vec()), NEW_KEYS)
+    else {
+        return Some("the household CA key is not a P-384 key".to_owned());
+    };
+    let public = key.public_key_raw();
+    if !cert.windows(public.len()).any(|w| w == public) {
+        return Some("the household CA key and certificate do not match".to_owned());
+    }
+    if !cert
+        .windows(CRITICAL_NAME_CONSTRAINTS_DER.len())
+        .any(|w| w == CRITICAL_NAME_CONSTRAINTS_DER)
+    {
+        return Some(
+            "the household CA has no name constraints (it was made before 2026-12-11)".to_owned(),
+        );
+    }
+    None
+}
+
 /// What keeps the CA in the state folder from being whole, or `None`: a file
 /// missing, a key that cannot be read, or a key and a certificate that do not
 /// belong together (#186 H8).

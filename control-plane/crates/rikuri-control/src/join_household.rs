@@ -1,15 +1,27 @@
 //! The transfer's `Household` and `Installed` messages, and the new node's
 //! checks before it writes anything (household task 3, part 5c, spec §0c
-//! items 4, 5's checks and 6's message, the Build Record).
+//! items 4, 5's checks and 6's message, the Build Record). The host sends
+//! the household CA (certificate and key), `owner.json` (the password hash,
+//! never the password), the registry as the new node receives it, and the
+//! name it gave; the new node opens it, refuses a malformed one with words,
+//! and takes it only if it has no owner, the CA is a household CA, the
+//! registry passes `household::check` as this node, the name is the
+//! registry's for it and the hash is argon2id. Nothing here writes: the new
+//! node's ordered writes and the calls from the join come with the next
+//! piece, so no behaviour of the node changes yet.
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
 
+use base64ct::{Base64, Encoding};
+use serde::{Deserialize, Serialize};
+
 use crate::hostname::NodeName;
-use crate::household::{Registry, RegistryFile};
+use crate::household::{self, Registry, RegistryFile};
 use crate::join_transfer::{Channel, SealError};
-use crate::owner::OwnerFile;
+use crate::owner::{self, OwnerFile};
 use crate::state::StateDir;
+use crate::tls;
 
 /// The kinds the two messages are sealed as.
 pub const HOUSEHOLD: &str = "household";
@@ -43,6 +55,28 @@ impl fmt::Debug for Household {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OwnerWire {
+    password_hash: String,
+    set_unix: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HouseholdWire {
+    ca_cert: String,
+    ca_key: String,
+    owner: OwnerWire,
+    registry: RegistryFile,
+    name: String,
+}
+
+/// `Installed` carries nothing: `{}`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstalledWire {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransferError {
     Seal(SealError),
@@ -70,40 +104,105 @@ impl From<SealError> for TransferError {
     }
 }
 
-fn unbuilt() -> TransferError {
-    TransferError::Refused("not built yet".to_owned())
+fn to_json<T: Serialize>(value: &T) -> Result<Vec<u8>, TransferError> {
+    serde_json::to_vec(value).map_err(|e| TransferError::Malformed(e.to_string()))
 }
 
 /// The host's side: the household, sealed.
 pub fn seal_household(
-    _channel: &mut Channel,
-    _household: &Household,
+    channel: &mut Channel,
+    household: &Household,
 ) -> Result<Vec<u8>, TransferError> {
-    Err(unbuilt())
+    let wire = HouseholdWire {
+        ca_cert: Base64::encode_string(&household.ca_cert),
+        ca_key: Base64::encode_string(&household.ca_key),
+        owner: OwnerWire {
+            password_hash: household.owner.password_hash.clone(),
+            set_unix: household.owner.set_unix,
+        },
+        registry: household.registry.clone(),
+        name: household.name.as_str().to_owned(),
+    };
+    Ok(channel.seal(HOUSEHOLD, &to_json(&wire)?)?)
 }
 
 /// The new node's side: the household, if the message opens and is well
 /// formed. Nothing in it is trusted yet: [`check_household`] follows.
-pub fn open_household(_channel: &mut Channel, _sealed: &[u8]) -> Result<Household, TransferError> {
-    Err(unbuilt())
+pub fn open_household(channel: &mut Channel, sealed: &[u8]) -> Result<Household, TransferError> {
+    let plain = channel.open(HOUSEHOLD, sealed)?;
+    let malformed = TransferError::Malformed;
+    let wire: HouseholdWire = serde_json::from_slice(&plain)
+        .map_err(|e| malformed(format!("not the household's JSON: {e}")))?;
+    let ca_cert = Base64::decode_vec(&wire.ca_cert)
+        .map_err(|_| malformed("the CA certificate is not standard base64".to_owned()))?;
+    let ca_key = Base64::decode_vec(&wire.ca_key)
+        .map_err(|_| malformed("the CA key is not standard base64".to_owned()))?;
+    let name = NodeName::parse(&wire.name)
+        .map_err(|_| malformed(format!("{:?} is not a node name", wire.name)))?;
+    Ok(Household {
+        ca_cert,
+        ca_key,
+        owner: OwnerFile {
+            password_hash: wire.owner.password_hash,
+            set_unix: wire.owner.set_unix,
+        },
+        registry: wire.registry,
+        name,
+    })
 }
 
 /// The new node's side: it installed the household.
-pub fn seal_installed(_channel: &mut Channel) -> Result<Vec<u8>, TransferError> {
-    Err(unbuilt())
+pub fn seal_installed(channel: &mut Channel) -> Result<Vec<u8>, TransferError> {
+    Ok(channel.seal(INSTALLED, &to_json(&InstalledWire {})?)?)
 }
 
 /// The host's side: the new node said it installed the household.
-pub fn open_installed(_channel: &mut Channel, _sealed: &[u8]) -> Result<(), TransferError> {
-    Err(unbuilt())
+pub fn open_installed(channel: &mut Channel, sealed: &[u8]) -> Result<(), TransferError> {
+    let plain = channel.open(INSTALLED, sealed)?;
+    serde_json::from_slice::<InstalledWire>(&plain)
+        .map(|_| ())
+        .map_err(|e| TransferError::Malformed(format!("not the installed message's JSON: {e}")))
 }
 
-/// The new node's checks before it writes anything (spec §0c item 5).
+/// The new node's checks before it writes anything (spec §0c item 5):
+/// `me` is its node id and `my_key` its node key's public point. Returns the
+/// registry as this node will read it.
 pub fn check_household(
-    _dir: &StateDir,
-    _me: &str,
-    _my_key: &[u8],
-    _household: &Household,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+    household: &Household,
 ) -> Result<Registry, TransferError> {
-    Err(unbuilt())
+    let refused = TransferError::Refused;
+    // Part 5a's refusal, looked at again: an owner may have claimed this
+    // node at its own page while the join ran.
+    if owner::exists(dir) {
+        return Err(refused(
+            "it already has an owner: only a node nobody has claimed joins a household".to_owned(),
+        ));
+    }
+    if let Some(why) = tls::household_ca_problem(&household.ca_key, &household.ca_cert) {
+        return Err(refused(why));
+    }
+    let registry = household::check(household.registry.clone(), me, my_key)
+        .map_err(|e| refused(e.to_string()))?;
+    let listed = household
+        .registry
+        .nodes
+        .iter()
+        .find(|member| member.uuid == me)
+        .map(|member| member.name.as_str());
+    if listed != Some(household.name.as_str()) {
+        return Err(refused(format!(
+            "{} is not the name the registry gives this node",
+            household.name
+        )));
+    }
+    // The form only: the hash itself is checked at each sign-in.
+    if !household.owner.password_hash.starts_with("$argon2id$") {
+        return Err(refused(
+            "the owner's password is not an argon2id password hash".to_owned(),
+        ));
+    }
+    Ok(registry)
 }
