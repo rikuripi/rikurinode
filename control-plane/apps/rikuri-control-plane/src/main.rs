@@ -13,15 +13,15 @@
 //! (default `/var/lib/rikuri/control-plane`).
 
 use std::error::Error;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::process::ExitCode;
 
 use rikuri_control::config::{Config, ConfigError};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, identity, node_key, owner, plain_router,
-    serve_plain, serve_tls, smoke,
+    address, api_router, boot, claim, console, heartbeat, identity, join_desk, key_lost, node_key,
+    owner, plain_router, serve_plain, serve_tls_with_join, smoke,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -92,6 +92,20 @@ fn run() -> Result<(), Box<dyn Error>> {
     runtime.block_on(async {
         let mut term = signal(SignalKind::terminate())?;
         let mut int = signal(SignalKind::interrupt())?;
+        let (stop, stopped) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = term.recv() => info!("SIGTERM received: stopping"),
+                _ = int.recv() => info!("SIGINT received: stopping"),
+            }
+            let _ = stop.send(true);
+        });
+        let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
+            let _ = rx.changed().await;
+        };
+        // Household task 3, part 5c (a): after this node installs a
+        // household it starts again here, under the household's CA.
+        loop {
         // #186 H8: with its identity lost the node serves no pages and makes
         // no new CA by itself; it waits for the owner's at the claim screen,
         // then boots again.
@@ -100,28 +114,43 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Ok(booted) => break booted,
                 Err(e) => e,
             };
-            let Some(missing) = error.identity_lost() else {
+            let Some(lost) = error.lost() else {
                 return Err(error.into());
             };
-            error!(
-                %missing,
-                "the node's identity is lost: it serves no pages and makes no new CA by itself; \
-                 the owner makes one at the claim screen (Ctrl+Alt+F2)"
-            );
+            match &lost {
+                boot::Lost::Identity(missing) => error!(
+                    %missing,
+                    "the node's identity is lost: it serves no pages and makes no new CA by itself; \
+                     the owner makes one at the claim screen (Ctrl+Alt+F2)"
+                ),
+                // Household task 3 (task 2's flagged concern 2): a lost or
+                // damaged node key is answered, never a stop that greenboot
+                // would count toward a rollback.
+                boot::Lost::NodeKey(wrong) => error!(
+                    %wrong,
+                    "the node key is lost or damaged: the node serves no pages and makes no new \
+                     node key by itself; its screen (Ctrl+Alt+F2) says what happened"
+                ),
+            }
             let plain = match config.http {
                 Some(addr) => Some(TcpListener::bind(addr).await?),
                 None => None,
             };
-            let stop = async {
-                tokio::select! {
-                    _ = term.recv() => info!("SIGTERM received: stopping"),
-                    _ = int.recv() => info!("SIGINT received: stopping"),
-                }
-            };
+            let stop = wait(stopped.clone());
             let dir = StateDir::open(&config.state_dir)?;
-            match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
-                identity::Waited::Whole => {}
-                identity::Waited::Stopped => return Ok(()),
+            match lost {
+                boot::Lost::Identity(_) => {
+                    match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
+                        identity::Waited::Whole => {}
+                        identity::Waited::Stopped => return Ok(()),
+                    }
+                }
+                boot::Lost::NodeKey(_) => {
+                    match key_lost::serve_until_whole(dir, plain, key_lost::EVERY, stop).await? {
+                        key_lost::Waited::Whole | key_lost::Waited::Left => {}
+                        key_lost::Waited::Stopped => return Ok(()),
+                    }
+                }
             }
         };
         info!(
@@ -155,17 +184,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             None => None,
         };
 
-        let (stop, stopped) = tokio::sync::watch::channel(false);
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = term.recv() => info!("SIGTERM received: stopping"),
-                _ = int.recv() => info!("SIGINT received: stopping"),
-            }
-            let _ = stop.send(true);
-        });
-        let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
-            let _ = rx.changed().await;
-        };
+        // This start's servers end when the daemon stops or this node joins
+        // a household (`join_desk::until_joined`).
+        let (halt, halted) = tokio::sync::watch::channel(false);
 
         // The certificate follows the node's address (5c.2) and its name
         // (5c.4b-1).
@@ -173,7 +194,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             booted.follower.clone(),
             console::lan_address,
             address::EVERY,
-            wait(stopped.clone()),
+            wait(halted.clone()),
         ));
         // The heartbeat (D22): the next boot dates a power cut from it. It
         // reads the clock through the floor and saves the floor (#186 H6), so
@@ -184,9 +205,38 @@ fn run() -> Result<(), Box<dyn Error>> {
             StateDir::open(&config.state_dir)?,
             move || clock_app.clock_tick(),
             heartbeat::EVERY,
-            wait(stopped.clone()),
+            wait(halted.clone()),
         ));
-        let api = serve_tls(https, booted.identity.config.clone(), api_router(booted.app.clone()), wait(stopped.clone()));
+        // The join desk (household task 3): the screen asks it for a join
+        // code over a socket in the state folder; a host reaches it on the
+        // HTTPS port by the join's ALPN protocol.
+        // The node's desk: on a node with an owner it arms no code and takes
+        // no join, whatever the screen asks.
+        let desk_dir = StateDir::open(&config.state_dir)?;
+        let console_socket = join_desk::bind_console(&desk_dir)?;
+        let desk = join_desk::JoinDesk::for_node(desk_dir, status::unix_now, config.bus_socket.clone());
+        info!(socket = join_desk::SOCKET, "join desk: the screen's socket");
+        tokio::spawn(join_desk::serve_console(
+            console_socket,
+            desk.clone(),
+            wait(halted.clone()),
+        ));
+        let ended = tokio::spawn({
+            let desk = desk.clone();
+            let stop = wait(stopped.clone());
+            async move {
+                let ended = join_desk::until_joined(desk, stop).await;
+                let _ = halt.send(true);
+                ended
+            }
+        });
+        let api = serve_tls_with_join(
+            https,
+            booted.identity.config.clone(),
+            api_router(booted.app.clone()),
+            desk,
+            wait(halted.clone()),
+        );
         match plain {
             Some(listener) => {
                 // The redirect names the port really bound: the configured
@@ -194,13 +244,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let redirect = serve_plain(
                     listener,
                     plain_router(booted.app.clone(), https_bound.port()),
-                    wait(stopped.clone()),
+                    wait(halted.clone()),
                 );
                 tokio::try_join!(api, redirect)?;
             }
             None => api.await?,
         }
-        Ok::<(), Box<dyn Error>>(())
+        match ended.await? {
+            join_desk::Ended::Joined(name) => info!(
+                name = %name.as_str(),
+                "this node joined a household: starting again under the household's CA"
+            ),
+            join_desk::Ended::Stopped => return Ok::<(), Box<dyn Error>>(()),
+        }
+        }
     })?;
     Ok(())
 }
@@ -292,8 +349,11 @@ const CLEAR: &str = "\x1b[H\x1b[2J";
 /// on an unclaimed node, or a new sign-in pass on a claimed one (#186 H7), and
 /// draws again; with the clock unreadable it arms nothing and says why. While
 /// the node's identity is lost (#186 H8), only a typed `NEW` does anything: it
-/// makes the new CA. It ends when its input ends; its unit starts it again.
-/// Never prints a code it did not arm itself.
+/// makes the new CA. On an unclaimed node, a typed `JOIN` asks the daemon's
+/// join desk for a join code (household task 3) and shows it, the host's
+/// check and how each join ended, until Enter stops joining. It ends when its
+/// input ends; its unit starts it again. Never prints a claim code or pass it
+/// did not arm itself, nor a join code the daemon did not send it.
 fn claim_screen() -> ExitCode {
     let dir = match Config::from_env()
         .map_err(|e| e.to_string())
@@ -305,34 +365,32 @@ fn claim_screen() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let stdin = std::io::stdin();
-    let mut shown = console::initial(&dir);
+    // Every decision is console::ClaimLoop's; this only draws and reads.
+    let (tx, rx) = std::sync::mpsc::channel::<console::Input>();
+    let keys = tx.clone();
+    std::thread::spawn(move || console::read_keys(std::io::stdin().lock(), &keys));
+    let mut screen = console::ClaimLoop::new(dir, tx, status::unix_now);
     loop {
-        let screen = console::render(
+        let drawn = console::render(
             console::lan_address(),
-            &console::ca_fingerprint(&dir),
-            &shown,
+            &console::ca_fingerprint(screen.dir()),
+            screen.shown(),
         );
         let mut out = std::io::stdout().lock();
-        if write!(out, "{CLEAR}{screen}")
+        if write!(out, "{CLEAR}{drawn}")
             .and_then(|()| out.flush())
             .is_err()
         {
             return ExitCode::FAILURE;
         }
         drop(out);
-        let mut line = String::new();
-        match stdin.lock().read_line(&mut line) {
-            Ok(0) => return ExitCode::SUCCESS,
-            Ok(_) => {
-                shown = match status::unix_now() {
-                    Some(now) => console::line(&dir, &line, now),
-                    None => console::Shown::Problem(
-                        "the node's clock cannot be read: no code would work".to_owned(),
-                    ),
-                }
-            }
-            Err(e) => {
+        let Ok(input) = rx.recv() else {
+            return ExitCode::FAILURE;
+        };
+        match screen.step(input) {
+            console::Next::Draw => {}
+            console::Next::End => return ExitCode::SUCCESS,
+            console::Next::Failed(e) => {
                 let _ = writeln!(std::io::stderr(), "claim-screen: reading the console: {e}");
                 return ExitCode::FAILURE;
             }

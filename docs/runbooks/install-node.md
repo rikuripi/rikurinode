@@ -182,6 +182,19 @@ it to, and whether the node started by itself after the unplug. Photos of the sc
 send the password. A photo of a code is harmless once the node is claimed, as
 that code no longer works.
 
+## 4. Add another node to your household
+
+A second node joins the first one's household: it gets the same certificate authority, so every phone or computer that trusts the first node trusts it too with nothing new to install, and the same owner password. Do this from a node that is already yours and named (steps 12 and 13); a node still called `rikurisetup` cannot add one.
+
+1. Install the second node from the stick (section 3, steps 1 to 9). Do **not** claim it: a node with an owner cannot join a household.
+2. At the second node's claim screen (Ctrl+Alt+F2), type `JOIN` and press Enter. The screen shows an **8-digit join code**, such as `1234-5678`; its address is on the screen above. The code works for ten minutes, for five tries in all, and only while this screen stays on it; Enter stops joining.
+3. On a phone or computer, sign in to the first node, and on its page tap **Add a node**. Type the second node's address as its screen shows it (such as `192.168.1.23`), the join code, and your password, then tap **Add this node**.
+4. The page and the second node's screen each show a **6-digit check**. Tap **Same digits** only if both show exactly the same digits. If they differ, tap **Different**: something on your network may be in the way; nothing is sent, and you can try again.
+5. The page says **rikuri02 is now in your household** (or the name it gave), and the second node's screen says it joined, under that name. The second node starts again by itself, now under your household's certificate. Press Enter at its screen to leave the join screen.
+    - Sign in to the second node with the same password: open it as `https://rikuri02.local` (its name), or by its address. If its screen said it **could not take that name and keeps its present one**, use its address.
+    - If the page says **The node was not added**, it says why (a wrong or used code, a check not confirmed, an address where no node answers). Nothing was handed over: at the second node, type `JOIN` again for a new code if needed, and start again.
+    - If the page says your household **was sent to the new node, but it never said it installed it**, look at the second node's screen: if it says it joined, it is in your household. The first node keeps it listed as still joining under the name the page shows. If the second node's screen says it did not join, type `JOIN` there again and add it again: the new try replaces that entry.
+
 ## When it stops
 
 Every stop in the table erases nothing; press Enter to power off.

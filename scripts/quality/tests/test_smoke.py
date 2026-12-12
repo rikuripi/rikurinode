@@ -191,7 +191,7 @@ class SharedDefinition(unittest.TestCase):
     def test_the_shared_file_still_says_what_ci_probed_before(self):
         # The values the script held before B1, so moving them changed nothing.
         self.assertEqual(smoke.COMPONENTS, ["bitcoind", "lnd", "os", "tor"])
-        self.assertEqual(smoke.SECURE_ROUTES, ["/setup", "/claim", "/signin", "/home", "/name"])
+        self.assertEqual(smoke.SECURE_ROUTES, ["/setup", "/claim", "/signin", "/home", "/name", "/add-node"])
         self.assertEqual(smoke.FIXED_FILES, ["/favicon.svg", "/licenses.txt"])
         self.assertEqual(smoke.CSP_START, "default-src 'none';")
         self.assertEqual(smoke.HOST, "localhost")

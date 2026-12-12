@@ -14,9 +14,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use rikuri_control::boot::{self, Booted};
 use rikuri_control::config::Config;
+use rikuri_control::join_desk::JoinDesk;
 use rikuri_control::names::Names;
 use rikuri_control::status::Started;
-use rikuri_control::{api_router, plain_router, serve_plain, serve_tls};
+use rikuri_control::{api_router, plain_router, serve_plain, serve_tls_with_join};
 use rustls::{ClientConfig, RootCertStore};
 use rustls_pki_types::{CertificateDer, ServerName};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -98,6 +99,7 @@ pub struct Node {
     pub booted: Booted,
     pub https: SocketAddr,
     pub plain: SocketAddr,
+    pub desk: Arc<JoinDesk>,
     stop: tokio::sync::watch::Sender<bool>,
     tasks: Vec<JoinHandle<io::Result<()>>>,
 }
@@ -132,10 +134,18 @@ impl Node {
         let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
             let _ = rx.changed().await;
         };
-        let api = tokio::spawn(serve_tls(
+        // The HTTPS listener as main.rs serves it: the pages, and the join's
+        // ALPN protocol handed to the join desk (household task 3).
+        let desk = JoinDesk::for_node(
+            rikuri_control::state::StateDir::open(&scratch.0).unwrap(),
+            read_clock,
+            bus_socket(&scratch),
+        );
+        let api = tokio::spawn(serve_tls_with_join(
             https_listener,
             booted.identity.config.clone(),
             api_router(booted.app.clone()),
+            desk.clone(),
             wait(stopped.clone()),
         ));
         let redirect = tokio::spawn(serve_plain(
@@ -148,6 +158,7 @@ impl Node {
             booted,
             https,
             plain,
+            desk,
             stop,
             tasks: vec![api, redirect],
         }

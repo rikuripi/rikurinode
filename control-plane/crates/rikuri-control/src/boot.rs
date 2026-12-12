@@ -118,6 +118,37 @@ impl BootError {
             _ => None,
         }
     }
+
+    /// What is wrong, if the node key is lost or damaged (household task 3,
+    /// closing task 2's flagged concern 2): the daemon then serves
+    /// `key_lost`'s answer instead of stopping.
+    pub fn node_key_lost(&self) -> Option<String> {
+        match self {
+            BootError::NodeKey(e @ (NodeKeyError::Lost | NodeKeyError::Unreadable)) => {
+                Some(e.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// What the daemon answers instead of stopping, if anything: a lost
+    /// identity (#186 H8) or a lost or damaged node key (household task 3).
+    /// One error is never both.
+    pub fn lost(&self) -> Option<Lost> {
+        if let Some(missing) = self.identity_lost() {
+            return Some(Lost::Identity(missing.to_owned()));
+        }
+        self.node_key_lost().map(Lost::NodeKey)
+    }
+}
+
+/// See [`BootError::lost`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum Lost {
+    /// What is missing of the identity.
+    Identity(String),
+    /// What is wrong with the node key.
+    NodeKey(String),
 }
 
 impl From<StateError> for BootError {
@@ -165,6 +196,12 @@ pub fn boot_with_clock(
     read_clock: fn() -> Option<u64>,
 ) -> Result<Booted, BootError> {
     let dir = StateDir::open(&config.state_dir)?;
+    // The owner's answer 1a (2026-12-11): a leave of the household begun at
+    // the screen and cut short is finished before anything is read.
+    crate::key_lost::finish_leave(&dir)?;
+    // Household task 3 (spec §0c item 5): an install of a household cut
+    // short is forgotten the same way, so the node starts over as new.
+    crate::join_household::finish_join(&dir)?;
     let now = read_clock().unwrap_or(0);
     let names = Arc::new(LiveNames::load(
         config.names.clone(),
@@ -184,6 +221,7 @@ pub fn boot_with_clock(
     // leaves a first start. It is made where none exists and no household
     // registry pins it; with a registry it is never made again by itself.
     let (node_key, node_key_made) = node_key::ensure(&dir)?;
+    crate::key_lost::clear_mark(&dir)?;
     let node = match existing {
         Some(node) => node,
         None => {
@@ -417,6 +455,31 @@ mod tests {
             }),
         ] {
             assert_eq!(other.identity_lost(), None, "{other}");
+        }
+    }
+
+    // CI's mutant in main.rs (`&&` -> `||` on the two lost checks, on
+    // 9f070b3): the choice is now `lost`, and each kind is answered as
+    // itself; any other error is not answered.
+    #[test]
+    fn lost_is_the_identity_or_the_node_key_and_nothing_else() {
+        let identity = BootError::Tls(TlsError::IdentityLost("missing: ca.key.der".to_owned()));
+        assert_eq!(
+            identity.lost(),
+            Some(Lost::Identity("missing: ca.key.der".to_owned()))
+        );
+        for key in [NodeKeyError::Lost, NodeKeyError::Unreadable] {
+            let wrong = key.to_string();
+            assert_eq!(BootError::NodeKey(key).lost(), Some(Lost::NodeKey(wrong)));
+        }
+        for other in [
+            BootError::Tls(TlsError::CaWhole),
+            BootError::State(StateError::Io {
+                path: "x".into(),
+                source: std::io::Error::other("disk"),
+            }),
+        ] {
+            assert_eq!(other.lost(), None, "{other}");
         }
     }
 

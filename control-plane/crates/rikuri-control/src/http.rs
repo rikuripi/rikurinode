@@ -15,7 +15,11 @@
 //! loopback peer, a session for anyone else); `GET /api/hub` (5c.4a: the
 //! node's UUID and what setup still needs, for a session only); `PUT
 //! /api/node/name` (5c.4b-1: renames the node, for a session with its CSRF
-//! token; the names the checks use and the certificate follow at once).
+//! token; the names the checks use and the certificate follow at once);
+//! `POST /api/household/join` (household task 3: adding a node at a typed
+//! LAN address with the code its screen shows, behind a step-up), `GET
+//! /api/household/join` (where it stands) and `POST
+//! /api/household/join/answer` (the owner's answer to the 6-digit check).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -39,6 +43,8 @@ use crate::claim::{self, Attempt, ClaimState};
 use crate::clock::{Floor, Reading};
 use crate::hostname::{self, NodeName};
 use crate::hub;
+use crate::join::Code;
+use crate::join_host::{self, HostJoins, HostState};
 use crate::limiter::{self, Gate, Limiter};
 use crate::node_id;
 use crate::owner;
@@ -97,6 +103,9 @@ pub struct Inner {
     /// Step-up's own (#186 H7): only a signed-in caller reaches it.
     stepup_limiter: tokio::sync::Mutex<Limiter>,
     grants: Mutex<Grants>,
+    /// Household task 3: adding a node from this node's page, one attempt
+    /// at a time.
+    joins: Arc<HostJoins>,
 }
 
 #[derive(Clone)]
@@ -120,6 +129,7 @@ impl App {
     ) -> Self {
         let mut claim_limiter = Limiter::new(claim::DELAY_AFTER, claim::DELAY_CAP);
         claim_limiter.sync(claim_wrong_tries);
+        let joins = HostJoins::for_node(dir.clone(), hostname_file.clone(), read_clock);
         App(Arc::new(Inner {
             started,
             dir,
@@ -144,6 +154,7 @@ impl App {
                 SIGNIN_DELAY_CAP,
             )),
             grants: Mutex::new(Grants::default()),
+            joins,
         }))
     }
 
@@ -217,6 +228,8 @@ fn api_routes() -> Router<App> {
         .route("/api/hub", get(hub_handler))
         .route("/api/node/name", put(rename))
         .route("/api/node/name/suggestion", get(suggestion))
+        .route("/api/household/join", post(join_start).get(join_state))
+        .route("/api/household/join/answer", post(join_answer))
 }
 
 /// `routes` behind the API's checks, then the secure page: what
@@ -670,12 +683,19 @@ async fn claim_handler(
             // call returns the same one.
             node_id::ensure(&dir, now).map_err(internal)?;
             let owner_in = dir.clone();
-            tokio::task::spawn_blocking(move || {
-                owner::set_password(&owner_in, password.expose_secret(), now)
+            // The first owner only (verifier I1, PR #220): a household
+            // installed while this claim ran made the owner already, and
+            // then this claim sets nothing and opens no session.
+            let first = tokio::task::spawn_blocking(move || {
+                owner::set_first(&owner_in, password.expose_secret(), now)
             })
             .await
             .map_err(internal)?
             .map_err(internal)?;
+            if first == owner::First::AlreadyOwned {
+                warn!(%peer, "claim refused: the node joined a household while the claim ran");
+                return Err(refuse(StatusCode::CONFLICT, "already claimed"));
+            }
             claim::finish(&dir).map_err(internal)?;
             limiter.record_success();
             info!(%peer, "node claimed: the owner's password is set");
@@ -1092,6 +1112,117 @@ async fn hub_handler(
     )))
 }
 
+// ---- handlers: adding a node (household task 3) --------------------------
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+struct JoinStart {
+    address: String,
+    code: String,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+struct JoinAnswer {
+    same: bool,
+}
+
+// Where adding a node stands, for the page. (A plain comment: ts-rs copies a
+// doc comment into the generated type.)
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "state", rename_all = "lowercase")]
+enum JoinReport {
+    Idle,
+    Connecting,
+    Check { check: String },
+    Confirmed,
+    Proven,
+    Added { name: String },
+    Unsure { name: String, why: String },
+    Refused { why: String },
+}
+
+/// Starts adding the node at the typed address with the code its screen
+/// shows. Needs a step-up for this action (D31: the password confirmed),
+/// consumed only once the address and the code are read, so a typing
+/// mistake does not ask for the password again.
+async fn join_start(
+    State(app): State<App>,
+    Extension(auth): Extension<Authenticated>,
+    headers: HeaderMap,
+    Json(body): Json<JoinStart>,
+) -> Result<Response, Refusal> {
+    let target = join_host::parse_target(&body.address)
+        .map_err(|e| refuse(StatusCode::BAD_REQUEST, &e.to_string()))?;
+    let code = Code::parse(&body.code).ok_or_else(|| {
+        refuse(
+            StatusCode::BAD_REQUEST,
+            "type the 8-digit code the new node's screen shows",
+        )
+    })?;
+    let token = headers
+        .get(stepup::HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let action = Action::normalize("POST", "/api/household/join");
+    let granted = app
+        .0
+        .grants
+        .lock()
+        .map_err(|_| internal("step-up grants unavailable"))?
+        .consume(token, &action, &auth.record.id_sha256, Instant::now());
+    if !granted {
+        warn!("adding a node refused: no step-up for this action");
+        return Err(refuse(StatusCode::FORBIDDEN, "step-up required"));
+    }
+    match app.0.joins.start(target.to_string(), code) {
+        Ok(_) => Ok(StatusCode::ACCEPTED.into_response()),
+        Err(e) => {
+            warn!(error = %e, "adding a node refused");
+            Err(refuse(StatusCode::CONFLICT, &e.to_string()))
+        }
+    }
+}
+
+/// Where adding a node stands: the latest attempt since this node started,
+/// running or ended, or `idle`.
+async fn join_state(
+    State(app): State<App>,
+    Extension(_auth): Extension<Authenticated>,
+) -> Json<JoinReport> {
+    Json(match app.0.joins.state() {
+        None => JoinReport::Idle,
+        Some(HostState::Connecting) => JoinReport::Connecting,
+        Some(HostState::Check(check)) => JoinReport::Check { check },
+        Some(HostState::Confirmed) => JoinReport::Confirmed,
+        Some(HostState::Proven) => JoinReport::Proven,
+        Some(HostState::Added(name)) => JoinReport::Added { name },
+        Some(HostState::Unsure { name, why }) => JoinReport::Unsure { name, why },
+        Some(HostState::Refused(why)) => JoinReport::Refused { why },
+    })
+}
+
+/// The owner's answer to the check: the same digits on both screens, or not.
+async fn join_answer(
+    State(app): State<App>,
+    Extension(_auth): Extension<Authenticated>,
+    Json(body): Json<JoinAnswer>,
+) -> Result<StatusCode, Refusal> {
+    match app.0.joins.confirm(body.same) {
+        Ok(()) => {
+            info!(same = body.same, "the owner answered the join's check");
+            Ok(StatusCode::NO_CONTENT)
+        }
+        Err(e) => {
+            warn!(error = %e, "an answer to the join's check refused");
+            Err(refuse(StatusCode::CONFLICT, &e.to_string()))
+        }
+    }
+}
+
 // ---- the plain router ----------------------------------------------------
 
 async fn ca_certificate(State(app): State<App>) -> Response {
@@ -1209,6 +1340,10 @@ mod tests {
                 "NameSuggestion.ts",
                 NameSuggestion::export_to_string(&cfg).unwrap(),
             ),
+            // Household task 3: adding a node.
+            ("JoinStart.ts", JoinStart::export_to_string(&cfg).unwrap()),
+            ("JoinAnswer.ts", JoinAnswer::export_to_string(&cfg).unwrap()),
+            ("JoinReport.ts", JoinReport::export_to_string(&cfg).unwrap()),
         ] {
             let committed = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
             assert_eq!(

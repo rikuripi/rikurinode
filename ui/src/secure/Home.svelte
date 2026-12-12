@@ -9,6 +9,8 @@
      node can't read; it explains the setting and is never shown as done.
      D22: one sentence on why the node last restarted, from the hub's restart;
      when the node could not read it, the page says so.
+     Household task 3: a link to /add-node, adding a node to the household
+     (docs/build-records/2026-12-11-household-t3-join.md).
      Records: docs/build-records/2026-11-11-5c3b-claim-and-sign-in.md,
      docs/build-records/2026-11-11-5c4a-uuid-and-setup-hub.md,
      docs/build-records/2026-11-19-boot-cause-sentence.md,
@@ -106,6 +108,11 @@
           <p class:unread={hub.restart === null}>{sentence(hub.restart)}</p>
         </section>
       {/if}
+      <section class="card" aria-labelledby="household-title">
+        <h2 id="household-title">{t('home.household_title')}</h2>
+        <p>{t('home.household')}</p>
+        <a class="action primary" href="/add-node">{t('home.add_link')}</a>
+      </section>
       <section class="card">
         <p>{until}</p>
         <button type="button" class="action strong" disabled={busy} onclick={out}>{t('home.signout')}</button>

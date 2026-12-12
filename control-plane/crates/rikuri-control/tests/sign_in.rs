@@ -127,6 +127,46 @@ async fn the_claim_makes_the_first_person_with_the_code_the_owner() {
     node.stop().await;
 }
 
+// Verifier I1 (PR #220, round 1): a claim that overlaps a household's
+// install. The test holds owner::LOCK as the install does, and writes the
+// household's owner under it while the claim (an accepted code) is under
+// way: the claim must set no password and open no session.
+#[tokio::test]
+async fn a_claim_that_overlaps_a_join_opens_no_session_and_keeps_the_household_owner() {
+    use rikuri_control::owner::{self, OwnerFile};
+    use rikuri_control::state::StateDir;
+
+    let node = Node::start().await;
+    let code = node.claim_code();
+    let dir = StateDir::open(&node.scratch.0).unwrap();
+    let household_owner = OwnerFile {
+        password_hash: rikuri_control::password::hash("the household's password").unwrap(),
+        set_unix: 1_800_000_000,
+    };
+    let held = dir.lock(owner::LOCK).unwrap();
+    let install = async {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        dir.write_json(owner::FILE, &household_owner).unwrap();
+        drop(held);
+    };
+    let (claimed, ()) = tokio::join!(
+        ok(
+            &node,
+            Req::post("/api/claim", json!({ "code": code, "password": PASSWORD })),
+        ),
+        install
+    );
+    assert_eq!(claimed.status, 409, "{}", claimed.body);
+    assert_eq!(claimed.json()["error"], "already claimed");
+    assert!(
+        claimed.header("set-cookie").is_none(),
+        "a session was opened"
+    );
+    assert!(owner::verify_password(&dir, "the household's password").unwrap());
+    assert!(!owner::verify_password(&dir, PASSWORD).unwrap());
+    node.stop().await;
+}
+
 #[tokio::test]
 async fn wrong_codes_are_counted_on_disk_delayed_and_lifted_by_a_console_re_arm() {
     let node = Node::start().await;
