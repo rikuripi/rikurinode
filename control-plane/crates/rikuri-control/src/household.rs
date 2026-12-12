@@ -104,7 +104,7 @@ impl Registry {
 /// agrees once with a throwaway ephemeral key, which validates the point
 /// (97 bytes, the `04` form, on the curve, not the identity) and fails
 /// otherwise; `a_key_in_another_form_is_refused` pins what ring refuses.
-fn is_p384_point(point: &[u8]) -> bool {
+pub(crate) fn is_p384_point(point: &[u8]) -> bool {
     use ring::agreement::{ECDH_P384, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
     let Ok(ours) = EphemeralPrivateKey::generate(&ECDH_P384, &SystemRandom::new()) else {
         return false;
