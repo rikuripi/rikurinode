@@ -65,6 +65,7 @@ pub enum Refused {
     Malformed,
     UnknownSender,
     RemovedSender,
+    PendingSender,
     FromThisNode,
     BadSignature,
     NotForThisNode,
@@ -83,6 +84,9 @@ impl fmt::Display for Refused {
             Refused::Malformed => f.write_str("the message is not in the expected form"),
             Refused::UnknownSender => f.write_str("the sender is not a node of this household"),
             Refused::RemovedSender => f.write_str("the sender was removed from this household"),
+            Refused::PendingSender => {
+                f.write_str("the sender has not finished joining this household")
+            }
             Refused::FromThisNode => f.write_str("the message claims to come from this node"),
             Refused::BadSignature => {
                 f.write_str("the signature does not verify under the sender's pinned key")
@@ -194,6 +198,7 @@ pub fn open(
     let key = registry.peer_key(&message.from).map_err(|e| match e {
         NotAPeer::Unknown => Refused::UnknownSender,
         NotAPeer::Removed => Refused::RemovedSender,
+        NotAPeer::Pending => Refused::PendingSender,
         NotAPeer::ThisNode => Refused::FromThisNode,
     })?;
     UnparsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, key)
@@ -409,6 +414,13 @@ mod tests {
         h.file.nodes[1].removed = true;
         refused(h.open(&sealed, NOW), |e| {
             matches!(e, Refused::RemovedSender)
+        });
+        // A node the host wrote down but that never said it installed the
+        // household is no peer either (household task 3, spec §0c item 6).
+        h.file.nodes[1].removed = false;
+        h.file.nodes[1].pending = true;
+        refused(h.open(&sealed, NOW), |e| {
+            matches!(e, Refused::PendingSender)
         });
         assert!(!h.dir.exists(SEEN_FILE));
     }

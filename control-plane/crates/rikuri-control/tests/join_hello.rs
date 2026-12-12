@@ -137,6 +137,7 @@ mod tests {
             key: Base64::encode_string(key),
             joined,
             removed,
+            pending: false,
         }
     }
 

@@ -18,6 +18,7 @@ use ring::rand::SystemRandom;
 use serde::{Deserialize, Serialize};
 
 use crate::hostname::NodeName;
+use crate::join_hello::{self, Joiner, NotAdmitted};
 use crate::node_id;
 use crate::node_key;
 use crate::state::{StateDir, StateError};
@@ -38,6 +39,10 @@ pub struct Member {
     pub key: String,
     pub joined: u32,
     pub removed: bool,
+    /// Written down by the host when it admitted the node, not yet told
+    /// that the node installed the household (spec §0c items 3 and 6): no
+    /// peer until then.
+    pub pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +82,7 @@ impl std::error::Error for HouseholdError {}
 pub enum NotAPeer {
     Unknown,
     Removed,
+    Pending,
     ThisNode,
 }
 
@@ -185,6 +191,63 @@ pub fn load(dir: &StateDir, me: &str, my_key: &[u8]) -> Result<Option<Registry>,
         .transpose()
 }
 
+/// What the host wrote when it admitted a new node.
+#[derive(Debug)]
+pub struct Admitted {
+    pub name: NodeName,
+    pub joined: u32,
+    /// The registry the new node receives: the host's as written, with the
+    /// new node listed as joined.
+    pub for_joiner: RegistryFile,
+}
+
+/// Why the host did not write the new node down.
+#[derive(Debug)]
+pub enum AddError {
+    /// The registry could not be read, checked or written.
+    Household(HouseholdError),
+    NotAdmitted(NotAdmitted),
+}
+
+impl fmt::Display for AddError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AddError::Household(e) => {
+                write!(
+                    f,
+                    "this node could not update your household's registry: {e}"
+                )
+            }
+            AddError::NotAdmitted(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl std::error::Error for AddError {}
+
+/// The host writes `joiner` into its registry as pending (spec §0c item 3).
+pub fn add_pending(
+    _dir: &StateDir,
+    _me: &str,
+    _my_key: &[u8],
+    _my_name: &NodeName,
+    _joiner: &Joiner,
+) -> Result<Admitted, AddError> {
+    let _ = join_hello::admit;
+    Err(AddError::Household(invalid("not built yet".to_owned())))
+}
+
+/// The host marks `uuid` joined once the node said it installed the
+/// household (spec §0c item 6).
+pub fn mark_joined(
+    _dir: &StateDir,
+    _me: &str,
+    _my_key: &[u8],
+    _uuid: &str,
+) -> Result<(), HouseholdError> {
+    Err(invalid("not built yet".to_owned()))
+}
+
 #[cfg(test)]
 pub(crate) mod testing {
     use base64ct::{Base64, Encoding};
@@ -201,6 +264,7 @@ pub(crate) mod testing {
             key: Base64::encode_string(key),
             joined,
             removed: false,
+            pending: false,
         }
     }
 }
@@ -271,6 +335,15 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_node_is_no_peer() {
+        let t = two();
+        let mut f = file(&t);
+        f.nodes[1].pending = true;
+        let registry = check(f, ME, t.me.public()).unwrap();
+        assert_eq!(registry.peer_key(PEER), Err(NotAPeer::Pending));
+    }
+
+    #[test]
     fn a_household_of_one_is_consistent() {
         let t = two();
         let mut f = file(&t);
@@ -310,8 +383,18 @@ mod tests {
     fn each_inconsistency_is_refused_and_named() {
         let t = two();
         let mut f = file(&t);
-        f.version = 2;
-        invalid(&t, f, "version 2");
+        f.version = 3;
+        invalid(&t, f, "version 3");
+
+        // Format 1 had no `pending`; no code ever wrote it (no registry
+        // existed before task 3's join), so it is refused, never upgraded.
+        let mut f = file(&t);
+        f.version = 1;
+        invalid(&t, f, "version 1 is not 2");
+
+        let mut f = file(&t);
+        f.nodes[0].pending = true;
+        invalid(&t, f, "this node as pending");
 
         let mut f = file(&t);
         f.nodes[1].uuid = ME.to_owned();
@@ -415,16 +498,274 @@ mod tests {
         for broken in [
             &b"{not json"[..],
             b"",
-            br#"{"version":1,"nodes":[],"extra":1}"#,
+            br#"{"version":2,"nodes":[],"extra":1}"#,
+            // A member without `pending` (format 1's form) does not parse.
+            br#"{"version":2,"nodes":[{"uuid":"x","name":"y","key":"z","joined":1,"removed":false}]}"#,
         ] {
             dir.write(FILE, broken).unwrap();
             let err = load(&dir, ME, t.me.public()).unwrap_err();
             assert!(matches!(err, HouseholdError::State(_)), "{err}");
             assert!(err.to_string().contains(FILE), "{err}");
         }
-        dir.write(FILE, br#"{"version":1,"nodes":[]}"#).unwrap();
+        dir.write(FILE, br#"{"version":2,"nodes":[]}"#).unwrap();
         let err = load(&dir, ME, t.me.public()).unwrap_err();
         assert!(err.to_string().contains(FILE), "{err}");
         assert!(err.to_string().contains("does not list this node"), "{err}");
+    }
+
+    // ---- The host's write (spec §0c items 3 and 6) ----
+
+    const NEW: &str = "33333333-3333-4333-8333-333333333333";
+    const FOURTH: &str = "44444444-4444-4444-8444-444444444444";
+
+    fn name(raw: &str) -> NodeName {
+        NodeName::parse(raw).unwrap()
+    }
+
+    fn fresh_key() -> Vec<u8> {
+        use ring::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &rng).unwrap();
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap()
+            .public_key()
+            .as_ref()
+            .to_vec()
+    }
+
+    fn joiner(uuid: &str) -> Joiner {
+        Joiner {
+            uuid: uuid.to_owned(),
+            key: fresh_key(),
+        }
+    }
+
+    fn on_disk(dir: &StateDir) -> RegistryFile {
+        dir.read_json(FILE).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_host_with_no_registry_writes_itself_first_then_the_new_node_pending() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let j = joiner(NEW);
+        let a = add_pending(&dir, ME, t.me.public(), &name("kitchen"), &j).unwrap();
+        assert_eq!(a.name.as_str(), "rikuri01");
+        assert_eq!(a.joined, 2);
+        let written = on_disk(&dir);
+        assert_eq!(written.version, VERSION);
+        assert_eq!(
+            written.nodes,
+            vec![
+                Member {
+                    uuid: ME.to_owned(),
+                    name: "kitchen".to_owned(),
+                    key: Base64::encode_string(t.me.public()),
+                    joined: 1,
+                    removed: false,
+                    pending: false,
+                },
+                Member {
+                    uuid: NEW.to_owned(),
+                    name: "rikuri01".to_owned(),
+                    key: Base64::encode_string(&j.key),
+                    joined: 2,
+                    removed: false,
+                    pending: true,
+                },
+            ]
+        );
+        let registry = load(&dir, ME, t.me.public()).unwrap().unwrap();
+        assert_eq!(registry.peer_key(NEW), Err(NotAPeer::Pending));
+        // The new node's copy lists it joined and passes its own check.
+        let mut theirs = written.clone();
+        theirs.nodes[1].pending = false;
+        assert_eq!(a.for_joiner, theirs);
+        let registry = check(a.for_joiner, NEW, &j.key).unwrap();
+        assert_eq!(registry.peer_key(ME).unwrap(), t.me.public());
+    }
+
+    #[test]
+    fn a_host_with_a_registry_gives_the_lowest_free_name_and_the_next_join_number() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let mut f = file(&t);
+        f.nodes[1].removed = true;
+        f.nodes[1].joined = 7;
+        dir.write_json(FILE, &f).unwrap();
+        // The registry's own entry for this node wins over the name passed.
+        let a = add_pending(&dir, ME, t.me.public(), &name("kitchen"), &joiner(NEW)).unwrap();
+        assert_eq!(a.name.as_str(), "rikuri03");
+        assert_eq!(a.joined, 8);
+        let written = on_disk(&dir);
+        assert_eq!(written.nodes.len(), 3);
+        assert_eq!(written.nodes[..2], f.nodes[..]);
+        assert!(written.nodes[2].pending);
+        assert!(!a.for_joiner.nodes[2].pending);
+        assert_eq!(a.for_joiner.nodes[..2], f.nodes[..]);
+    }
+
+    #[test]
+    fn a_later_join_of_a_pending_node_replaces_its_entry() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write_json(FILE, &file(&t)).unwrap();
+        let first = add_pending(&dir, ME, t.me.public(), &name("x"), &joiner(NEW)).unwrap();
+        let again = joiner(NEW);
+        let second = add_pending(&dir, ME, t.me.public(), &name("x"), &again).unwrap();
+        assert_eq!(second.name, first.name);
+        assert_eq!(second.joined, 3);
+        let written = on_disk(&dir);
+        assert_eq!(written.nodes.len(), 3);
+        assert_eq!(written.nodes[2].key, Base64::encode_string(&again.key));
+        assert!(written.nodes[2].pending);
+        // A joined node is never replaced that way.
+        mark_joined(&dir, ME, t.me.public(), NEW).unwrap();
+        match add_pending(&dir, ME, t.me.public(), &name("x"), &joiner(NEW)) {
+            Err(AddError::NotAdmitted(NotAdmitted::AlreadyMember(n))) => {
+                assert_eq!(n, "rikuri03")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_member_is_not_admitted_again_and_nothing_is_written() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write_json(FILE, &file(&t)).unwrap();
+        let before = dir.read(FILE).unwrap();
+        let cases = [
+            (
+                joiner(PEER),
+                NotAdmitted::AlreadyMember("rikuri02".to_owned()),
+            ),
+            (
+                joiner(ME),
+                NotAdmitted::AlreadyMember("rikuri01".to_owned()),
+            ),
+            (
+                Joiner {
+                    uuid: NEW.to_owned(),
+                    key: t.peer.public().to_vec(),
+                },
+                NotAdmitted::KeyInUse("rikuri02".to_owned()),
+            ),
+        ];
+        for (j, why) in cases {
+            match add_pending(&dir, ME, t.me.public(), &name("x"), &j) {
+                Err(AddError::NotAdmitted(got)) => assert_eq!(got, why),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(dir.read(FILE).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn a_broken_registry_ends_the_join_and_is_left_as_it_was() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write(FILE, b"{not json").unwrap();
+        let err = add_pending(&dir, ME, t.me.public(), &name("x"), &joiner(NEW)).unwrap_err();
+        assert!(
+            matches!(err, AddError::Household(HouseholdError::State(_))),
+            "{err}"
+        );
+        assert!(err.to_string().contains(FILE), "{err}");
+        assert_eq!(dir.read(FILE).unwrap().unwrap(), b"{not json");
+        let mut f = file(&t);
+        f.nodes[0].key = Base64::encode_string(&fresh_key());
+        dir.write_json(FILE, &f).unwrap();
+        let before = dir.read(FILE).unwrap();
+        let err = add_pending(&dir, ME, t.me.public(), &name("x"), &joiner(NEW)).unwrap_err();
+        assert!(
+            matches!(err, AddError::Household(HouseholdError::Invalid(_))),
+            "{err}"
+        );
+        assert!(err.to_string().contains("another key"), "{err}");
+        assert_eq!(dir.read(FILE).unwrap(), before);
+    }
+
+    #[test]
+    fn a_write_failure_ends_the_join_with_words_and_leaves_no_registry() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        std::fs::create_dir(dir.path(&format!("{FILE}.tmp"))).unwrap();
+        let err = add_pending(&dir, ME, t.me.public(), &name("x"), &joiner(NEW)).unwrap_err();
+        assert!(
+            matches!(err, AddError::Household(HouseholdError::State(_))),
+            "{err}"
+        );
+        let words = err.to_string();
+        assert!(
+            words.contains("could not update your household's registry"),
+            "{words}"
+        );
+        assert!(words.contains(FILE), "{words}");
+        assert!(!dir.exists(FILE));
+    }
+
+    #[test]
+    fn installed_marks_the_pending_member_joined_once() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        // No registry: nothing to mark, and nothing is written.
+        let err = mark_joined(&dir, ME, t.me.public(), NEW).unwrap_err();
+        assert!(err.to_string().contains("not waiting to join"), "{err}");
+        assert!(!dir.exists(FILE));
+        dir.write_json(FILE, &file(&t)).unwrap();
+        let j = joiner(NEW);
+        let a = add_pending(&dir, ME, t.me.public(), &name("x"), &j).unwrap();
+        mark_joined(&dir, ME, t.me.public(), NEW).unwrap();
+        // Host and new node now hold the same registry.
+        assert_eq!(on_disk(&dir), a.for_joiner);
+        let registry = load(&dir, ME, t.me.public()).unwrap().unwrap();
+        assert_eq!(registry.peer_key(NEW).unwrap(), j.key.as_slice());
+        let before = dir.read(FILE).unwrap();
+        for uuid in [NEW, PEER, ME, FOURTH] {
+            let err = mark_joined(&dir, ME, t.me.public(), uuid).unwrap_err();
+            assert!(err.to_string().contains("not waiting to join"), "{err}");
+            assert_eq!(dir.read(FILE).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn two_joins_at_once_get_two_names_and_two_join_numbers() {
+        let t = two();
+        for _ in 0..20 {
+            let scratch = Scratch::new();
+            let root = scratch.0.clone();
+            let me = t.me.public().to_vec();
+            let names: Vec<String> = std::thread::scope(|s| {
+                let handles: Vec<_> = [NEW, FOURTH]
+                    .into_iter()
+                    .map(|uuid| {
+                        let (root, me) = (root.clone(), me.clone());
+                        s.spawn(move || {
+                            let dir = StateDir::open(&root).unwrap();
+                            add_pending(&dir, ME, &me, &name("kitchen"), &joiner(uuid))
+                                .unwrap()
+                                .name
+                                .to_string()
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            assert_ne!(names[0], names[1]);
+            let dir = StateDir::open(&root).unwrap();
+            let written = on_disk(&dir);
+            assert_eq!(written.nodes.len(), 3, "{written:?}");
+            let mut joined: Vec<u32> = written.nodes.iter().map(|m| m.joined).collect();
+            joined.sort();
+            assert_eq!(joined, [1, 2, 3]);
+        }
     }
 }
