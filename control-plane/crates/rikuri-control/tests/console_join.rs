@@ -311,6 +311,8 @@ mod tests {
         }
     }
 
+    /// Everything a reader sent until it stopped; a reader still sending
+    /// after more than ten inputs fails the test (it never stops).
     fn drained(rx: &mpsc::Receiver<Input>) -> Vec<Input> {
         let mut got = Vec::new();
         loop {
@@ -319,6 +321,7 @@ mod tests {
                 Err(mpsc::RecvTimeoutError::Disconnected) => return got,
                 Err(mpsc::RecvTimeoutError::Timeout) => panic!("still sending: {got:?}"),
             }
+            assert!(got.len() <= 10, "the reader never stops: {:?}", &got[..3]);
         }
     }
 

@@ -700,3 +700,30 @@ Part 5c (a), first piece: the new node's desk receives and installs the househol
 | 94g | The joined words dropped | Caught | `the_join_screen_shows_the_code_the_check_and_how_it_ended` |
 
 Not mutated: the busy guard held over the transfer (no test drives a second host during a transfer yet; the next piece's two-daemon test adds one).
+
+CI's `Rust mutants (changed lines)` on `9f070b3` ([run 48927382954](https://github.com/rikuripi/rikurinode/actions/runs/48927382954), job 150481167536): `354 mutants tested in 2h: 23 missed, 245 caught, 86 unviable`. Twenty of the missed were in `main.rs`: the claim screen's join loop (its `Left` guard, the joining test, the link tags and their guards, the two readers) and the boot's `identity_lost.is_none() && key_lost.is_none()`; three were in the library (`render_join`'s six-digit test, `bind_console`'s `NotFound` guard, `read_frame`'s cap).
+
+- **The repair (`b40f43b`, behaviour unchanged):** every decision moved where tests reach it, instead of a `mutants.toml` exclusion (which would need the owner). The claim screen's loop is now `console::ClaimLoop` (`step(Input) -> Next`, with `shown()`, `linked()`), and `console::read_keys`/`read_desk` take any `BufRead`; `main.rs` only draws `shown()`, reads, and maps `Next::End`/`Failed` to its exit code. The boot's choice is `BootError::lost() -> Option<boot::Lost>` (`Identity(missing)` or `NodeKey(wrong)`; one error is never both), which `main.rs` matches.
+- **The tests (`f684d4a`, then the cap below):** `tests/console_join.rs` gains nine: only the open link's lines are shown and Enter stops joining (against the real socket server: JOIN, the code, Enter withdraws it, the first link's late line and end ignored while a second link is open, a line the screen does not know shown as a problem, the open link's end shown and let go, Enter after it arms nothing), JOIN with no daemon says why and Enter then arms nothing, an unreadable clock arms nothing, after LEAVE nothing typed joins or arms until `node.json` is back, the end of the keys and a read error, the two readers (each line, then how it ended, then they stop; a failing reader), only a six-digit check split in two groups (`12345` and `12345a` shown as they came), and a leftover socket path that cannot be removed (a directory) is the error returned (`IsADirectory`, not a later bind's). `tests/join_move.rs` gains a frame of exactly 64 KiB, read and judged by the channel rather than refused by its length; `boot.rs` gains `lost_is_the_identity_or_the_node_key_and_nothing_else`. Run: `--test console_join` `ok. 11 passed`, `--test join_move` `ok. 7 passed`, `--lib lost_is` `ok. 1 passed`; clippy clean.
+- Test code changed after `f684d4a`, with its reason: `drained()` now fails once a reader has sent more than ten inputs. The replay of 95v (a key reader that never stops after its end) made the old `drained()` collect forever, so the batch hung and was stopped (no result taken from it); with the cap it fails. No assertion was loosened.
+
+| # | CI's missed mutant on `9f070b3`, replayed against the moved code (`ci-missed-mutants.sh`, `-rest.sh`; strict, `--test console_join`, `--test join_move` or `--lib`, unfiltered) | Result | Test that kills it |
+|---|---|---|---|
+| 95a | `render_join`: `&&` → `\|\|` | Caught | `only_a_six_digit_check_is_shown_in_two_groups` |
+| 95b | `bind_console`: the `NotFound` guard → `true` | Caught | `a_leftover_that_cannot_be_removed_is_the_error_returned` |
+| 95c | `read_frame`: `>` → `>=` | Caught | `a_frame_of_exactly_the_cap_is_read_and_judged_not_refused_by_length` |
+| 95d | `lost`: the identity → `None` (was `main.rs:105` `&&` → `\|\|`) | Caught | `lost_is_the_identity_or_the_node_key_and_nothing_else` |
+| 95e | `lost`: the node key → `None` | Caught | the same |
+| 95f | The `Left` guard → `false` | Caught | `after_leave_nothing_typed_joins_or_arms_until_the_daemon_started_over` |
+| 95g | The `Left` guard → `true` | Caught | `join_with_no_daemon_says_why_and_enter_then_arms_nothing` |
+| 95h | The joining test: `\|\|` → `&&` | Caught | the same |
+| 95i | `!joining && !wants_join` → `\|\|` | Caught | the same |
+| 95j | `generation += 1` → `*=` | Caught | `only_the_open_links_lines_are_shown_and_enter_stops_joining` |
+| 95k | `generation += 1` → `-=` | Caught | the same |
+| 95l–95o | The desk-line guard → `true`, `false`, `!=`, `\|\|` | Caught (4) | the same |
+| 95p–95s | The desk-end guard → `true`, `false`, `!=`, `\|\|` | Caught (4) | the same |
+| 95t | `read_keys` → `()` | Caught | `the_key_reader_sends_each_line_then_how_the_keys_ended_and_stops` |
+| 95u | `read_keys`: delete `!` | Caught | the same |
+| 95v | `read_keys`: `\|\|` → `&&` | Caught | the same |
+| 95w | `read_desk` → `()` | Caught | `the_desk_reader_tags_each_line_then_says_how_the_link_ended_and_stops` |
+| 95x | `read_desk`: `\|\|` → `&&` | Caught | the same |
