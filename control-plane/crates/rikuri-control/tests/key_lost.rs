@@ -155,15 +155,59 @@ mod tests {
 
     #[test]
     fn a_leave_that_fails_leaves_the_node_waiting() {
-        let (scratch, dir, _) = lost_folder();
-        std::fs::create_dir(scratch.0.join("in-the-way")).unwrap();
-        let err = key_lost::leave(&dir).unwrap_err();
-        assert!(err.to_string().contains("in-the-way"), "{err}");
-        assert!(key_lost::problem(&dir).unwrap().is_some(), "not whole");
-        assert!(
-            boot_here(&scratch).is_err(),
-            "no boot over a half-left folder"
-        );
+        // Strengthened after green: hand mutants 85b (the marker never
+        // written) and 85d (the marker removed with the other files)
+        // survived. A file named before the marker and one after it: the
+        // marker must stay in both cases, so the next LEAVE or boot finishes.
+        for in_the_way in ["a-in-the-way", "zz-in-the-way"] {
+            let (scratch, dir, _) = lost_folder();
+            std::fs::create_dir(scratch.0.join(in_the_way)).unwrap();
+            let err = key_lost::leave(&dir).unwrap_err();
+            assert!(err.to_string().contains(in_the_way), "{err}");
+            assert!(
+                dir.exists(key_lost::LEAVING),
+                "{in_the_way}: the mark stays"
+            );
+            let said = key_lost::problem(&dir).unwrap().expect("not whole");
+            assert!(said.contains("cut short"), "{said}");
+            assert!(
+                boot_here(&scratch).is_err(),
+                "no boot over a half-left folder"
+            );
+        }
+    }
+
+    // Added after green, for the name order in `forget`: a failure stops at
+    // the same file every time (the first in name order), whatever order
+    // the folder lists them in.
+    #[test]
+    fn a_failed_leave_stops_at_the_first_file_in_name_order() {
+        for _ in 0..5 {
+            let (scratch, dir, _) = lost_folder();
+            dir.write("a-before", b"").unwrap();
+            for name in ["m-two", "b-one", "y-three"] {
+                std::fs::create_dir(scratch.0.join(name)).unwrap();
+            }
+            let err = key_lost::leave(&dir).unwrap_err().to_string();
+            assert!(err.contains("b-one"), "{err}");
+            // A file named before it is gone; one named after it stays.
+            assert!(!dir.exists("a-before"));
+            assert!(dir.exists(rikuri_control::tls::CA_CERT));
+        }
+    }
+
+    // Added after green: hand mutant 85c (the `.lock` files removed too)
+    // survived. A lock file another process holds must stay: removing it lets
+    // a second holder lock a new file of the same name.
+    #[test]
+    fn a_leave_keeps_the_lock_files() {
+        let (_scratch, dir, _) = lost_folder();
+        dir.write("other.lock", b"").unwrap();
+        key_lost::leave(&dir).unwrap();
+        assert_eq!(left_in(&dir), Vec::<String>::new());
+        for lock in ["other.lock", "node-key.lock", "leave.lock"] {
+            assert!(dir.root().join(lock).exists(), "{lock} kept");
+        }
     }
 
     #[tokio::test]

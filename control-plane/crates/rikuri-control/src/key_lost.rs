@@ -128,14 +128,16 @@ pub fn finish_leave(dir: &StateDir) -> Result<bool, StateError> {
     Ok(true)
 }
 
-/// Removes every file in the folder but the `.lock` files, [`LEAVING`] last.
-/// Anything that cannot be removed (never a folder in a real one) stops it
-/// with an error, and [`LEAVING`] stays.
+/// Removes every file in the folder but the `.lock` files (another process
+/// may hold one: removing it would let a second holder in), in name order,
+/// [`LEAVING`] last. Anything that cannot be removed (never a folder in a
+/// real one) stops it with an error, and [`LEAVING`] stays.
 fn forget(dir: &StateDir) -> Result<(), StateError> {
     let io = |source| StateError::Io {
         path: dir.root().to_path_buf(),
         source,
     };
+    let mut names = Vec::new();
     for entry in std::fs::read_dir(dir.root()).map_err(io)? {
         let name = entry.map_err(io)?.file_name();
         // A name that is not UTF-8 is never one the node writes; it is
@@ -148,7 +150,12 @@ fn forget(dir: &StateDir) -> Result<(), StateError> {
         if name.ends_with(".lock") || name == LEAVING {
             continue;
         }
-        dir.remove(name)?;
+        names.push(name.to_owned());
+    }
+    // In name order, so that a failure stops at the same file every time.
+    names.sort();
+    for name in names {
+        dir.remove(&name)?;
     }
     dir.remove(LEAVING).map(|_| ())
 }
