@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, unattended build sessions) |
 | **Branch** | `household/t3-join` (worktree `~/wt/rikurinode-household-t3`) |
 | **Commits** | see the evidence log |
-| **Status** | IN PROGRESS: parts 1, 2, 3, 4a and 4b's API built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`; the new node's join desk `join_desk.rs`, the join on the HTTPS port by ALPN, and the screen's JOIN; the host's attempt `join_host.rs`; the API for adding a node behind a step-up; the "Add a node" page at `/add-node`, linked from the node's page), each red first, in draft PR. Not built yet: hand mutants of the page, part 5 (the transfer) and part 6. The owner answered the two questions before part 3 (1a and 2A, 2026-12-11). Nothing ships yet (standing rule (a)): on this branch the screen already offers JOIN, so the PR stays a draft until parts 4 to 6 exist, because the screen's JOIN leads to an "Add a node" page part 4 builds and a proven code transfers nothing until part 5 |
+| **Status** | IN PROGRESS: parts 1, 2, 3, 4a and 4b's API built (the join protocol `join.rs`; the wire format and channel value `join_wire.rs`; the drivers over one connection `join_link.rs`; the new node's join desk `join_desk.rs`, the join on the HTTPS port by ALPN, and the screen's JOIN; the host's attempt `join_host.rs`; the API for adding a node behind a step-up; the "Add a node" page at `/add-node`, linked from the node's page), each red first, in draft PR. The page's hand mutants are done; part 5a (a node with an owner joins nothing) and 5b (a lost or damaged node key answered, never a stop; its recovery at the screen asked of the owner, 2026-12-12) are built. Not built yet: part 5c (the transfer) and part 6. The owner answered the two questions before part 3 (1a and 2A, 2026-12-11). Nothing ships yet (standing rule (a)): on this branch the screen already offers JOIN, so the PR stays a draft until parts 4 to 6 exist, because the screen's JOIN leads to an "Add a node" page part 4 builds and a proven code transfers nothing until part 5 |
 | **Change type** | feature |
 
 ## Task Contract
@@ -55,6 +55,9 @@ What each part buys, and what it does not:
    - 4a. **The host's attempt** (`join_host.rs`, `tests/join_host.rs`): done this session (red `3e6b10e`, green `ec90685`, then the repair below). `HostJoins`: one attempt at a time to a typed `host:port`, connecting with the join's TLS client, refusing a server that negotiates no join protocol before any step, holding the check for the owner's answer (no answer within five minutes is no), and ending with `Proven` or `Refused(words)`; the slot is freed before the end is published.
    - 4b. **The API** (`http.rs`, `access.rs`, `join_host.rs`'s `parse_target` and `state`; `tests/join_route.rs`): done (red `700b396`, green `11c22d9`). `POST /api/household/join` (`{address, code}`, a signed-in owner with the CSRF token and a step-up bound to this action: D31's password confirm, consumed only after the address and the code are read, so a typing mistake does not ask for the password again; `202`, or `400`/`403`/`409` with words), `GET /api/household/join` (the latest attempt since the node started: `idle`, `connecting`, `check` with its digits, `confirmed`, `proven`, `refused` with why), `POST /api/household/join/answer` (`{same}`; `204`, or `409` when no check waits). The typed address is an IP address with an optional port (443 when none), `http://` or `https://` and one trailing slash allowed, as the new node's screen shows it; only home-network addresses (private, link-local, loopback) are taken, so the join stays on the LAN. **Builder's narrowing, please confirm:** names (`rikuri02.local`) are refused for now with words pointing at the address on the new node's screen: resolving a `.local` name from the daemon is not testable on this host or in CI, and finding nodes by name comes with task 4's mDNS. Still to do in 4b: hand mutants of the page. The page itself: done (red `d6858b3`, green `5ad3c4a`; evidence below). **Builder's narrowing, please confirm:** the password is confirmed when the owner starts (the step-up is spent by the start), not again at the answer to the check: one password per added node.
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
+   - 5a. **A node with an owner joins nothing**, refused by the daemon itself: done (red `57c7c5f`, green `ef61c50`).
+   - 5b. **A lost or damaged node key is answered, never a stop** (the common core: the plain port's `503` with `x-rikuri-node-key`, the screen, the greenboot check, the boot once the key is whole): done (red `675b97f`, `90b0ed0`, `eddd3a6`; green `1874eca`, `c2808ea`, `ce00b17`). What the owner can do at the screen to recover is asked (handoff of 2026-12-12); nothing is offered there until answered.
+   - 5c. **The transfer itself:** not started; it writes the first registry, so it waits for 5b's recovery answer only where that answer changes it.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
 
 ## Open owner questions (asked 2026-12-11, before part 3)
@@ -287,4 +290,116 @@ Part 4b, the "Add a node" page (`ui/src/secure/AddNode.svelte`, `ui/src/lib/api.
   - The new node's screen side, as logged: `0.0s code DDDD-DDDD`, `56.7s check 989044`, `73.2s proven`, `88.2s check 456594`, `90.0s refused this code has already been used`.
   - The host's log: `step-up granted for one action method=POST path=/api/household/join`, `join: adding a node target=127.0.0.2:28443`, `the owner answered the join's check same=true`, `join: the new node accepted the code`, then for the second try `join: adding the node failed ... why=the new node refused the code: ...`.
   - The new node's log: `join code armed and shown on the node's screen (never logged)`, `join: the host proved the code`, `WARN ... join: the host proved the code, but this build does not receive a household: the node did not join`, `WARN ... join refused error=this code has already been used`.
-- **Not yet done for the page:** hand mutants of `AddNode.svelte` and `parseJoin`/`joinCode` (the repo's scripts run the whole Playwright suite per run, about 4 minutes; planned for the next session), and the help text beyond the page's own (part 6).
+- **Not yet done for the page:** the help text beyond the page's own (part 6). The hand mutants of the page follow.
+
+| # | Mutant of the page (`~/.hermes/cache/scratch/addnode-mutants.sh`: each one `RIKURI_UI_LOCAL=1 scripts/quality/ui.sh build` then `ui.sh test`, the whole Playwright suite at four widths) | Result | What kills it |
+|---|---|---|---|
+| 80a | `startJoin` sends no `x-step-up` header | Caught | the "adding a node" tests that start a join (the mocked API refuses a start without the step-up's token) |
+| 80b | `parseJoin` takes a 5-digit check | Caught | the test that a reply not of the API's shape is said and never shown as a state |
+| 80c | `joinCode` sends the code as typed, not as `1234-5678` | Caught | the tests that type the code without its hyphen or with a space |
+| 80d | Polling stops once a check is shown | Caught | the tests that follow the check to `confirmed` and the end |
+| 80e | A `409` (another join running) not given its own words | Caught | the busy refusal's test |
+| 80f | A wrong password not cleared from the field | Caught | the wrong-password test |
+
+Each mutant's run took 3.3 to 3.9 minutes (log times 00:51:41 to 01:12:48), the length of a full build plus the whole suite, so each was killed by a failing test, not by a type check or build that stopped early (which ends within a minute). After the last mutant the script rebuilt a clean `ui/dist` (`clean build ok`).
+
+Part 5a, the daemon refuses a join on a node with an owner (`join_desk.rs`, `main.rs`, `tests/common`; red `57c7c5f`, green `ef61c50`):
+
+- **Why:** the screen offers `JOIN` only on an unclaimed node (part 3c), but the daemon armed a code for anything that asked over `join.sock`, and a code armed before the owner claimed the node (the claim needs only the claim code, typed in a browser) stayed good for a join afterwards. A claimed node taking a household would replace its owner and CA, so the daemon now refuses by itself: `JoinDesk::for_node(dir, now)` (what `main.rs` and the tests' real composition use) arms no code while `owner.json` exists (`owner::exists`, as the claim screen reads it) and `serve` refuses a join on such a node before any step, telling the screen "this node already has an owner, so it cannot join a household". `JoinDesk::new(now)` (no state folder) stays for the protocol's own tests. Part 5's transfer must look again when it writes (an owner could claim the node during a join), and will be tested for it.
+- **Red** (`57c7c5f`, `for_node` a stub that ignored the folder): `safe-run.sh cargo test --locked -p rikuri-control --test join_desk` → `FAILED. 12 passed; 2 failed`: `a_claimed_node_arms_no_code_and_takes_no_join` (`left: None right: Some(Claimed)`) and `the_socket_tells_the_screen_a_claimed_node_joins_nothing` (the screen got a code).
+- **Green** (`ef61c50`): `join_desk` 14 passed, `join_route` 9, `join_serve` 6, `console_join` 2; `cargo clippy --locked --workspace --all-targets -- -D warnings` clean (built with `RIKURI_UI_DIR` at the main checkout's `ui/dist` while the page's mutants rebuilt this worktree's; these tests serve no pages).
+- **Test-code change, with its reason:** `tests/common/mod.rs`'s `Node` builds its desk with `for_node` over its own state folder, as `main.rs` now does, so the real composition is what the route tests drive.
+- **The real binary** (`~/.hermes/cache/scratch/t5a-run.sh`, one daemon on `127.0.0.1:18543`, the screen side played by `desk-client.py`, digits masked):
+
+```
+== 1. unclaimed: the screen's JOIN
+   0.0s  code DDDD-DDDD
+== 2. the owner claims the node (claim code from its screen, then POST /api/claim)
+claim: HTTP 201
+owner.json present
+== 3. claimed: the screen's JOIN again
+   0.0s  refused this node already has an owner, so it cannot join a household
+   0.0s  (the daemon closed the link)
+== the daemon's log (join lines)
+... INFO rikuri_control::join_desk: join code armed and shown on the node's screen (never logged)
+... INFO rikuri_control::join_desk: join code withdrawn: the screen let it go
+... WARN rikuri_control::join_desk: join code not armed error=this node already has an owner, so it cannot join a household
+```
+
+| # | Mutant of part 5a (`desk-mutants.sh`, against `--test join_desk --test join_route --test join_serve --test console_join`) | Result | Test that kills it |
+|---|---|---|---|
+| 81a | `arm`'s owner check removed | Caught | `a_claimed_node_arms_no_code_...`, `the_socket_tells_the_screen_a_claimed_node_...` |
+| 81b | `serve`'s owner check removed (`if false`) | Caught | `a_claimed_node_arms_no_code_and_takes_no_join` |
+| 81c | `serve`'s refusal not sent to the screen | Caught | the same (the screen's line) |
+| 81d | `claimed()` always false | Caught | both new tests |
+| 81e | `claimed()` always true | Caught | `join_route`'s joins (the unclaimed new node arms no code) |
+| 81f | `for_node` keeps no folder | Caught | both new tests |
+
+Part 5b, a lost or damaged node key is answered, never a stop (task 2's flagged concern 2; `key_lost.rs`, `boot.rs`, `main.rs`, `console.rs`, the greenboot required check; red `675b97f`, `90b0ed0`, `eddd3a6`; green `1874eca`, `c2808ea`, `ce00b17`, then `95dee9c`):
+
+- **Why first:** part 5 writes the first household registry. With a registry, task 2's `node_key::ensure` refuses to make a new key (`Lost`), and a damaged key is `Unreadable`; either stopped the daemon at boot (exit 1). On an update's boot that fails greenboot's required check, which rolls the image back over a state problem no image can repair. The damaged case could already happen before any registry (task 2 left a damaged key "as it was", and the boot stopped).
+- **What the node does now:** `BootError::node_key_lost()` names both cases, and `main.rs` then serves `key_lost::serve_until_whole` instead of exiting: the plain port answers every request `503`, `cache-control: no-store`, `x-rikuri-node-key: lost` and words ("This node's household key was lost or damaged, so it serves no pages: a new one is never made by itself, because your other nodes know this node by its key. At the node, press Ctrl+Alt+F2 and read its screen."); HTTPS is not served; the state folder gets `node-key-lost` for the screen; every 5 s it looks again and boots once the key is whole (`key_lost::problem`: a key that loads, or none missing that a registry needs), and the boot clears the mark. The screen (`console::initial`, `line`, `wants_join`) shows the problem first once the daemon has marked it, with what is wrong (or, if the folder cannot be read, that the key could not be checked: never taken for a whole key), and nothing typed there arms a claim code, a sign-in pass or a join. The greenboot check passes on that answer only when the files show the problem: `node-key.der` missing while `household.json` exists, or a key file not of the shape ring writes (185 bytes, its fixed head and middle); the shape is pinned to keys the daemon makes (`the_greenboot_checks_key_shape_is_the_shape_ring_writes`) and the check's copy to the daemon's constants (the image test `test_the_key_shape_is_the_daemons`). A key damaged inside the private value with its shape intact is not told by the check; the daemon still serves the answer, but greenboot fails that boot as it does today (listed under "please confirm").
+- **Not decided here (owner question, asked with this handoff):** what the owner can do at the screen to recover. The common core every option needs is built; the screen offers nothing to type until the owner chooses.
+- **Red:** `--test key_lost` on the stub (no problem ever found, an empty router, a wait that only stopped) → `FAILED. 0 passed; 5 failed`; the image test on the stub check → `FAILED (failures=3)` (`test_a_lost_node_key_passes_and_says_where_to_look`, `test_the_header_is_read_in_any_case`, `test_node_key_wrong_reads_the_key_and_the_registry`); `--lib console` on the stub screen → `FAILED. 34 passed; 1 failed` (`a_lost_node_key_is_the_first_thing_shown_and_nothing_typed_arms_anything`).
+- **Green:** `--test key_lost` 6 passed, `--test identity` 2, `--lib console` 38; `python3 -m unittest image/tests/test_greenboot_control_plane.py` → 30 OK; clippy with `-D warnings` clean. Two screen tests were added after their green commit: `a_folder_that_cannot_be_read_is_shown_never_taken_for_a_whole_key` (in `ce00b17`: the first green swallowed a read error as "no problem", found while writing it, and fixed in the same commit) and `the_screen_shows_a_lost_key_only_once_the_daemon_has_marked_it` (`95dee9c`, written before the mutants ran, to pin the mark's gate that no test reached).
+- **The real binary** (`~/.hermes/cache/scratch/t5b-run.sh`: one daemon on `127.0.0.1:18643`/`18280`, its screen run as `claim-screen`, and the image's greenboot check loaded from this tree with its paths and ports pointed at the test daemon by `t5b-greenboot.py`):
+
+```
+== 1. lost: start
+plain /: HTTP/1.1 503 Service Unavailable x-rikuri-node-key: lost
+body: This node's household key was lost or damaged, so it serves no pages: a new one is never made by itself, because your other nodes know this node by its key. At the node, press Ctrl+Alt+F2 and read its screen.
+https /api/setup: 000
+  This node's household key was lost or damaged, so it serves no pages.
+  It makes no new key by itself: your other nodes know this node by
+  its key. If you did not expect this, stop and report it.
+  What is wrong: node-key.der is missing but household.json exists: the household knows this node by a key it no longer has, and a new one is never made by itself
+rikuri-control-plane: the node key is lost or damaged and the node serves no pages; an image cannot restore it, so this boot is not failed. The node's screen (Ctrl+Alt+F2) says what happened; see journalctl -b -u rikuri-control-plane
+greenboot exit: 0
+== 2. the key comes back: the waiting daemon boots by itself
+https /api/setup: 200
+mark cleared
+== 3. damaged (no registry needed)
+plain /: HTTP/1.1 503 Service Unavailable x-rikuri-node-key: lost
+...
+  What is wrong: node-key.der does not hold a P-384 key
+...
+greenboot exit: 0
+== 4. the greenboot check with a whole key and the daemon stopped: it fails (no lost answer to accept)
+rikuri-control-plane: no answer on 127.0.0.1:18643 ([Errno 111] Connection refused): the node cannot be set up or managed; see journalctl -b -u rikuri-control-plane
+greenboot exit: 1
+== the daemon's log (key lines)
+... ERROR rikuri_control_plane: the node key is lost or damaged: the node serves no pages and makes no new node key by itself; its screen (Ctrl+Alt+F2) says what happened wrong=node-key.der is missing but household.json exists: ...
+... INFO rikuri_control::key_lost: the node key is whole again: starting
+... ERROR rikuri_control_plane: the node key is lost or damaged: ... wrong=node-key.der does not hold a P-384 key
+```
+
+| # | Mutant of part 5b (`key-mutants.sh` against `--test key_lost --test identity --lib`; `greenboot-mutants.sh` against the image test) | Result | Test that kills it |
+|---|---|---|---|
+| 82a | `problem`: a whole key reported | Caught | `the_problem_is_named_only_when_...`; every boot test |
+| 82b | `problem`: a damaged key not reported | Caught | `the_problem_is_named_...`; `the_wait_ends_...` (damaged) |
+| 82c | `problem`: a lost key with a registry not reported | Caught | the same (lost) |
+| 82d | `problem`: a missing key without a registry reported | Caught | `the_problem_is_named_...` (fresh folder) |
+| 82e | The screen not marked | Caught | `while_the_node_key_is_lost_every_answer_says_so_...` |
+| 82f | The wait never ends | Caught | `the_wait_ends_once_the_key_is_whole_again` |
+| 82g | The marker header says `gone` | Caught | `while_the_node_key_is_lost_...` |
+| 82h | `200` instead of `503` | Caught | the same |
+| 82i | `no-store` dropped | Caught | the same |
+| 82j | No listener served | Caught | the same |
+| 82k | The boot: `Unreadable` not its own case | Caught | `the_boot_reports_a_lost_or_damaged_node_key_as_its_own_case` |
+| 82l | The boot: `Lost` not its own case | Caught | the same |
+| 82m | The boot leaves the mark | Caught | `a_boot_with_a_whole_key_clears_the_screens_mark` |
+| 82n | The screen: `initial` ignores the key | Caught | `a_lost_node_key_is_the_first_thing_shown_...` |
+| 82o | The screen: a line arms a code or pass with the key lost | Caught | the same |
+| 82p | The screen: JOIN taken with the key lost | Caught | the same |
+| 82q | The screen: the mark not looked at | Caught | `the_screen_shows_a_lost_key_only_once_the_daemon_has_marked_it` |
+| 82r | The screen: an unreadable folder taken for a whole key | Caught | `a_folder_that_cannot_be_read_is_shown_...` |
+| 83a | The check: a missing key never wrong | Caught | `test_node_key_wrong_reads_the_key_and_the_registry` |
+| 83b | The check: a missing key always wrong | Caught | the same |
+| 83c | The check: the length not checked | Caught | the same (one byte short, one byte long) |
+| 83d | The check: the head not checked | Caught | the same |
+| 83e | The check: the middle not checked | Caught | the same |
+| 83f | The check: the identity's header accepted for a lost key | Caught | `test_each_answer_counts_only_for_its_own_problem` |
+| 83g | The check: the key branch without the files' check | Caught | `test_the_answer_with_a_whole_key_on_disk_fails` |
+| 83h | The check: passes without saying why | Caught | `test_a_lost_node_key_passes_and_says_where_to_look` |
+
+The Rust mutants of parts 5a and 5b were run twice: first with `mutate.sh` as it is (which counts a mutant that does not compile as caught), then again with every test command wrapped in `~/.hermes/cache/scratch/strict.sh`, which reports a mutant as caught only when the output holds `test result: FAILED` and as survived when it did not compile. Both runs: every one caught (logs `desk-mutants-strict.log`, `key-mutants-strict.log` in scratch).
