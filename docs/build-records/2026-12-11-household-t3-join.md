@@ -43,6 +43,20 @@ What each part buys, and what it does not:
 - A relay that runs the exchange with both sides learns each leg's secrets, and after it has seen a host proof it can find the code offline (10⁸ guesses). It never gets one unless the owner confirms a check that differs from the joiner's screen: **the 6-digit comparison is what stops a relay**, the code proves the owner stands at the new node, and the 5-try limit stops guessing against the new node. This is the protocol of the owner's option 1, weaker than a PAKE only in that one respect (a PAKE keeps the code secret even from a relay); recorded in the threat model.
 - The code lives only in the joiner's memory: a restart makes a new code with five new tries, and restarting takes the person at the machine.
 
+## 0c. Draft spec: the transfer (part 5c, not built yet)
+
+Written 2026-12-12 for the session that builds it; builder-level choices, each to be listed under "please confirm" in the PR when built.
+
+1. **When:** only after both code proofs passed, on the same TLS connection, both sides holding the 32-byte session key `K`. Each message is sealed with AES-256-GCM (ring `aead`) under a key per direction from HKDF-SHA-384 over `K` (labels `rikuri-join-transfer-v1 host` / `... joiner`), a 96-bit counter nonce per direction, the message kind as additional data; size-capped JSON with `deny_unknown_fields`, as `join_wire.rs`. A message that does not open, or comes out of order, ends the join on both sides with words.
+2. **Joiner → host, `Hello`:** its node id (`node-uuid.json`, `node_id.rs`, the registry's `uuid`) and its node key's public point.
+3. **Host:** refuses a node id or key already in its registry (not removed); picks the next free name (`rikuriNN`, the lowest number no member uses); writes its registry first, the new member marked pending (a new field in task 2's registry format: a versioned format change, with `household::check`'s tests) (a host with no registry yet first writes itself as member 1); a write failure ends the join, said on the page.
+4. **Host → joiner, `Household`:** the household CA certificate and key, `owner.json` (the password hash only, never the password), the registry, the name given.
+5. **Joiner, before writing anything:** refuses if it now has an owner (5a, looked at again here), if the CA's key does not match its certificate, is not P-384 or not name-constrained, or if the registry does not pass `household::check` with this node's id and key; then replaces `ca.key.der`/`ca.crt.der`, deletes `server.crt.der`, `server.key.der` and `server.json` (re-issued under the new CA: a new key invalidates what the old one signed), writes `owner.json` and `household.json` last, deletes `claim.json`, sets its name, and sends `Installed`. A cut before `household.json` leaves a node that boots under the household CA without a registry: it is still unclaimed only if `owner.json` was not written, so the order and its crash cases need their own tests and a run on the real binary.
+6. **Host, on `Installed`:** marks the member joined (no longer pending) and the page says the node was added, with its new name and address; without `Installed` the page says it was not added and the pending member stays visible until "Remove a lost node" (task 6) or a later join of the same node replaces it.
+7. **The joiner restarts its HTTPS identity** under the household CA (today the identity loads at boot only: the daemon re-boots in-process, as after the screen's `NEW`), and its screen shows "joined" with its new name.
+
+Tests to write first: an honest transfer between two nodes over loopback TLS (the joiner's new chain verifies under the host's CA and the old CA does not verify it); each refusal in 5; a tampered and a replayed message; a cut after each write on the joiner; a host write failure; the name taken when two joins race.
+
 ## Parts and their order
 
 1. **The protocol** (`join.rs`, `tests/join.rs`): session 1. Done: see the evidence log.
@@ -403,3 +417,5 @@ greenboot exit: 1
 | 83h | The check: passes without saying why | Caught | `test_a_lost_node_key_passes_and_says_where_to_look` |
 
 The Rust mutants of parts 5a and 5b were run twice: first with `mutate.sh` as it is (which counts a mutant that does not compile as caught), then again with every test command wrapped in `~/.hermes/cache/scratch/strict.sh`, which reports a mutant as caught only when the output holds `test result: FAILED` and as survived when it did not compile. Both runs: every one caught (logs `desk-mutants-strict.log`, `key-mutants-strict.log` in scratch).
+
+- **Local full gate, fourth run** (at `2053a88`, parts 5a and 5b in, `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on this server): `full-gate: all 11 steps passed`, exit 0; Playwright `723 passed (3.2m)`; the Rust test step's binaries all `ok` (among them `key_lost` 6, `join_desk` 14, `identity` 2); the image tests (the greenboot check's 30) in step 3; the advisory-audit warning is the no-token case. The commit after it adds only the record's draft spec of part 5c and this line. CI's `Full gate (Ubuntu)` remains the reference run.
