@@ -1,13 +1,17 @@
-# The claim screen on tty2 (Ctrl+Alt+F2; tty1 keeps Fedora's login): the
-# node's address, the CA fingerprint, and a code that Enter arms: the claim
-# code, or once claimed a sign-in pass (#186 H7). The control plane's user
-# and state, no capability, no IP traffic. getty@,
-# autovt@ and kmsconvt@tty2 are masked beside it: a login started on this
-# console would hang it up (docs/build-records/2026-11-04-installer-kmscon.md).
+# The claim screen on tty1, the console the node's monitor shows by itself
+# (owner directive 11, 2026-12-11: no key combination to reach it): the
+# node's address, the CA
+# fingerprint, and a code that Enter arms: the claim code, or once claimed a
+# sign-in pass (#186 H7); JOIN to join a household. The control plane's user
+# and state, no capability, no IP traffic. getty@, autovt@ and kmsconvt@ for
+# tty1 are masked beside it: a login started on this console would hang it up
+# (docs/build-records/2026-11-04-installer-kmscon.md); so are tty2's, where the
+# screen used to be, so no login appears there either.
 # Each key appears once (image/check_image_root.py).
-# Record: docs/build-records/2026-11-06-5c1-control-plane-on-node.md
+# Records: docs/build-records/2026-11-06-5c1-control-plane-on-node.md,
+# docs/build-records/2026-12-12-setup-screen-tty1.md
 [Unit]
-Description=Rikuri Node claim screen on tty2
+Description=Rikuri Node claim screen on tty1
 After=rikuri-control-plane.service systemd-user-sessions.service
 
 [Service]
@@ -22,7 +26,7 @@ UMask=0077
 StandardInput=tty
 StandardOutput=tty
 StandardError=journal
-TTYPath=/dev/tty2
+TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes

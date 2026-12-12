@@ -288,7 +288,15 @@ POLICY_INFO = "firewall-cmd --info-policy=rikuri-node"
 RESTART_SCREEN = "systemctl restart rikuri-claim-screen.service"
 # The route to TEST-NET-1, as console::lan_address asks for it: its source is the address the screen must show.
 PROBE_ROUTE = "ip -4 route get 192.0.2.1"
-TTY2_TEXT = "cat /dev/vcs2"
+TTY1_TEXT = "cat /dev/vcs1"
+# Owner directive 11 (2026-12-11): the monitor shows tty1 by itself, and no login runs
+# there (Fedora 45's kmscon, getty or autovt would each take it from the claim screen).
+ACTIVE_VT = "cat /sys/class/tty/tty0/active"
+# systemctl is-active exits non-zero unless a unit is active, and vm() drops the
+# output of a non-zero exit, so the exit is added as a last line and the command
+# exits 0 (as AUTOLOGIN does; repair 1, verifier finding 1).
+TTY1_LOGINS = ("systemctl is-active getty@tty1.service autovt@tty1.service kmsconvt@tty1.service; "
+               'echo "rc=$?"')
 # The interface of the guest's global IPv4 address, the one PROBE_ROUTE_ADD routes on.
 NIC = "ip -o -4 addr show scope global | awk '{print $2; exit}'"
 # The drill's network (restrict=on) has no default route, as a node without its
@@ -734,10 +742,20 @@ def service_ok(show: str, owner: str) -> bool:
 
 
 def screen_ok(show: str) -> bool:
-    """The claim screen runs on tty2 as the control plane's user."""
+    """The claim screen runs on tty1 as the control plane's user."""
     v = _show(show)
     return (v.get("ActiveState") == "active" and v.get("SubState") == "running"
-            and v.get("TTYPath") == "/dev/tty2" and v.get("User") == CP_USER)
+            and v.get("TTYPath") == "/dev/tty1" and v.get("User") == CP_USER)
+
+
+def screen_is_the_monitors(active, logins) -> bool:
+    """The console the monitor shows is tty1 (ACTIVE_VT), and each of the three
+    login services TTY1_LOGINS names is inactive (masked units read inactive),
+    with systemctl's exit saying none is active (non-zero)."""
+    lines = (logins or "").splitlines()
+    return ((active or "").strip() == "tty1"
+            and len(lines) == 4 and lines[:3] == ["inactive"] * 3
+            and re.fullmatch(r"rc=[1-9][0-9]*", lines[3]) is not None)
 
 
 def route_source(route: str):
@@ -747,7 +765,7 @@ def route_source(route: str):
 
 
 def shows_address(screen: str, address) -> bool:
-    """tty2's text shows `Address:  http://<address>` and nothing longer, for an address not on loopback."""
+    """tty1's text shows `Address:  http://<address>` and nothing longer, for an address not on loopback."""
     if not address or address.startswith("127."):
         return False
     return re.search(r"\bAddress:  http://%s(?!\S)" % re.escape(address), screen or "") is not None
@@ -1164,7 +1182,7 @@ EXPECTED = frozenset({"first boot", "no shell login by default",
                       "case 4, an unsigned update refused", "case 5, a signed update staged",
                       "the control plane runs as its own user", "the CA certificate over HTTP",
                       "the API over HTTPS with only the node's CA", "a client without the node's CA is refused",
-                      "the claim screen on tty2", "the claim screen shows the node's address",
+                      "the claim screen on tty1, with no login there", "the claim screen shows the node's address",
                       "only SSH, 80 and 443 listen outside", "the firewall opens 80, 443 and mDNS",
                       "greenboot's control plane check",
                       "HTTPS as rikurisetup.local with only the node's CA",
@@ -1215,7 +1233,7 @@ class Drill:
         self.results = []
         self.first_subid = []
         self.registry = None
-        self.screen_pause = 2   # seconds between reads of tty2, while the screen draws
+        self.screen_pause = 2   # seconds between reads of tty1, while the screen draws
         self.address_pause = 5  # seconds between tries as the guest's address, while the daemon looks again
         self.mdns_pause = 2     # seconds between reads of resolved's mDNS, while udev's unit runs
         self.case1_poll = 10    # seconds between reads of bootc's status, while case 1's boots run
@@ -1690,7 +1708,7 @@ class Drill:
         is refused as the API refuses one; and, in the VM, the service can read
         the name the hub reports inside its sandbox. What the hub lists needs
         a claim, which the drill cannot make (it would have to press Enter on
-        tty2): the tests cover that."""
+        tty1): the tests cover that."""
         lines = []
         cafile, status = self.node_cafile("node-ca-hub.crt")
         no_ca = "no CA certificate to trust (/ca.crt: %s)" % status
@@ -1740,7 +1758,8 @@ class Drill:
         """5c.1, at the first boot: the service runs as its own user; from outside
         the VM, the CA certificate comes over HTTP and the API answers over HTTPS
         trusting only that CA, while a client without it is refused; the claim
-        screen holds tty2 and, drawn again now that the network is up, shows
+        screen holds tty1, the console the monitor shows, with no login service
+        started there, and, drawn again now that the network is up, shows
         the address the route to TEST-NET-1 leaves from (what
         console::lan_address asks); only SSH, 80 and 443 listen outside
         loopback; the firewall policy is active; greenboot's required check
@@ -1792,7 +1811,12 @@ class Drill:
         self.check("HTTPS as rikurisetup.local with only the node's CA", by_name, detail)
 
         screen = self.vm(SHOW_SCREEN, check=False) or ""
-        self.check("the claim screen on tty2", screen_ok(screen), "; ".join(screen.split()))
+        active = self.vm(ACTIVE_VT, check=False)
+        logins = self.vm(TTY1_LOGINS, check=False)
+        self.check("the claim screen on tty1, with no login there",
+                   screen_ok(screen) and screen_is_the_monitors(active, logins),
+                   "%s; the monitor's console: %r; getty, autovt, kmscon on tty1: %r"
+                   % ("; ".join(screen.split()), (active or "").strip(), " ".join((logins or "").split())))
         # The unit is not ordered after the network: drawn at boot, the screen may
         # say "none yet" (the runbook's "press Enter to look again"). This SSH
         # session proves the network is up; with the probe's route in place,
@@ -1810,12 +1834,12 @@ class Drill:
         try:
             self.vm(RESTART_SCREEN, check=False)
             source = route_source(self.vm(PROBE_ROUTE, check=False))
-            tty2 = ""
+            tty1 = ""
             for read in range(SCREEN_READS):
                 if read:
                     time.sleep(self.screen_pause)
-                tty2 = self.vm(TTY2_TEXT, check=False) or ""
-                if shows_address(tty2, source):
+                tty1 = self.vm(TTY1_TEXT, check=False) or ""
+                if shows_address(tty1, source):
                     break
             by_address, address_detail = False, "no CA certificate, or no address: %s" % source
             if fingerprint and source:
@@ -1827,9 +1851,9 @@ class Drill:
                         break
         finally:
             self.vm(PROBE_ROUTE_DEL, check=False)
-        shown = re.search(r"Address:  .*?(?=\s{2,}|$)", tty2)
-        self.check("the claim screen shows the node's address", shows_address(tty2, source),
-                   "tty2 shows %r; the route's source: %s" % (shown.group(0) if shown else "no address line", source))
+        shown = re.search(r"Address:  .*?(?=\s{2,}|$)", tty1)
+        self.check("the claim screen shows the node's address", shows_address(tty1, source),
+                   "tty1 shows %r; the route's source: %s" % (shown.group(0) if shown else "no address line", source))
         run_after = self.vm(SHOW_CP_RUN, check=False) or ""
         follows = refused_before and by_address and source == guest and same_run(run_before, run_after)
         address_detail = "before the route %s; the route's source %s, the guest's %s; after: %s; the service %s -> %s" % (
@@ -1859,7 +1883,8 @@ class Drill:
         self.check("no claim code in the journal", code_kept_out(journal),
                    "%r in the service's journal: %s; a code there: %s"
                    % (CODE_NOT_SHOWN, CODE_NOT_SHOWN in journal, bool(CLAIM_CODE.search(journal))))
-        self.keep("02-control-plane.out", "\n\n".join([show, screen, tty2, address_detail, hostname, nic, mdns, udp,
+        self.keep("02-control-plane.out", "\n\n".join([show, screen, active or "", logins or "", tty1, address_detail,
+                                                       hostname, nic, mdns, udp,
                                                        ss, policy, pem, greenboot, journal]))
 
     def load_variants(self) -> None:

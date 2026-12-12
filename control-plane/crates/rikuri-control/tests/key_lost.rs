@@ -377,7 +377,9 @@ mod tests {
                 assert_eq!(reply.header(key_lost::HEADER), Some("lost"));
                 assert_eq!(reply.header("cache-control"), Some("no-store"));
                 assert!(reply.body.contains("household key"), "{}", reply.body);
-                assert!(reply.body.contains("Ctrl+Alt+F2"), "{}", reply.body);
+                // Owner directive 11 (2026-12-11): the screen is what the monitor shows.
+                assert!(reply.body.contains("the node's screen"), "{}", reply.body);
+                assert!(!reply.body.contains("Ctrl+Alt"), "{}", reply.body);
                 assert!(!reply.body.contains("BEGIN CERTIFICATE"), "{}", reply.body);
             }
             let marked = String::from_utf8(dir.read(key_lost::MARK).unwrap().unwrap()).unwrap();

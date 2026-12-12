@@ -687,7 +687,9 @@ class Run(unittest.TestCase):
         self.assertEqual(m.storage, ri.storage_conf())
 
     def test_the_installed_message_says_what_to_do(self):
-        for words in ("installed", "powers off in 15 seconds", "remove the USB stick", "press the power button"):
+        for words in ("installed", "powers off in 15 seconds", "remove the USB stick", "press the power button",
+                      # Owner directive 11 (2026-12-11): one line on what the screen shows after the restart.
+                      "its screen shows everything needed to set it up"):
             with self.subTest(words=words):
                 self.assertIn(words, ri.INSTALLED)
 

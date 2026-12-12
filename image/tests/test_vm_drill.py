@@ -926,7 +926,7 @@ class Verdict(unittest.TestCase):
             "case 4, an unsigned update refused", "case 5, a signed update staged",
             "the control plane runs as its own user", "the CA certificate over HTTP",
             "the API over HTTPS with only the node's CA", "a client without the node's CA is refused",
-            "the claim screen on tty2", "the claim screen shows the node's address",
+            "the claim screen on tty1, with no login there", "the claim screen shows the node's address",
             "only SSH, 80 and 443 listen outside",
             "the firewall opens 80, 443 and mDNS", "greenboot's control plane check",
             "no claim code in the journal",
@@ -1567,18 +1567,22 @@ SS = ("LISTEN 0 4096 0.0.0.0:443 0.0.0.0:*\n"
       "LISTEN 0 4096 [::1]:25 [::]:*\n"
       "LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*\n")
 SERVICE = "ActiveState=active\nSubState=running\nMainPID=812\n"
-SCREEN = "ActiveState=active\nSubState=running\nTTYPath=/dev/tty2\nUser=rikuri-control\n"
+SCREEN = "ActiveState=active\nSubState=running\nTTYPath=/dev/tty1\nUser=rikuri-control\n"
+# systemctl is-active prints one state a unit and exits non-zero unless one is
+# active; the drill's command adds that exit as a last line, as AUTOLOGIN does
+# (repair 1, verifier finding 1: vm() drops the output of a non-zero exit).
+LOGINS_NONE = "inactive\ninactive\ninactive\nrc=3\n"
 ROUTE = "192.0.2.1 via 10.0.2.2 dev enp0s2 src 10.0.2.15 uid 0 \n    cache \n"
 
 
 def vcs(*lines):
-    """What /dev/vcs2 holds: 80 columns a row, padded with spaces, no newlines."""
+    """What /dev/vcs1 holds: 80 columns a row, padded with spaces, no newlines."""
     return "".join(line.ljust(80) for line in lines + ("",) * (25 - len(lines)))
 
 
-TTY2 = vcs("Rikuri Node", "", "  Address:  http://10.0.2.15", "",
+TTY1 = vcs("Rikuri Node", "", "  Address:  http://10.0.2.15", "",
            "  Certificate fingerprint (SHA-256), to compare with your browser's:")
-TTY2_NONE_YET = vcs("Rikuri Node", "",
+TTY1_NONE_YET = vcs("Rikuri Node", "",
                     "  Address:  none yet. Connect the node to your router with a network cable.")
 POLICY_INFO = ("rikuri-node (active)\n  priority: -100\n  target: CONTINUE\n  ingress-zones: ANY\n"
                "  egress-zones: HOST\n  services: http https mdns\n  ports: \n  protocols: \n")
@@ -1592,7 +1596,7 @@ UDP = ("UNCONN 0 0 0.0.0.0:5353 0.0.0.0:*\n"
        "UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:*\n"
        "UNCONN 0 0 127.0.0.1:323 0.0.0.0:*\n")
 CP_JOURNAL = ("rikuri-control-plane[812]: INFO rikuri_control_plane: claim code armed and not shown: "
-              "press Enter on the claim screen at the node (Ctrl+Alt+F2) for a code to use; it replaces this one\n")
+              "press Enter on the claim screen at the node (the node's screen) for a code to use; it replaces this one\n")
 REQUIRED_OK = ("INFO greenboot::handler > required script "
                "/usr/lib/greenboot/check/required.d/50-rikuri-control-plane success!\n")
 
@@ -1625,12 +1629,65 @@ class ControlPlaneReads(unittest.TestCase):
             with self.subTest(show=show, owner=owner):
                 self.assertFalse(d.service_ok(show, owner))
 
-    def test_the_claim_screen_holds_tty2_as_the_users(self):
+    def test_the_claim_screen_holds_tty1_as_the_users(self):
         self.assertTrue(d.screen_ok(SCREEN))
-        for old, new in (("tty2", "tty1"), ("User=rikuri-control", "User="), ("running", "dead"),
+        for old, new in (("tty1", "tty2"), ("User=rikuri-control", "User="), ("running", "dead"),
                          ("ActiveState=active", "ActiveState=failed")):
             with self.subTest(new=new):
                 self.assertFalse(d.screen_ok(SCREEN.replace(old, new)))
+
+    def test_the_monitor_shows_tty1_and_no_login_runs_there(self):
+        # Owner directive 11 (2026-12-11): the monitor shows the setup screen by
+        # itself; Fedora 45's kmscon, getty or autovt would each take tty1.
+        self.assertTrue(d.screen_is_the_monitors("tty1\n", LOGINS_NONE))
+        for active, logins in (("tty2\n", LOGINS_NONE), ("", LOGINS_NONE), ("tty11\n", LOGINS_NONE),
+                               (None, LOGINS_NONE), ("tty1\n", None), ("tty1\n", ""),
+                               ("tty1\n", "inactive\ninactive\nrc=3\n"),               # one unit unread
+                               ("tty1\n", "inactive\ninactive\nactive\nrc=0\n"),       # kmscon took it
+                               ("tty1\n", "active\ninactive\ninactive\nrc=0\n"),       # getty took it
+                               ("tty1\n", "inactive\nactivating\ninactive\nrc=3\n"),   # autovt starting
+                               ("tty1\n", "inactive\ninactive\ninactive\ninactive\nrc=3\n"),
+                               ("tty1\n", "inactive\ninactive\ninactive\n"),           # no exit status
+                               ("tty1\n", "inactive\ninactive\ninactive\nrc=0\n"),     # says one is active
+                               ("tty1\n", "inactive\ninactive\ninactive\nrc=\n"),
+                               ("tty1\n", "inactive\ninactive\ninactive\nrc=3\nrc=3\n")):
+            with self.subTest(active=active, logins=logins):
+                self.assertFalse(d.screen_is_the_monitors(active, logins))
+        self.assertEqual(d.TTY1_LOGINS, "systemctl is-active getty@tty1.service autovt@tty1.service "
+                                        'kmsconvt@tty1.service; echo "rc=$?"')
+        self.assertEqual(d.ACTIVE_VT, "cat /sys/class/tty/tty0/active")
+
+    def test_no_login_on_tty1_is_read_through_vm_although_systemctl_exits_non_zero(self):
+        # Repair 1, verifier finding 1 (CI's VM drill on 1aacd81): with every login
+        # unit inactive, systemctl is-active exits 3, vm() returned None, and the
+        # check failed. Here the command runs in a real shell through the real vm(),
+        # with a systemctl stand-in that answers and exits as systemctl does.
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = os.path.join(tmp, "systemctl")
+            with open(stub, "w", encoding="utf-8") as f:
+                f.write('#!/bin/sh\n[ "$1" = is-active ] || exit 64\nshift\nrc=3\n'
+                        'for u; do\n  case " $ACTIVE_UNITS " in *" $u "*) s=active; rc=0 ;; *) s=inactive ;; esac\n'
+                        '  echo "$s"\ndone\nexit $rc\n')
+            os.chmod(stub, 0o755)
+
+            class LocalShell(d.Drill):
+                active = ""
+
+                def run(self, argv, check=True, timeout=600, stdin=None, sudo=False, text_in=None):
+                    env = dict(os.environ, PATH=tmp + os.pathsep + os.environ.get("PATH", ""),
+                               ACTIVE_UNITS=self.active)
+                    p = d.subprocess.run(["sh", "-c", argv[-1]], capture_output=True, text=True,
+                                         timeout=timeout, check=False, env=env)
+                    if check and p.returncode != 0:
+                        raise d.DrillFailure("exited %d" % p.returncode)
+                    return p
+
+            drill = LocalShell("localhost/rikuri-os:test", tmp, tmp)
+            self.assertTrue(d.screen_is_the_monitors("tty1\n", drill.vm(d.TTY1_LOGINS, check=False)))
+            for unit in ("getty@tty1.service", "autovt@tty1.service", "kmsconvt@tty1.service"):
+                with self.subTest(unit=unit):
+                    drill.active = unit
+                    self.assertFalse(d.screen_is_the_monitors("tty1\n", drill.vm(d.TTY1_LOGINS, check=False)))
 
     def test_the_route_source_is_the_address_the_screen_must_show(self):
         self.assertEqual(d.route_source(ROUTE), "10.0.2.15")
@@ -1641,10 +1698,10 @@ class ControlPlaneReads(unittest.TestCase):
                 self.assertIsNone(d.route_source(text))
 
     def test_the_screen_shows_exactly_the_routes_address(self):
-        self.assertTrue(d.shows_address(TTY2, "10.0.2.15"))
-        for screen, address in ((TTY2, "10.0.2.1"),          # a prefix of the shown one
-                                (TTY2, "10.0.2.150"),        # the shown one is a prefix
-                                (TTY2, None), (TTY2_NONE_YET, "10.0.2.15"), ("", "10.0.2.15"),
+        self.assertTrue(d.shows_address(TTY1, "10.0.2.15"))
+        for screen, address in ((TTY1, "10.0.2.1"),          # a prefix of the shown one
+                                (TTY1, "10.0.2.150"),        # the shown one is a prefix
+                                (TTY1, None), (TTY1_NONE_YET, "10.0.2.15"), ("", "10.0.2.15"),
                                 (vcs("  Address:  http://127.0.0.1"), "127.0.0.1"),
                                 (vcs("  Fingerprint:  http://10.0.2.15"), "10.0.2.15"),
                                 (vcs("  NoAddress:  http://10.0.2.15"), "10.0.2.15"),   # not the word Address
@@ -1758,10 +1815,12 @@ class ControlPlaneDrill(d.Drill):
             "stat -c %U /proc/812": "rikuri-control\n",
             "systemctl show -p ActiveState -p SubState -p TTYPath -p User rikuri-claim-screen.service": SCREEN,
             "systemctl restart rikuri-claim-screen.service": "",
+            "cat /sys/class/tty/tty0/active": "tty1\n",
+            d.TTY1_LOGINS: LOGINS_NONE,
             d.PROBE_ROUTE_ADD: "",
             d.PROBE_ROUTE_DEL: "",
             "ip -4 route get 192.0.2.1": ROUTE,
-            "cat /dev/vcs2": TTY2,
+            "cat /dev/vcs1": TTY1,
             "ss -Htln": SS,
             "firewall-cmd --info-policy=rikuri-node": POLICY_INFO,
             "cat /proc/sys/kernel/hostname": "rikurisetup\n",
@@ -1839,7 +1898,7 @@ class ControlPlaneDrill(d.Drill):
 class ControlPlaneSteps(unittest.TestCase):
     CASES = ("the control plane runs as its own user", "the CA certificate over HTTP",
              "the API over HTTPS with only the node's CA", "a client without the node's CA is refused",
-             "the claim screen on tty2", "the claim screen shows the node's address",
+             "the claim screen on tty1, with no login there", "the claim screen shows the node's address",
              "only SSH, 80 and 443 listen outside",
              "the firewall opens 80, 443 and mDNS", "greenboot's control plane check",
              "no claim code in the journal",
@@ -1878,12 +1937,17 @@ class ControlPlaneSteps(unittest.TestCase):
                 ("a client without the node's CA is refused", {"without_ca": http(200, SETUP)}),
                 ("a client without the node's CA is refused", {"without_ca": ConnectionResetError(104, "reset")}),
                 ("a client without the node's CA is refused", {"without_ca": ssl.SSLError(1, "alert handshake failure")}),
-                ("the claim screen on tty2", {"answers": {
+                ("the claim screen on tty1, with no login there", {"answers": {
                     "systemctl show -p ActiveState -p SubState -p TTYPath -p User rikuri-claim-screen.service":
                         SCREEN.replace("running", "dead")}}),
-                ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs2": TTY2_NONE_YET}}),
-                ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs2": None}}),
-                ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs2": vcs()}}),
+                ("the claim screen on tty1, with no login there", {"answers": {
+                    "cat /sys/class/tty/tty0/active": "tty2\n"}}),
+                ("the claim screen on tty1, with no login there", {"answers": {
+                    d.TTY1_LOGINS: "inactive\ninactive\nactive\nrc=0\n"}}),
+                ("the claim screen on tty1, with no login there", {"answers": {d.TTY1_LOGINS: None}}),
+                ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs1": TTY1_NONE_YET}}),
+                ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs1": None}}),
+                ("the claim screen shows the node's address", {"answers": {"cat /dev/vcs1": vcs()}}),
                 ("only SSH, 80 and 443 listen outside", {"answers": {"ss -Htln": SS + "LISTEN 0 1 0.0.0.0:5355 0.0.0.0:*\n"}}),
                 ("the firewall opens 80, 443 and mDNS", {"answers": {"firewall-cmd --info-policy=rikuri-node": ""}}),
                 ("HTTPS as rikurisetup.local with only the node's CA", {"as_name": {
@@ -1924,7 +1988,7 @@ class ControlPlaneSteps(unittest.TestCase):
     def test_the_screen_is_drawn_again_after_the_network_is_up_then_read(self):
         drill, _ = self.results()
         restart = drill.commands.index("systemctl restart rikuri-claim-screen.service")
-        self.assertGreater(drill.commands.index("cat /dev/vcs2"), restart)
+        self.assertGreater(drill.commands.index("cat /dev/vcs1"), restart)
         self.assertGreater(drill.commands.index("ip -4 route get 192.0.2.1"), restart)
 
     def test_the_probe_gets_a_route_for_the_reads_only(self):
@@ -1936,7 +2000,7 @@ class ControlPlaneSteps(unittest.TestCase):
         self.assertEqual(c.count(d.PROBE_ROUTE_DEL), 1)
         self.assertLess(c.index(d.PROBE_ROUTE_ADD), c.index("systemctl restart rikuri-claim-screen.service"))
         self.assertLess(c.index(d.PROBE_ROUTE_ADD), c.index("ip -4 route get 192.0.2.1"))
-        self.assertGreater(c.index(d.PROBE_ROUTE_DEL), max(i for i, x in enumerate(c) if x == "cat /dev/vcs2"))
+        self.assertGreater(c.index(d.PROBE_ROUTE_DEL), max(i for i, x in enumerate(c) if x == "cat /dev/vcs1"))
         self.assertIn("192.0.2.1/32", d.PROBE_ROUTE_ADD)
         self.assertNotIn("via", d.PROBE_ROUTE_ADD)
         self.assertIn("192.0.2.1/32", d.PROBE_ROUTE_DEL)
@@ -2021,20 +2085,20 @@ class ControlPlaneSteps(unittest.TestCase):
         self.assertEqual([n for n, _ in drill.tls if n not in ("localhost", "rikurisetup.local")], [])
 
     def test_the_probe_route_is_removed_even_when_the_check_fails(self):
-        drill, results = self.results(answers={"cat /dev/vcs2": TTY2_NONE_YET})
+        drill, results = self.results(answers={"cat /dev/vcs1": TTY1_NONE_YET})
         self.assertFalse(results["the claim screen shows the node's address"])
         self.assertEqual(drill.commands.count(d.PROBE_ROUTE_DEL), 1)
 
     def test_a_screen_still_drawing_is_read_again(self):
-        screens = iter([vcs(), vcs("Rikuri Node"), TTY2])
-        drill, results = self.results(answers={"cat /dev/vcs2": lambda: next(screens)})
+        screens = iter([vcs(), vcs("Rikuri Node"), TTY1])
+        drill, results = self.results(answers={"cat /dev/vcs1": lambda: next(screens)})
         self.assertTrue(results["the claim screen shows the node's address"])
-        self.assertEqual(drill.commands.count("cat /dev/vcs2"), 3)
+        self.assertEqual(drill.commands.count("cat /dev/vcs1"), 3)
 
     def test_the_screen_is_read_a_bounded_number_of_times(self):
-        drill, results = self.results(answers={"cat /dev/vcs2": TTY2_NONE_YET})
+        drill, results = self.results(answers={"cat /dev/vcs1": TTY1_NONE_YET})
         self.assertFalse(results["the claim screen shows the node's address"])
-        self.assertEqual(drill.commands.count("cat /dev/vcs2"), d.SCREEN_READS)
+        self.assertEqual(drill.commands.count("cat /dev/vcs1"), d.SCREEN_READS)
 
     def test_an_https_port_that_does_not_answer_fails_without_raising(self):
         _, results = self.results(with_ca=ConnectionRefusedError(111, "refused"),

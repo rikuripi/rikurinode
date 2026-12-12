@@ -77,7 +77,9 @@ test.describe('the secure page', () => {
     await stubSetup(page, { claimed: false, claim: 'armed', ca_fingerprint_sha256: FINGERPRINT, names: ['rikurisetup.local', '192.168.1.40'] });
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('secure.title'));
-    await expect(page.getByText('Ctrl+Alt+F2')).toBeVisible();
+    await expect(page.getByText(t('secure.check1'))).toBeVisible();
+    // Owner directive 11 (2026-12-11): the node's monitor shows its screen by itself.
+    await expect(page.getByText('Ctrl+Alt')).toHaveCount(0);
     await expect(page.getByText(t('state.armed'))).toBeVisible();
     await expect(page.getByText('rikurisetup.local')).toBeVisible();
     await expect(page.getByText('192.168.1.40')).toBeVisible();

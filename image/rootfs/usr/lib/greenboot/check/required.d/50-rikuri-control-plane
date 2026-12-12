@@ -47,7 +47,7 @@ PLAIN_ADDRESS = ("127.0.0.1", 80)
 LOST_HEADER = "x-rikuri-identity"
 LOST_SAID = ("rikuri-control-plane: the node's identity (its CA) is lost and it serves no pages; "
              "an image cannot restore it, so this boot is not failed. The owner makes a new CA "
-             "at the node's screen (Ctrl+Alt+F2); see journalctl -b -u rikuri-control-plane")
+             "at the node's screen; see journalctl -b -u rikuri-control-plane")
 SERVER_NAME = "localhost"
 REQUEST = b"GET /api/setup HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
 WAIT_S = 120
@@ -61,8 +61,8 @@ NODE_KEY = "/var/lib/rikuri/control-plane/node-key.der"
 REGISTRY = "/var/lib/rikuri/control-plane/household.json"
 KEY_LOST_HEADER = "x-rikuri-node-key"
 KEY_LOST_SAID = ("rikuri-control-plane: the node key is lost or damaged and the node serves no pages; "
-                 "an image cannot restore it, so this boot is not failed. The node's screen "
-                 "(Ctrl+Alt+F2) says what happened; see journalctl -b -u rikuri-control-plane")
+                 "an image cannot restore it, so this boot is not failed. Read the node's screen "
+                 "for what happened; see journalctl -b -u rikuri-control-plane")
 # ring's P-384 PKCS#8 key (185 bytes): this head, the 48-byte private value,
 # this middle, then the 96-byte public point.
 NODE_KEY_HEAD = "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201010430"

@@ -18,7 +18,7 @@ check that the API reports that CA's fingerprint. With a state folder (always
 in --start mode) that CA must also be the one on disk, so a daemon serving
 some other certificate fails.
 
-What it does not see (blind spots): mDNS, the claim screen on tty2, the
+What it does not see (blind spots): mDNS, the claim screen on tty1, the
 systemd units and greenboot checks of the OS image (the image's VM drills
 cover those), a claimed node's signed-in pages, and the degraded answer of a
 node whose identity is lost.

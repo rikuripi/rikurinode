@@ -118,7 +118,8 @@ INSTALLING = "Installing. This takes a few minutes; do not power off."
 FAILED = ("The install failed. The disk may be partly erased; nothing else was changed. "
           "Power off, then start again from the stick.")
 INSTALLED = ("Rikuri Node is installed. This machine powers off in 15 seconds. "
-             "Then remove the USB stick and press the power button to start the node.")
+             "Then remove the USB stick and press the power button to start the node. "
+             "Once it has started, its screen shows everything needed to set it up.")
 POWER_OFF = "Press Enter to power off."
 UNEXPECTED = ("The installer stopped on an unexpected error. If it had not yet said Installing, "
               "nothing was erased; if it had, the disk may be partly erased. "

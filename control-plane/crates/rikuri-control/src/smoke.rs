@@ -11,7 +11,7 @@
 //! require that CA to be the one in the state folder and the one `/api/setup`
 //! reports, so a daemon serving some other certificate fails.
 //!
-//! Blind spots: mDNS, the claim screen on tty2, the units and greenboot
+//! Blind spots: mDNS, the claim screen on tty1, the units and greenboot
 //! checks themselves, a claimed node's signed-in pages.
 //! Record: docs/build-records/2026-12-08-node-smoke.md
 
