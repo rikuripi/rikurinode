@@ -219,7 +219,8 @@ class LostIdentity(unittest.TestCase):
         code, out, _, asks = self.run_main([FileNotFoundError(2, "no CA")], [lost()])
         self.assertEqual((code, len(asks)), (0, 1))
         self.assertIn("identity", out)
-        self.assertIn("Ctrl+Alt+F2", out)
+        self.assertIn("the node's screen", out)
+        self.assertNotIn("Ctrl+Alt", out)   # owner directive 11: the monitor shows it by itself
 
     def test_the_header_is_read_in_any_case(self):
         code, _, _, _ = self.run_main([FileNotFoundError(2, "no CA")],
@@ -308,7 +309,8 @@ class LostNodeKey(unittest.TestCase):
         code, out, asks = self.run_main([key_lost()])
         self.assertEqual((code, len(asks)), (0, 1))
         self.assertIn("node key", out)
-        self.assertIn("Ctrl+Alt+F2", out)
+        self.assertIn("the node's screen", out)
+        self.assertNotIn("Ctrl+Alt", out)   # owner directive 11: the monitor shows it by itself
 
     def test_the_answer_with_a_whole_key_on_disk_fails(self):
         code, out, asks = self.run_main([key_lost()], wrong=False)

@@ -54,7 +54,9 @@ async fn while_the_identity_is_lost_every_answer_says_so_and_nothing_else() {
         assert_eq!(reply.header(identity::HEADER), Some("lost"));
         assert_eq!(reply.header("cache-control"), Some("no-store"));
         assert!(reply.body.contains("certificate"), "{}", reply.body);
-        assert!(reply.body.contains("Ctrl+Alt+F2"), "{}", reply.body);
+        // Owner directive 11 (2026-12-11): the screen is what the monitor shows.
+        assert!(reply.body.contains("the node's screen"), "{}", reply.body);
+        assert!(!reply.body.contains("Ctrl+Alt"), "{}", reply.body);
         assert!(!reply.body.contains("BEGIN CERTIFICATE"), "{}", reply.body);
     }
     assert!(identity::is_marked(&dir), "the claim screen is told");

@@ -70,6 +70,8 @@ SMOKE_TIMER_WANTS = "usr/lib/systemd/system/timers.target.wants/rikuri-smoke.tim
 CP_USER = "usr/lib/sysusers.d/rikuri-control-plane.conf"
 TTY2_MASKS = ("usr/lib/systemd/system/getty@tty2.service", "usr/lib/systemd/system/autovt@tty2.service",
               "usr/lib/systemd/system/kmsconvt@tty2.service")
+TTY1_MASKS = ("usr/lib/systemd/system/getty@tty1.service", "usr/lib/systemd/system/autovt@tty1.service",
+              "usr/lib/systemd/system/kmsconvt@tty1.service")
 FIREWALL_POLICY = "usr/lib/firewalld/policies/rikuri-node.xml"
 CP_REQUIRED = "usr/lib/greenboot/check/required.d/50-rikuri-control-plane"
 # systemd-resolved answers LLMNR on 5355 by default; the node turns it off (owner, 2026-11-06).
@@ -210,7 +212,7 @@ class Root:
             self.link(CP_WANTS, "../rikuri-control-plane.service")
             self.link(SCREEN_WANTS, "../rikuri-claim-screen.service")
             self.link(SMOKE_TIMER_WANTS, "../rikuri-smoke.timer")
-            for rel in TTY2_MASKS:
+            for rel in TTY1_MASKS + TTY2_MASKS:
                 self.link(rel, "/dev/null")
         if os.path.exists(os.path.join(HERE, "..", "rootfs", NO_LLMNR)):
             self.write_bytes(NO_LLMNR, shipped_file(NO_LLMNR))
@@ -1407,12 +1409,12 @@ class ControlPlane(unittest.TestCase):
                 self.assertTrue(any("overrides the unit" in f for f in self.found()), self.found())
                 os.remove(os.path.join(self.root.path, rel))
 
-    # --- the claim screen: tty2, the same user, no capability, no traffic ----
-    def test_the_shipped_claim_screen_takes_tty2_as_the_service_user(self):
+    # --- the claim screen: tty1, the same user, no capability, no traffic ----
+    def test_the_shipped_claim_screen_takes_tty1_as_the_service_user(self):
         keys = cir.SCREEN_KEYS["[Service]"]
         self.assertEqual(keys["ExecStart"], "/" + CP_BIN + " claim-screen")
         self.assertEqual(keys["User"], "rikuri-control")
-        self.assertEqual(keys["TTYPath"], "/dev/tty2")
+        self.assertEqual(keys["TTYPath"], "/dev/tty1")
         self.assertEqual(keys["StandardInput"], "tty")
         self.assertEqual(keys["StandardOutput"], "tty")
         self.assertEqual(keys["CapabilityBoundingSet"], "")
@@ -1425,7 +1427,7 @@ class ControlPlane(unittest.TestCase):
     def test_the_claim_screen_is_a_closed_world(self):
         good = shipped_file(SCREEN_UNIT).decode("ascii")
         for old, new, why in (
-                ("TTYPath=/dev/tty2", "TTYPath=/dev/tty1", "the login's console"),
+                ("TTYPath=/dev/tty1", "TTYPath=/dev/tty2", "not the console the monitor shows"),
                 ("IPAddressDeny=any\n", "", "traffic allowed"),
                 ("CapabilityBoundingSet=\n", "CapabilityBoundingSet=CAP_NET_RAW\n", "a capability"),
                 ("User=rikuri-control\n", "", "as root"),
@@ -1495,10 +1497,17 @@ class ControlPlane(unittest.TestCase):
         self.root.write("etc/systemd/system/rikuri-smoke.service.d/50-x.conf", "[Service]\nUser=root\n")
         self.assertFinds("etc/systemd/system/rikuri-smoke.service.d: overrides the unit")
 
-    def test_no_login_may_take_tty2(self):
+    def test_the_shipped_root_masks_every_login_on_the_screens_consoles(self):
+        for rel in TTY1_MASKS + TTY2_MASKS:
+            with self.subTest(rel=rel):
+                self.assertEqual(os.readlink(os.path.join(HERE, "..", "rootfs", rel)), "/dev/null")
+
+    def test_no_login_may_take_tty1_or_tty2(self):
         # The kmscon lesson (docs/build-records/2026-11-04-installer-kmscon.md): a login
-        # started on the claim screen's console would hang it up.
-        for rel in TTY2_MASKS:
+        # started on the claim screen's console (tty1, owner directive 11, 2026-12-11)
+        # would hang it up; tty2, where the screen used to be, stays without one too.
+        self.assertEqual(sorted(cir.SCREEN_TTY_MASKS), sorted(TTY1_MASKS + TTY2_MASKS))
+        for rel in TTY1_MASKS + TTY2_MASKS:
             with self.subTest(rel=rel):
                 self.root.remove(rel)
                 self.assertFinds(rel + ": not masked")

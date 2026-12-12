@@ -931,8 +931,9 @@ mod tests {
             for line in text.lines() {
                 assert!(line.len() <= 80, "{} columns: {line}", line.len());
             }
-            // kmscon on tty1 switches only on Ctrl+Alt+Fn; the kernel on tty2 on both.
-            assert!(text.contains("Ctrl+Alt+F1"), "{text}");
+            // The screen is tty1, what the monitor shows by itself (owner
+            // directive 11, 2026-12-11): no key combination to go anywhere.
+            assert!(!text.contains("Ctrl+Alt"), "{text}");
         }
     }
 
@@ -1254,7 +1255,7 @@ mod tests {
         for text in [left, failed] {
             assert!(text.is_ascii(), "{text}");
             assert!(text.lines().all(|l| l.len() <= 80), "{text}");
-            assert!(text.contains("Ctrl+Alt+F1"), "{text}");
+            assert!(!text.contains("Ctrl+Alt"), "{text}");
         }
     }
 
