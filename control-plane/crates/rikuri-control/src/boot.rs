@@ -118,6 +118,14 @@ impl BootError {
             _ => None,
         }
     }
+
+    /// What is wrong, if the node key is lost or damaged (household task 3,
+    /// closing task 2's flagged concern 2): the daemon then serves
+    /// `key_lost`'s answer instead of stopping.
+    pub fn node_key_lost(&self) -> Option<String> {
+        // RED STUB: never its own case.
+        None
+    }
 }
 
 impl From<StateError> for BootError {

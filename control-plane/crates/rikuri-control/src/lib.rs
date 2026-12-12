@@ -28,6 +28,7 @@ pub mod join_desk;
 pub mod join_host;
 pub mod join_link;
 pub mod join_wire;
+pub mod key_lost;
 pub mod limiter;
 pub mod listen;
 pub mod message;
