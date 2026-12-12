@@ -201,10 +201,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(matches!(ticket.screen.recv().await, Some(Screen::Check(_))));
-        assert_eq!(ticket.screen.recv().await, Some(Screen::Proven));
+        assert!(matches!(next(&mut ticket).await, Some(Screen::Check(_))));
+        assert_eq!(next(&mut ticket).await, Some(Screen::Proven));
         assert_eq!(
-            ticket.screen.recv().await,
+            next(&mut ticket).await,
             Some(Screen::Joined(added.as_str().to_owned()))
         );
         // Installed on the new node: the host's CA, owner and registry.
@@ -258,19 +258,81 @@ mod tests {
         .await;
         assert!(host_result.is_err());
         drop(tls_stream);
-        assert!(matches!(ticket.screen.recv().await, Some(Screen::Check(_))));
-        assert_eq!(ticket.screen.recv().await, Some(Screen::Proven));
-        match tokio::time::timeout(std::time::Duration::from_secs(10), ticket.screen.recv())
-            .await
-            .ok()
-            .flatten()
-        {
+        assert!(matches!(next(&mut ticket).await, Some(Screen::Check(_))));
+        assert_eq!(next(&mut ticket).await, Some(Screen::Proven));
+        match next(&mut ticket).await {
             Some(Screen::Refused(why)) => assert!(!why.is_empty()),
             other => panic!("expected a refusal on the screen, got {other:?}"),
         }
         assert!(!rikuri_control::owner::exists(
             &StateDir::open(&node.scratch.0).unwrap()
         ));
+        node.stop().await;
+    }
+
+    /// The screen's next line, or `None` after 15 s: a line that never
+    /// comes fails the test rather than hanging it.
+    async fn next(ticket: &mut rikuri_control::join_desk::Ticket) -> Option<Screen> {
+        tokio::time::timeout(std::time::Duration::from_secs(15), ticket.screen.recv())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// An install cut part way (here the registry, the last write, cannot be
+    /// written) is forgotten at once: no mark, no owner, not the host's CA
+    /// left behind, and the screen says why.
+    #[tokio::test]
+    async fn a_cut_install_is_forgotten_at_once_and_shown_on_the_screen() {
+        use rikuri_control::hostname::NodeName;
+        use rikuri_control::state::StateDir;
+        use rikuri_control::{household, join_household, node_id, owner, tls};
+
+        let host_scratch = super::common::Scratch::new();
+        let hb = super::common::boot_only(&host_scratch);
+        let host = StateDir::open(&host_scratch.0).unwrap();
+        owner::set_password(&host, "correct horse battery", 1_800_000_000).unwrap();
+        let host_uuid = node_id::ensure(&host, 1_800_000_000).unwrap();
+        let host_key = hb.node_key.public().to_vec();
+        drop(hb);
+
+        let node = Node::start().await;
+        let dir = StateDir::open(&node.scratch.0).unwrap();
+        // The registry's temporary file points into a folder that does not
+        // exist: its write fails after the CA and the owner were written.
+        std::os::unix::fs::symlink(
+            node.scratch.0.join("no-such-folder").join("x"),
+            dir.path(&format!("{}.tmp", household::FILE)),
+        )
+        .unwrap();
+        let mut ticket = node.desk.arm().unwrap();
+        let code = code_of(&ticket.screen.recv().await.unwrap());
+        let mut tls_stream = connect(node.https).await.unwrap();
+        let key = host_join(&mut tls_stream, &code).await.unwrap();
+        let my_name = NodeName::parse("kitchen").unwrap();
+        let host_result = join_household::host_transfer(
+            &mut tls_stream,
+            &key,
+            &host,
+            &host_uuid,
+            &host_key,
+            &my_name,
+        )
+        .await;
+        assert!(host_result.is_err());
+        drop(tls_stream);
+        assert!(matches!(next(&mut ticket).await, Some(Screen::Check(_))));
+        assert_eq!(next(&mut ticket).await, Some(Screen::Proven));
+        match next(&mut ticket).await {
+            Some(Screen::Refused(why)) => assert!(!why.is_empty()),
+            other => panic!("expected a refusal on the screen, got {other:?}"),
+        }
+        assert!(!dir.exists(join_household::JOINING));
+        assert!(!owner::exists(&dir));
+        assert_ne!(
+            dir.read(tls::CA_CERT).unwrap(),
+            host.read(tls::CA_CERT).unwrap()
+        );
         node.stop().await;
     }
 }
