@@ -12,6 +12,7 @@ use std::os::unix::net::UnixStream;
 use crate::claim::{self, Code};
 use crate::identity;
 use crate::join_desk;
+use crate::key_lost;
 use crate::owner;
 use crate::pass;
 use crate::random;
@@ -70,7 +71,10 @@ pub enum JoinOutcome {
 /// around it aside) on a node with no owner and its identity whole. On a
 /// claimed node it stays what any line is there: Enter.
 pub fn wants_join(dir: &StateDir, typed: &str) -> bool {
-    typed.trim().eq_ignore_ascii_case("join") && !identity_lost(dir) && !owner::exists(dir)
+    typed.trim().eq_ignore_ascii_case("join")
+        && !identity_lost(dir)
+        && node_key_lost(dir).is_none()
+        && !owner::exists(dir)
 }
 
 /// What the screen shows after one line from the join desk. A check or an
@@ -146,6 +150,9 @@ pub fn initial(dir: &StateDir) -> Shown {
     if identity_lost(dir) {
         return Shown::IdentityLost;
     }
+    if let Some(wrong) = node_key_lost(dir) {
+        return Shown::NodeKeyLost(wrong);
+    }
     if owner::exists(dir) {
         Shown::Claimed
     } else {
@@ -173,6 +180,11 @@ pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
 /// CA. Otherwise the line is Enter, whatever it says.
 pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
     if !identity_lost(dir) {
+        // Household task 3: with the node key lost or damaged, nothing
+        // typed arms anything.
+        if let Some(wrong) = node_key_lost(dir) {
+            return Shown::NodeKeyLost(wrong);
+        }
         return press_enter(dir, now_unix);
     }
     if !typed.trim().eq_ignore_ascii_case("new") {
@@ -191,6 +203,19 @@ pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
 /// The daemon has marked the identity lost and the CA is not whole yet.
 fn identity_lost(dir: &StateDir) -> bool {
     identity::is_marked(dir) && tls::ca_problem(dir).is_ok_and(|problem| problem.is_some())
+}
+
+/// What is wrong, if the daemon has marked the node key lost and it is still
+/// lost or damaged (household task 3).
+fn node_key_lost(dir: &StateDir) -> Option<String> {
+    if !key_lost::is_marked(dir) {
+        return None;
+    }
+    // A folder that cannot be read is shown, never taken for a whole key.
+    match key_lost::problem(dir) {
+        Ok(wrong) => wrong,
+        Err(e) => Some(format!("the node key could not be checked: {e}")),
+    }
 }
 
 pub fn ca_fingerprint(dir: &StateDir) -> Fingerprint {
@@ -787,6 +812,21 @@ mod tests {
             assert_eq!(crate::pass::load(&dir).unwrap(), None, "no pass armed");
             assert!(!dir.exists(crate::node_key::FILE), "no key made");
         }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_shown_never_taken_for_a_whole_key() {
+        let (scratch, dir) = open();
+        crate::key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
+        std::fs::create_dir(scratch.0.join(crate::household::FILE)).unwrap();
+        let Shown::NodeKeyLost(wrong) = initial(&dir) else {
+            panic!("an unreadable registry was taken for a whole key");
+        };
+        assert!(
+            wrong.starts_with("the node key could not be checked: "),
+            "{wrong}"
+        );
+        assert!(!wants_join(&dir, "JOIN"));
     }
 
     #[test]
