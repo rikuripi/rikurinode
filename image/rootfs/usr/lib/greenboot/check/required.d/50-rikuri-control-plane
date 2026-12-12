@@ -21,8 +21,14 @@ passes, with a message: no rollback can bring the CA back, and an image older
 than that change would make a new CA silently. The missing file is checked
 here, so an image cannot claim a lost identity while its CA is on disk. The
 owner makes the new CA at the node's screen.
+
+Likewise a node whose node key is lost (missing while household.json exists)
+or damaged (not the shape ring writes) serves no HTTPS and answers 503 on the
+plain port with `x-rikuri-node-key: lost`; that passes, with a message, only
+when the files show the problem.
 Records: docs/build-records/2026-11-06-5c1-control-plane-on-node.md,
-docs/build-records/2026-12-04-ca-never-silently.md
+docs/build-records/2026-12-04-ca-never-silently.md,
+docs/build-records/2026-12-11-household-t3-join.md
 """
 from __future__ import annotations
 
@@ -53,6 +59,9 @@ WHY = "the node cannot be set up or managed; see journalctl -b -u rikuri-control
 NODE_KEY = "/var/lib/rikuri/control-plane/node-key.der"
 REGISTRY = "/var/lib/rikuri/control-plane/household.json"
 KEY_LOST_HEADER = "x-rikuri-node-key"
+KEY_LOST_SAID = ("rikuri-control-plane: the node key is lost or damaged and the node serves no pages; "
+                 "an image cannot restore it, so this boot is not failed. The node's screen "
+                 "(Ctrl+Alt+F2) says what happened; see journalctl -b -u rikuri-control-plane")
 # ring's P-384 PKCS#8 key (185 bytes): this head, the 48-byte private value,
 # this middle, then the 96-byte public point.
 NODE_KEY_HEAD = "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201010430"
@@ -60,8 +69,16 @@ NODE_KEY_MIDDLE = "a16403620004"
 
 
 def node_key_wrong() -> bool:
-    """RED STUB: never wrong."""
-    return False
+    """Whether the node key is lost (missing while a household registry
+    exists) or damaged (not the shape ring writes). The daemon checks the key
+    itself; this reads the files so an image cannot claim a lost key."""
+    try:
+        with open(NODE_KEY, "rb") as f:
+            key = f.read(MAX_BYTES)
+    except FileNotFoundError:
+        return os.path.exists(REGISTRY)
+    head, middle = bytes.fromhex(NODE_KEY_HEAD), bytes.fromhex(NODE_KEY_MIDDLE)
+    return not (len(key) == 185 and key.startswith(head) and key[83:89] == middle)
 
 
 def verdict(raw: bytes):
@@ -100,15 +117,15 @@ def attempt() -> bytes:
     return b"".join(chunks)
 
 
-def lost_verdict(raw: bytes) -> bool:
-    """Whether `raw` is the lost-identity answer: a 503 with LOST_HEADER `lost`."""
+def lost_verdict(raw: bytes, header: str = LOST_HEADER) -> bool:
+    """Whether `raw` is a lost answer: a 503 with `header` `lost`."""
     head = raw.partition(b"\r\n\r\n")[0].split(b"\r\n")
     status = head[0].split(b" ")
     if len(status) < 2 or not status[0].startswith(b"HTTP/") or status[1] != b"503":
         return False
     for line in head[1:]:
         name, _, value = line.partition(b":")
-        if name.strip().lower() == LOST_HEADER.encode() and value.strip() == b"lost":
+        if name.strip().lower() == header.encode() and value.strip() == b"lost":
             return True
     return False
 
@@ -144,6 +161,13 @@ def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout
                 try:
                     if lost_verdict(ask_lost()):
                         print(LOST_SAID, file=out)
+                        return 0
+                except OSError:
+                    pass
+            elif node_key_wrong():
+                try:
+                    if lost_verdict(ask_lost(), KEY_LOST_HEADER):
+                        print(KEY_LOST_SAID, file=out)
                         return 0
                 except OSError:
                     pass

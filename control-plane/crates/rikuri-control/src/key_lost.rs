@@ -30,6 +30,14 @@ pub const MARK: &str = "node-key-lost";
 pub const HEADER: &str = "x-rikuri-node-key";
 pub const EVERY: Duration = Duration::from_secs(5);
 
+/// The shape of the node key file as ring writes it (P-384 PKCS#8), which the
+/// greenboot check uses to tell a damaged key from the files alone: this
+/// many bytes, this head (hex), the 48-byte private value, this middle, then
+/// the 96-byte public point. The image's test compares the check's copy.
+pub const KEY_LEN: usize = 185;
+pub const KEY_HEAD: &str = "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201010430";
+pub const KEY_MIDDLE: &str = "a16403620004";
+
 const SAID: &str = "This node's household key was lost or damaged, so it serves no \
 pages: a new one is never made by itself, because your other nodes know this node \
 by its key. At the node, press Ctrl+Alt+F2 and read its screen.\n";

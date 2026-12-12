@@ -294,6 +294,16 @@ class LostNodeKey(unittest.TestCase):
         self.assertEqual(m.KEY_LOST_HEADER, "x-rikuri-node-key")
         self.assertEqual(len(SHAPED_KEY), 185)
 
+    def test_the_key_shape_is_the_daemons(self):
+        # key_lost.rs's constants, which its tests pin to keys ring made.
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "control-plane", "crates",
+                            "rikuri-control", "src", "key_lost.rs")
+        with open(path) as f:
+            source = f.read()
+        self.assertIn('pub const KEY_HEAD: &str = "%s";' % m.NODE_KEY_HEAD, source)
+        self.assertIn('pub const KEY_MIDDLE: &str = "%s";' % m.NODE_KEY_MIDDLE, source)
+        self.assertIn("pub const KEY_LEN: usize = %d;" % len(SHAPED_KEY), source)
+
     def test_a_lost_node_key_passes_and_says_where_to_look(self):
         code, out, asks = self.run_main([key_lost()])
         self.assertEqual((code, len(asks)), (0, 1))
