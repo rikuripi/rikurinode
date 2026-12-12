@@ -105,6 +105,35 @@ mod tests {
         assert_eq!(err.node_key_lost(), None);
     }
 
+    /// The greenboot check tells a damaged key by the shape ring writes; pin
+    /// that shape to a key this daemon really made.
+    #[test]
+    fn the_greenboot_checks_key_shape_is_the_shape_ring_writes() {
+        const CHECK: &str = include_str!(
+            "../../../../image/rootfs/usr/lib/greenboot/check/required.d/50-rikuri-control-plane"
+        );
+        let quoted = |name: &str| -> String {
+            let line = CHECK
+                .lines()
+                .find(|l| l.starts_with(&format!("{name} = \"")))
+                .unwrap();
+            line.split('"').nth(1).unwrap().to_owned()
+        };
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        for _ in 0..3 {
+            let scratch = Scratch::new();
+            drop(boot_only(&scratch));
+            let der = StateDir::open(&scratch.0)
+                .unwrap()
+                .read(node_key::FILE)
+                .unwrap()
+                .unwrap();
+            assert_eq!(der.len(), 185);
+            assert_eq!(hex(&der[..35]), quoted("NODE_KEY_HEAD"));
+            assert_eq!(hex(&der[83..89]), quoted("NODE_KEY_MIDDLE"));
+        }
+    }
+
     #[test]
     fn a_boot_with_a_whole_key_clears_the_screens_mark() {
         let (scratch, dir, der) = lost_folder();

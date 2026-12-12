@@ -49,6 +49,20 @@ TIMEOUT_S = 10
 MAX_BYTES = 64 * 1024
 WHY = "the node cannot be set up or managed; see journalctl -b -u rikuri-control-plane"
 
+# Household task 3: a lost or damaged node key (the daemon's key_lost.rs).
+NODE_KEY = "/var/lib/rikuri/control-plane/node-key.der"
+REGISTRY = "/var/lib/rikuri/control-plane/household.json"
+KEY_LOST_HEADER = "x-rikuri-node-key"
+# ring's P-384 PKCS#8 key (185 bytes): this head, the 48-byte private value,
+# this middle, then the 96-byte public point.
+NODE_KEY_HEAD = "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201010430"
+NODE_KEY_MIDDLE = "a16403620004"
+
+
+def node_key_wrong() -> bool:
+    """RED STUB: never wrong."""
+    return False
+
 
 def verdict(raw: bytes):
     """(True, None) if `raw` is an HTTP 200 carrying the setup report, else (False, reason)."""
@@ -119,7 +133,7 @@ def ca_incomplete() -> bool:
 
 
 def main(attempt=attempt, sleep=time.sleep, clock=time.monotonic, out=sys.stdout, ask_lost=ask_lost,
-         ca_incomplete=ca_incomplete) -> int:
+         ca_incomplete=ca_incomplete, node_key_wrong=node_key_wrong) -> int:
     start = clock()
     while True:
         try:

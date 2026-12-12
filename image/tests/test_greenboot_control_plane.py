@@ -249,5 +249,107 @@ class LostIdentity(unittest.TestCase):
         self.assertEqual(asks, [])
 
 
+def key_lost(status=503, header=b"x-rikuri-node-key: lost\r\n"):
+    body = b"This node's household key was lost or damaged."
+    return (b"HTTP/1.1 %d Service Unavailable\r\n%scontent-length: %d\r\n\r\n"
+            % (status, header, len(body))) + body
+
+
+# A file shaped as ring writes a P-384 PKCS#8 key, with zero bytes where the
+# private and public values go (no real key is ever committed).
+SHAPED_KEY = (bytes.fromhex(m.NODE_KEY_HEAD) + bytes(48) + bytes.fromhex(m.NODE_KEY_MIDDLE)
+              + bytes(96))
+
+
+class LostNodeKey(unittest.TestCase):
+    """Household task 3 (task 2's flagged concern 2): a node whose node key is
+    lost (a registry exists) or damaged serves no HTTPS and says so on port 80
+    with x-rikuri-node-key. No image can bring the key back, so the check
+    passes and says why, but only when the state folder shows the problem.
+    Record: docs/build-records/2026-12-11-household-t3-join.md"""
+
+    def run_main(self, asked, wrong=True, incomplete=False):
+        now = [0.0]
+        asks = []
+
+        def attempt():
+            raise ConnectionRefusedError(111, "refused")
+
+        def ask_lost():
+            asks.append(now[0])
+            item = asked[min(len(asks), len(asked)) - 1]
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        out = io.StringIO()
+        code = m.main(attempt=attempt, sleep=lambda s: now.__setitem__(0, now[0] + s),
+                      clock=lambda: now[0], out=out, ask_lost=ask_lost, ca_incomplete=lambda: incomplete,
+                      node_key_wrong=lambda: wrong)
+        return code, out.getvalue(), asks
+
+    def test_it_reads_the_nodes_own_files(self):
+        self.assertEqual(m.NODE_KEY, "/var/lib/rikuri/control-plane/node-key.der")
+        self.assertEqual(m.REGISTRY, "/var/lib/rikuri/control-plane/household.json")
+        self.assertEqual(m.KEY_LOST_HEADER, "x-rikuri-node-key")
+        self.assertEqual(len(SHAPED_KEY), 185)
+
+    def test_a_lost_node_key_passes_and_says_where_to_look(self):
+        code, out, asks = self.run_main([key_lost()])
+        self.assertEqual((code, len(asks)), (0, 1))
+        self.assertIn("node key", out)
+        self.assertIn("Ctrl+Alt+F2", out)
+
+    def test_the_answer_with_a_whole_key_on_disk_fails(self):
+        code, out, asks = self.run_main([key_lost()], wrong=False)
+        self.assertEqual((code, asks), (1, []))
+        self.assertIn("journalctl -b -u rikuri-control-plane", out)
+
+    def test_each_answer_counts_only_for_its_own_problem(self):
+        # The identity's answer is no lost node key, and the node key's no lost identity.
+        code, _, _ = self.run_main([lost()])
+        self.assertEqual(code, 1)
+        code, _, _ = self.run_main([key_lost()], wrong=False, incomplete=True)
+        self.assertEqual(code, 1)
+
+    def test_a_503_without_the_mark_is_not_a_lost_node_key(self):
+        for answer in [key_lost(header=b""), key_lost(status=200),
+                       key_lost(header=b"x-rikuri-node-key: fine\r\n"),
+                       key_lost().replace(b"HTTP/1.1", b"XTTP/1.1", 1)]:
+            code, out, _ = self.run_main([answer])
+            self.assertEqual(code, 1, answer)
+            self.assertIn("journalctl -b -u rikuri-control-plane", out)
+
+    def test_the_header_is_read_in_any_case(self):
+        code, _, _ = self.run_main([key_lost(header=b"X-Rikuri-Node-Key: lost\r\n")])
+        self.assertEqual(code, 0)
+
+    def test_node_key_wrong_reads_the_key_and_the_registry(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            key, registry = os.path.join(d, "node-key.der"), os.path.join(d, "household.json")
+            saved = (m.NODE_KEY, m.REGISTRY)
+            try:
+                m.NODE_KEY, m.REGISTRY = key, registry
+
+                def write(path, data):
+                    with open(path, "wb") as f:
+                        f.write(data)
+
+                self.assertFalse(m.node_key_wrong(), "no key and no registry: the boot makes one")
+                write(registry, b"{}")
+                self.assertTrue(m.node_key_wrong(), "lost: a registry and no key")
+                write(key, SHAPED_KEY)
+                self.assertFalse(m.node_key_wrong(), "a key of the right shape")
+                os.remove(registry)
+                self.assertFalse(m.node_key_wrong())
+                for damaged in [b"", b"not a key", SHAPED_KEY[:-1], SHAPED_KEY + b"\0",
+                                b"\0" + SHAPED_KEY[1:], SHAPED_KEY[:83] + b"\0" + SHAPED_KEY[84:]]:
+                    write(key, damaged)
+                    self.assertTrue(m.node_key_wrong(), damaged)
+            finally:
+                m.NODE_KEY, m.REGISTRY = saved
+
+
 if __name__ == "__main__":
     unittest.main()
