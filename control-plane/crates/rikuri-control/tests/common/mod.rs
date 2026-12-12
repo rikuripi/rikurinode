@@ -136,7 +136,10 @@ impl Node {
         };
         // The HTTPS listener as main.rs serves it: the pages, and the join's
         // ALPN protocol handed to the join desk (household task 3).
-        let desk = JoinDesk::new(read_clock);
+        let desk = JoinDesk::for_node(
+            rikuri_control::state::StateDir::open(&scratch.0).unwrap(),
+            read_clock,
+        );
         let api = tokio::spawn(serve_tls_with_join(
             https_listener,
             booted.identity.config.clone(),

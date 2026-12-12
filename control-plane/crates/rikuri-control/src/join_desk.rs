@@ -159,14 +159,25 @@ impl JoinDesk {
     /// The node's desk: as [`JoinDesk::new`], and on a node with an owner
     /// (`owner.json` in `dir`) it arms no code and serves no join.
     pub fn for_node(dir: StateDir, now: fn() -> Option<u64>) -> Arc<JoinDesk> {
-        // RED STUB: the owner is not looked at yet.
-        let _ = dir;
-        Self::new(now)
+        Arc::new(JoinDesk {
+            slot: Mutex::new(None),
+            now,
+            state: Some(dir),
+        })
+    }
+
+    /// Whether the node has an owner. `owner.json` is what makes a node
+    /// claimed (`owner::exists`), as the claim screen reads it.
+    fn claimed(&self) -> bool {
+        self.state.as_ref().is_some_and(crate::owner::exists)
     }
 
     /// A new code for the screen; it replaces any code shown before. The
     /// ticket's first message is the code.
     pub fn arm(self: &Arc<Self>) -> Result<Ticket, DeskError> {
+        if self.claimed() {
+            return Err(DeskError::Claimed);
+        }
         let now = (self.now)().ok_or(DeskError::Clock)?;
         let gate = CodeGate::new(now).map_err(|_| DeskError::Random)?;
         let (tx, rx) = mpsc::unbounded_channel();
@@ -209,6 +220,14 @@ impl JoinDesk {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .ok_or(DeskError::NotArmed)?;
+        // A code armed before the owner claimed the node takes no join.
+        if self.claimed() {
+            let _ = armed
+                .screen
+                .send(Screen::Refused(DeskError::Claimed.to_string()));
+            warn!("join refused: this node already has an owner");
+            return Err(DeskError::Claimed);
+        }
         if armed.busy.swap(true, Ordering::SeqCst) {
             let _ = armed.screen.send(Screen::Refused(
                 "another node tried to join while a join was running: it was refused".to_owned(),

@@ -189,8 +189,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         // The join desk (household task 3): the screen asks it for a join
         // code over a socket in the state folder; a host reaches it on the
         // HTTPS port by the join's ALPN protocol.
-        let desk = join_desk::JoinDesk::new(status::unix_now);
-        let console_socket = join_desk::bind_console(&StateDir::open(&config.state_dir)?)?;
+        // The node's desk: on a node with an owner it arms no code and takes
+        // no join, whatever the screen asks.
+        let desk_dir = StateDir::open(&config.state_dir)?;
+        let console_socket = join_desk::bind_console(&desk_dir)?;
+        let desk = join_desk::JoinDesk::for_node(desk_dir, status::unix_now);
         info!(socket = join_desk::SOCKET, "join desk: the screen's socket");
         tokio::spawn(join_desk::serve_console(
             console_socket,
