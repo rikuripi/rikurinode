@@ -683,12 +683,19 @@ async fn claim_handler(
             // call returns the same one.
             node_id::ensure(&dir, now).map_err(internal)?;
             let owner_in = dir.clone();
-            tokio::task::spawn_blocking(move || {
-                owner::set_password(&owner_in, password.expose_secret(), now)
+            // The first owner only (verifier I1, PR #220): a household
+            // installed while this claim ran made the owner already, and
+            // then this claim sets nothing and opens no session.
+            let first = tokio::task::spawn_blocking(move || {
+                owner::set_first(&owner_in, password.expose_secret(), now)
             })
             .await
             .map_err(internal)?
             .map_err(internal)?;
+            if first == owner::First::AlreadyOwned {
+                warn!(%peer, "claim refused: the node joined a household while the claim ran");
+                return Err(refuse(StatusCode::CONFLICT, "already claimed"));
+            }
             claim::finish(&dir).map_err(internal)?;
             limiter.record_success();
             info!(%peer, "node claimed: the owner's password is set");

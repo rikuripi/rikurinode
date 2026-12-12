@@ -109,7 +109,10 @@ pub fn set_first(dir: &StateDir, password: &str, now_unix: u64) -> Result<First,
 /// Writes `owner` as the first owner: under [`LOCK`], and only if the node
 /// still has no owner.
 pub fn write_first(dir: &StateDir, owner: &OwnerFile) -> Result<First, OwnerError> {
-    // Red (verifier I1): neither locks nor looks; the fix replaces this.
+    let _held = dir.lock(LOCK)?;
+    if exists(dir) {
+        return Ok(First::AlreadyOwned);
+    }
     dir.write_json(FILE, owner)?;
     Ok(First::Set)
 }

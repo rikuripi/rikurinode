@@ -140,7 +140,11 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert_eq!(names(&t.dir), before);
+        // The only new name is the empty lock file the install now takes
+        // with the claim (verifier I1): a lock, never state.
+        let mut after = names(&t.dir);
+        assert!(after.remove(owner::LOCK), "{after:?}");
+        assert_eq!(after, before);
         assert_eq!(t.dir.read(tls::CA_CERT).unwrap(), ca_before);
     }
 

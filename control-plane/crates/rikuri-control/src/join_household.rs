@@ -246,6 +246,10 @@ pub fn install(
 ) -> Result<Registry, TransferError> {
     let failed = |e: StateError| TransferError::Install(e.to_string());
     let _held = dir.lock(INSTALL_LOCK).map_err(failed)?;
+    // The claim's lock too, held to the end: a claim under way finishes its
+    // owner first (and this install then refuses), or waits and then sees
+    // the household's owner (verifier I1, PR #220).
+    let _owner_held = dir.lock(owner::LOCK).map_err(failed)?;
     let registry = check_household(dir, me, my_key, household)?;
     dir.write(JOINING, b"").map_err(failed)?;
     for file in [tls::SERVER_META, tls::SERVER_CERT, tls::SERVER_KEY] {
