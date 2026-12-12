@@ -8,6 +8,7 @@
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,6 +22,7 @@ use tracing::{info, warn};
 use crate::join::{Code, SessionKey};
 use crate::join_link::{self, CONFIRM_TIMEOUT};
 use crate::join_wire::{self, JOIN_ALPN};
+use crate::state::StateDir;
 use crate::trust::{self, Trust};
 
 /// How long connecting and the TLS handshake may take.
@@ -39,8 +41,15 @@ pub enum HostState {
     Check(String),
     /// The owner confirmed; the code is being proven.
     Confirmed,
-    /// The new node accepted the code.
+    /// The new node accepted the code; the household is being sent.
     Proven,
+    /// The new node installed the household and this node lists it as
+    /// joined, under this name.
+    Added(String),
+    /// The household may have reached the new node, but this node does not
+    /// know that it installed it: this node lists it as still joining,
+    /// under `name`; why, in words.
+    Unsure { name: String, why: String },
     /// The attempt ended without joining; why, in words.
     Refused(String),
 }
@@ -129,14 +138,30 @@ struct Attempt {
 
 /// This node's join attempts: at most one at a time.
 pub struct HostJoins {
+    /// This node's state folder: its owner, household CA, node id and key,
+    /// and the registry the new node is written into.
+    dir: StateDir,
+    /// Where this node's own name is read (its first name line).
+    hostname_file: PathBuf,
+    /// The clock, for the node id made at this node's first join.
+    read_clock: fn() -> Option<u64>,
     slot: Mutex<Option<Arc<Attempt>>>,
     /// The latest attempt, followed for the page: running or ended.
     last: Mutex<Option<watch::Receiver<HostState>>>,
 }
 
 impl HostJoins {
-    pub fn new() -> Arc<HostJoins> {
+    /// The join attempts of the node whose state folder is `dir` and whose
+    /// name is read from `hostname_file`.
+    pub fn for_node(
+        dir: StateDir,
+        hostname_file: PathBuf,
+        read_clock: fn() -> Option<u64>,
+    ) -> Arc<HostJoins> {
         Arc::new(HostJoins {
+            dir,
+            hostname_file,
+            read_clock,
             slot: Mutex::new(None),
             last: Mutex::new(None),
         })

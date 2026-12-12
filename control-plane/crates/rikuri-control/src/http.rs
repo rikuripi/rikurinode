@@ -129,6 +129,7 @@ impl App {
     ) -> Self {
         let mut claim_limiter = Limiter::new(claim::DELAY_AFTER, claim::DELAY_CAP);
         claim_limiter.sync(claim_wrong_tries);
+        let joins = HostJoins::for_node(dir.clone(), hostname_file.clone(), read_clock);
         App(Arc::new(Inner {
             started,
             dir,
@@ -153,7 +154,7 @@ impl App {
                 SIGNIN_DELAY_CAP,
             )),
             grants: Mutex::new(Grants::default()),
-            joins: HostJoins::new(),
+            joins,
         }))
     }
 
@@ -1132,6 +1133,8 @@ enum JoinReport {
     Check { check: String },
     Confirmed,
     Proven,
+    Added { name: String },
+    Unsure { name: String, why: String },
     Refused { why: String },
 }
 
@@ -1189,6 +1192,8 @@ async fn join_state(
         Some(HostState::Check(check)) => JoinReport::Check { check },
         Some(HostState::Confirmed) => JoinReport::Confirmed,
         Some(HostState::Proven) => JoinReport::Proven,
+        Some(HostState::Added(name)) => JoinReport::Added { name },
+        Some(HostState::Unsure { name, why }) => JoinReport::Unsure { name, why },
         Some(HostState::Refused(why)) => JoinReport::Refused { why },
     })
 }
