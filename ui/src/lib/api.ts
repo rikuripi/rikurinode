@@ -224,6 +224,17 @@ export function parseJoin(value: unknown): JoinReport | null {
       const why = v['why'];
       return typeof why === 'string' && why.trim() !== '' ? { state: 'refused', why } : null;
     }
+    case 'added': {
+      const name = v['name'];
+      return typeof name === 'string' && name.trim() !== '' && Object.keys(v).length === 2 ? { state: 'added', name } : null;
+    }
+    case 'unsure': {
+      const name = v['name'];
+      const why = v['why'];
+      return typeof name === 'string' && name.trim() !== '' && typeof why === 'string' && why.trim() !== ''
+        ? { state: 'unsure', name, why }
+        : null;
+    }
     default:
       return null;
   }

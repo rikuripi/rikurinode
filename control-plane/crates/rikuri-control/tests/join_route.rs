@@ -19,7 +19,7 @@ mod tests {
     use rikuri_control::join_host::{TargetError, parse_target};
     use serde_json::{Value, json};
 
-    use super::common::{Node, PASSWORD, Req, claim, ok};
+    use super::common::{Node, PASSWORD, Req, claim, hostname_file, ok};
 
     const JOIN: &str = "/api/household/join";
     const ANSWER: &str = "/api/household/join/answer";
@@ -116,9 +116,17 @@ mod tests {
         node.https.to_string()
     }
 
+    /// A node with a name of its own (part 5c: a host lists itself in the
+    /// household under it; without one it adds no node).
+    async fn named_host() -> Node {
+        let host = Node::start().await;
+        std::fs::write(hostname_file(&host.scratch), "kitchen\n").unwrap();
+        host
+    }
+
     #[tokio::test]
     async fn the_owner_adds_a_node_through_the_page() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         assert_eq!(state(&host, &owner).await, json!({ "state": "idle" }));
@@ -138,18 +146,27 @@ mod tests {
 
         let answered = answer(&host, &owner, true).await;
         assert_eq!(answered.status, 204, "{}", answered.body);
-        let end = state_past(&host, &owner, &["check", "confirmed"]).await;
-        assert_eq!(end, json!({ "state": "proven" }));
+        let end = state_past(&host, &owner, &["check", "confirmed", "proven"]).await;
+        assert_eq!(end["state"], "added", "{end}");
+        let name = end["name"].as_str().unwrap().to_owned();
         assert_eq!(ticket.screen.recv().await.unwrap(), Screen::Proven);
+        // No system bus here: the new node joined but keeps its name.
+        match ticket.screen.recv().await.unwrap() {
+            Screen::Joined(joined) | Screen::Unnamed(joined, _) => assert_eq!(joined, name),
+            other => panic!("expected the node joined, got {other:?}"),
+        }
         // The end stays readable for the page.
-        assert_eq!(state(&host, &owner).await, json!({ "state": "proven" }));
+        assert_eq!(
+            state(&host, &owner).await,
+            json!({ "state": "added", "name": name })
+        );
         host.stop().await;
         new.stop().await;
     }
 
     #[tokio::test]
     async fn starting_needs_the_password_again_for_this_action() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         let (_ticket, code) = armed(&new).await;
@@ -194,7 +211,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_signed_out_or_forged_request_reaches_nothing() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let owner = owner_of(&host).await;
         assert_eq!(ok(&host, Req::get(JOIN)).await.status, 401);
         let no_csrf = ok(
@@ -210,7 +227,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_check_the_owner_says_differs_adds_nothing() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         let (mut ticket, code) = armed(&new).await;
@@ -238,7 +255,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_wrong_code_is_refused_in_words_on_both_sides() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         let (mut ticket, code) = armed(&new).await;
@@ -265,9 +282,36 @@ mod tests {
         new.stop().await;
     }
 
+    /// A host still under the setup name has no name to list itself under
+    /// in a household: the page gets the refusal in words, and the new node
+    /// is never reached.
+    #[tokio::test]
+    async fn a_host_still_under_the_setup_name_adds_no_node() {
+        let host = Node::start().await;
+        std::fs::write(hostname_file(&host.scratch), "rikurisetup\n").unwrap();
+        let new = Node::start().await;
+        let owner = owner_of(&host).await;
+        let (mut ticket, code) = armed(&new).await;
+        assert_eq!(
+            start(&host, &owner, &address(&new), &code).await.status,
+            202
+        );
+        let end = state_past(&host, &owner, &["connecting"]).await;
+        assert_eq!(
+            end,
+            json!({ "state": "refused", "why": "this node has no name of its own yet: name it on its page first" })
+        );
+        assert!(
+            ticket.screen.try_recv().is_err(),
+            "the new node was reached"
+        );
+        host.stop().await;
+        new.stop().await;
+    }
+
     #[tokio::test]
     async fn an_answer_without_a_check_is_refused() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let owner = owner_of(&host).await;
         let reply = answer(&host, &owner, true).await;
         assert_eq!(reply.status, 409, "{}", reply.body);
@@ -277,7 +321,7 @@ mod tests {
 
     #[tokio::test]
     async fn one_node_is_added_at_a_time() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         let (_ticket, code) = armed(&new).await;
@@ -297,7 +341,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bad_address_or_code_is_refused_before_anything_starts() {
-        let host = Node::start().await;
+        let host = named_host().await;
         let owner = owner_of(&host).await;
         let token = step_up(&host, &owner, "POST", JOIN).await;
         for (address, code, error) in [

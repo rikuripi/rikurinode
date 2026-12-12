@@ -1,9 +1,14 @@
-//! The host's side of a node join (household plan P4, task 3 part 4): one
-//! attempt at a time from this signed-in node to a new node's address, with
-//! the code the owner typed. The attempt connects with the join's TLS client
-//! (offering only the join's ALPN protocol), runs the exchange, and stops at
-//! the 6-digit check until the owner confirms it, says it differs, or five
-//! minutes pass; every refusal ends the attempt with words for the page.
+//! The host's side of a node join (household plan P4, task 3 parts 4 and
+//! 5c): one attempt at a time from this signed-in node to a new node's
+//! address, with the code the owner typed. Before it connects, the attempt
+//! reads this node's own name, node key and id (refused in words without
+//! them); it connects with the join's TLS client (offering only the join's
+//! ALPN protocol), runs the exchange, and stops at the 6-digit check until
+//! the owner confirms it, says it differs, or five minutes pass. After a
+//! proven code it sends the household on the same connection
+//! (`join_household::host_move`): the end is `Added` once the new node said
+//! it installed it, `Refused` when nothing was written for it, and `Unsure`
+//! once this node listed it as still joining but never heard it installed.
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
@@ -17,11 +22,17 @@ use tokio::net::TcpStream;
 use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 use tracing::{info, warn};
 
+use crate::hostname::{self, NodeName};
+use crate::hub;
 use crate::join::{Code, SessionKey};
+use crate::join_household::{self, HostMoveError};
 use crate::join_link::{self, CONFIRM_TIMEOUT};
 use crate::join_wire::{self, JOIN_ALPN};
+use crate::node_id;
+use crate::node_key;
 use crate::state::StateDir;
 use crate::trust::{self, Trust};
 
@@ -227,22 +238,87 @@ impl HostJoins {
 }
 
 async fn run(joins: Arc<HostJoins>, attempt: Arc<Attempt>, target: String, code: Code) {
-    let end = match attempt_join(&attempt, &target, &code).await {
-        Ok(_key) => {
-            info!(%target, "join: the new node accepted the code");
-            HostState::Proven
-        }
-        Err(why) => {
-            warn!(%target, %why, "join: adding the node failed");
-            HostState::Refused(why)
-        }
-    };
+    let end = add(&joins, &attempt, &target, &code).await;
+    match &end {
+        HostState::Added(name) => info!(%target, %name, "join: the node was added"),
+        HostState::Unsure { name, why } => warn!(
+            %target,
+            %name,
+            %why,
+            "join: the household was sent, but the new node never said it installed it; \
+             this node lists it as still joining"
+        ),
+        HostState::Refused(why) => warn!(%target, %why, "join: adding the node failed"),
+        other => warn!(%target, ?other, "join: the attempt ended in a passing state"),
+    }
     // Free the slot before the end is seen, so the page can start again.
     *joins.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
     attempt.state.send_replace(end);
 }
 
-async fn attempt_join(attempt: &Attempt, target: &str, code: &Code) -> Result<SessionKey, String> {
+/// What this node needs to list itself in a household, read before it
+/// connects, so that nothing reaches the new node without it.
+struct Me {
+    uuid: String,
+    key: Vec<u8>,
+    name: NodeName,
+}
+
+fn who_am_i(joins: &HostJoins) -> Result<Me, String> {
+    let no_name = "this node has no name of its own yet: name it on its page first";
+    let text = std::fs::read_to_string(&joins.hostname_file)
+        .map_err(|e| format!("{no_name} (its name could not be read: {e})"))?;
+    let name = hostname::name_in(&text)
+        .filter(|name| name.as_str() != hub::SETUP_HOSTNAME)
+        .ok_or_else(|| no_name.to_owned())?;
+    let key = node_key::load(&joins.dir)
+        .map_err(|e| format!("this node's key cannot be read: {e}"))?
+        .ok_or_else(|| "this node has no node key".to_owned())?;
+    let now = (joins.read_clock)()
+        .ok_or_else(|| "this node's clock cannot be read: no node is added".to_owned())?;
+    let uuid = node_id::ensure(&joins.dir, now)
+        .map_err(|e| format!("this node's id cannot be read or made: {e}"))?;
+    Ok(Me {
+        uuid,
+        key: key.public().to_vec(),
+        name,
+    })
+}
+
+/// The attempt from this node's own name to the new node's answer to the
+/// household: its end state.
+async fn add(joins: &HostJoins, attempt: &Attempt, target: &str, code: &Code) -> HostState {
+    let me = match who_am_i(joins) {
+        Ok(me) => me,
+        Err(why) => return HostState::Refused(why),
+    };
+    let (key, mut tls) = match attempt_join(attempt, target, code).await {
+        Ok(joined) => joined,
+        Err(why) => return HostState::Refused(why),
+    };
+    info!(%target, "join: the new node accepted the code; sending the household");
+    attempt.state.send_replace(HostState::Proven);
+    match join_household::host_move(&mut tls, &key, &joins.dir, &me.uuid, &me.key, &me.name).await {
+        Ok(name) => HostState::Added(name.as_str().to_owned()),
+        Err(HostMoveError {
+            error,
+            pending: None,
+        }) => HostState::Refused(error.to_string()),
+        Err(HostMoveError {
+            error,
+            pending: Some(name),
+        }) => HostState::Unsure {
+            name: name.as_str().to_owned(),
+            why: error.to_string(),
+        },
+    }
+}
+
+async fn attempt_join(
+    attempt: &Attempt,
+    target: &str,
+    code: &Code,
+) -> Result<(SessionKey, TlsStream<TcpStream>), String> {
     let tcp = match timeout(CONNECT_TIMEOUT, TcpStream::connect(target)).await {
         Ok(Ok(tcp)) => tcp,
         Ok(Err(e)) => return Err(format!("could not reach {target}: {e}")),
@@ -264,7 +340,7 @@ async fn attempt_join(attempt: &Attempt, target: &str, code: &Code) -> Result<Se
         return Err(format!("the node at {target} does not take joins"));
     }
     let channel = join_wire::channel(tls.get_ref().1).map_err(|e| e.to_string())?;
-    join_link::host(&mut tls, channel, code, |check| {
+    let key = join_link::host(&mut tls, channel, code, |check| {
         let (tx, rx) = oneshot::channel();
         *attempt.answer.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         attempt
@@ -274,5 +350,6 @@ async fn attempt_join(attempt: &Attempt, target: &str, code: &Code) -> Result<Se
         async move { matches!(timeout(CONFIRM_TIMEOUT, rx).await, Ok(Ok(true))) }
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    Ok((key, tls))
 }

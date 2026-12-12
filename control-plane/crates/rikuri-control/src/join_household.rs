@@ -6,9 +6,9 @@
 //! name it gave; the new node opens it, refuses a malformed one with words,
 //! and takes it only if it has no owner, the CA is a household CA, the
 //! registry passes `household::check` as this node, the name is the
-//! registry's for it and the hash is argon2id. Nothing here writes: the new
-//! node's ordered writes and the calls from the join come with the next
-//! piece, so no behaviour of the node changes yet.
+//! registry's for it and the hash is argon2id. The new node's ordered
+//! writes ([`install`]) and the drivers over the join connection
+//! ([`host_move`], [`joiner_transfer`]) follow.
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
@@ -385,9 +385,66 @@ pub async fn host_transfer<S: AsyncRead + AsyncWrite + Unpin>(
     my_key: &[u8],
     my_name: &NodeName,
 ) -> Result<NodeName, MoveError> {
-    let mut channel = Channel::new(key, Role::Host).map_err(sealed)?;
-    let joiner = join_hello::open_hello(&mut channel, &read_frame(stream).await?)
-        .map_err(MoveError::Hello)?;
+    host_move(stream, key, dir, me, my_key, my_name)
+        .await
+        .map_err(|e| e.error)
+}
+
+/// A host transfer that failed, and whether this node had written the new
+/// node down as pending by then.
+#[derive(Debug)]
+pub struct HostMoveError {
+    pub error: MoveError,
+    /// The name the new node is listed under as still joining, once this
+    /// node wrote it down; from then on the household may have reached the
+    /// new node, and this node cannot know whether it installed it.
+    pub pending: Option<NodeName>,
+}
+
+/// [`host_transfer`], saying how far it got when it failed.
+pub async fn host_move<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    key: &SessionKey,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+    my_name: &NodeName,
+) -> Result<NodeName, HostMoveError> {
+    let before = |error| HostMoveError {
+        error,
+        pending: None,
+    };
+    let mut channel = Channel::new(key, Role::Host).map_err(|e| before(sealed(e)))?;
+    let (joiner, household) = host_admit(stream, &mut channel, dir, me, my_key, my_name)
+        .await
+        .map_err(before)?;
+    let name = household.name.clone();
+    let after = |error| HostMoveError {
+        error,
+        pending: Some(name.clone()),
+    };
+    let message =
+        seal_household(&mut channel, &household).map_err(|e| after(MoveError::Transfer(e)))?;
+    send_frame(stream, &message).await.map_err(after)?;
+    let reply = read_frame(stream).await.map_err(after)?;
+    open_installed(&mut channel, &reply).map_err(|e| after(MoveError::Transfer(e)))?;
+    household::mark_joined(dir, me, my_key, &joiner.uuid).map_err(|e| after(MoveError::Mark(e)))?;
+    Ok(household.name)
+}
+
+/// The host's steps before anything can reach the new node: its hello
+/// read, this node's owner and CA checked, the new node written down as
+/// pending (the last step: on its success the new node is listed).
+async fn host_admit<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    channel: &mut Channel,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+    my_name: &NodeName,
+) -> Result<(join_hello::Joiner, Household), MoveError> {
+    let joiner =
+        join_hello::open_hello(channel, &read_frame(stream).await?).map_err(MoveError::Hello)?;
     let cannot = MoveError::CannotHost;
     let owner = owner::load(dir)
         .map_err(|e| cannot(e.to_string()))?
@@ -408,13 +465,9 @@ pub async fn host_transfer<S: AsyncRead + AsyncWrite + Unpin>(
         ca_key,
         owner,
         registry: admitted.for_joiner,
-        name: admitted.name.clone(),
+        name: admitted.name,
     };
-    let message = seal_household(&mut channel, &household).map_err(MoveError::Transfer)?;
-    send_frame(stream, &message).await?;
-    open_installed(&mut channel, &read_frame(stream).await?).map_err(MoveError::Transfer)?;
-    household::mark_joined(dir, me, my_key, &joiner.uuid).map_err(MoveError::Mark)?;
-    Ok(admitted.name)
+    Ok((joiner, household))
 }
 
 /// The new node's side of the transfer, after it accepted the host's proof

@@ -35,7 +35,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(timer));
 
-  const ended = $derived(report?.state === 'proven' || report?.state === 'refused' || report?.state === 'idle');
+  const ended = $derived(['added', 'unsure', 'refused', 'idle'].includes(report?.state ?? ''));
   const ready = $derived(address.trim() !== '' && code.trim() !== '' && password !== '' && !busy);
   const check = $derived(report?.state === 'check' ? `${report.check.slice(0, 3)} ${report.check.slice(3)}` : '');
 
@@ -50,7 +50,7 @@
     const now = await readJoin();
     if (now.kind === 'refused' && now.status === 401) return location.replace('/signin');
     // An attempt still running is shown again; an ended one, or none, leaves the form.
-    if (now.kind === 'ok' && ['connecting', 'check', 'confirmed'].includes(now.value.state)) {
+    if (now.kind === 'ok' && ['connecting', 'check', 'confirmed', 'proven'].includes(now.value.state)) {
       report = now.value;
       phase = 'running';
       timer = setTimeout(poll, POLL_MS);
@@ -184,7 +184,13 @@
         {:else if report.state === 'confirmed'}
           <p aria-busy="true">{t('add.confirmed')}</p>
         {:else if report.state === 'proven'}
-          <p class="end">{t('add.proven')}</p>
+          <p aria-busy="true">{t('add.proven')}</p>
+        {:else if report.state === 'added'}
+          <p class="end">{t('add.added').replace('{name}', report.name)}</p>
+        {:else if report.state === 'unsure'}
+          <p class="end">{t('add.unsure')}</p>
+          <p>{t('add.unsure_name').replace('{name}', report.name)}</p>
+          <p>{t('add.refused_why').replace('{why}', report.why)}</p>
         {:else if report.state === 'refused'}
           <p class="end">{t('add.refused')}</p>
           <p>{t('add.refused_why').replace('{why}', report.why)}</p>

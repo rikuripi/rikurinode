@@ -919,7 +919,7 @@ test.describe('adding a node', () => {
   const TOKEN = 'step-up-token-for-the-test';
   const GRANTED = { status: 201, body: { token: TOKEN, expires_in_seconds: 300, bound_to: { method: 'POST', path: '/api/household/join' } } };
   const ADDRESS = '192.168.1.23';
-  type Join = { state: string; check?: string; why?: string } | 'unreadable';
+  type Join = { state: string; check?: string; name?: string; why?: string } | 'unreadable';
 
   /** GET /api/household/join answers whatever `now.state` is when asked. */
   async function joinState(page: Page, first: Join): Promise<{ now: Join }> {
@@ -1003,9 +1003,11 @@ test.describe('adding a node', () => {
     join.now = { state: 'confirmed' };
     await expect(page.getByText(t('add.confirmed'))).toBeVisible();
     join.now = { state: 'proven' };
-    // Until the transfer exists, a proven code adds nothing, and the page says so.
     await expect(page.getByText(t('add.proven'))).toBeVisible();
-    expect(t('add.proven')).toContain('not added');
+    // Sending the household is not an end: no "Start again" yet.
+    await expect(page.getByRole('button', { name: t('add.again') })).toHaveCount(0);
+    join.now = { state: 'added', name: 'rikuri02' };
+    await expect(page.getByText(t('add.added').replace('{name}', 'rikuri02'))).toBeVisible();
     await page.getByRole('button', { name: t('add.again') }).click();
     await expect(page.getByLabel(t('add.code'))).toHaveValue('');
     await expect(page.getByLabel(t('add.address'))).toHaveValue(` ${ADDRESS} `);
@@ -1029,7 +1031,26 @@ test.describe('adding a node', () => {
     join.now = { state: 'refused', why: 'the owner said the checks differ' };
     await expect(page.getByText(t('add.refused'))).toBeVisible();
     await expect(page.getByText(t('add.refused_why').replace('{why}', 'the owner said the checks differ'))).toBeVisible();
-    await expect(page.getByText(t('add.proven'))).toHaveCount(0);
+    await expect(page.getByText(t('add.added').replace('{name}', 'rikuri02'))).toHaveCount(0);
+  });
+
+  test('a household sent but never said installed is said as unsure, with the name it is listed under', async ({ page }) => {
+    await api(page, {
+      ...SIGNED_IN,
+      'POST /api/step-up': GRANTED,
+      'POST /api/household/join': { status: 202 },
+      'POST /api/household/join/answer': { status: 204 },
+    });
+    const join = await joinState(page, { state: 'idle' });
+    await page.goto('/add-node');
+    await fill(page);
+    await submit(page).click();
+    join.now = { state: 'unsure', name: 'rikuri02', why: 'the other node closed the connection' };
+    await expect(page.getByText(t('add.unsure'))).toBeVisible();
+    await expect(page.getByText(t('add.unsure_name').replace('{name}', 'rikuri02'))).toBeVisible();
+    await expect(page.getByText(t('add.refused_why').replace('{why}', 'the other node closed the connection'))).toBeVisible();
+    await expect(page.getByText(t('add.refused'), { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: t('add.again') })).toBeVisible();
   });
 
   for (const typed of ['1234567', '123456789', '1234-567', 'abcd-5678', '12345-678']) {

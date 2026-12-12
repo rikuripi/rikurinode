@@ -214,7 +214,10 @@ mod tests {
         assert_eq!(joins.confirm(true).err(), Some(HostError::NoCheck));
         let mut rx = joins.start(target(&node), code.clone()).unwrap();
         assert!(matches!(settled(&mut rx, false).await, HostState::Check(_)));
-        assert_eq!(joins.start(target(&node), code).err(), Some(HostError::Busy));
+        assert_eq!(
+            joins.start(target(&node), code).err(),
+            Some(HostError::Busy)
+        );
         joins.confirm(true).unwrap();
         assert!(matches!(settled(&mut rx, true).await, HostState::Added(_)));
         assert_eq!(joins.confirm(true).err(), Some(HostError::NoCheck));
@@ -407,6 +410,30 @@ mod tests {
         assert_eq!(listed, [("kitchen", false), (name.as_str(), true)]);
         // The new node kept its own owner and CA.
         assert!(owner::verify_password(&dir, "someone else's password").unwrap());
+        node.stop().await;
+    }
+
+    /// A clock that cannot be read refuses before connecting: the node id
+    /// made at the first join needs it (the clock is the composition
+    /// root's, injected here).
+    #[tokio::test]
+    async fn a_host_whose_clock_cannot_be_read_is_refused_before_connecting() {
+        let host = Host::named();
+        let node = Node::start().await;
+        let mut ticket = node.desk.arm().unwrap();
+        let code = code_of(&mut ticket);
+        let joins = HostJoins::for_node(host.dir.clone(), hostname_file(&host.scratch), || None);
+        let mut rx = joins.start(target(&node), code).unwrap();
+        assert_eq!(
+            settled(&mut rx, false).await,
+            HostState::Refused("this node's clock cannot be read: no node is added".to_owned())
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            ticket.screen.try_recv().is_err(),
+            "the new node was reached"
+        );
+        assert_eq!(host.registry(), None);
         node.stop().await;
     }
 
