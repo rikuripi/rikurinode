@@ -1,0 +1,34 @@
++ PROTO_BIND=group sh outer.sh late-conflict
+=== case late-conflict (7.0.0-44-generic; systemd 259 (259.9-0ubuntu0.1))
+resolved.conf.d:
+/run/systemd/resolved.conf.d/90-rikuri-mdns.conf:[Resolve]
+/run/systemd/resolved.conf.d/90-rikuri-mdns.conf:MulticastDNS=yes
+/run/systemd/resolved.conf.d/90-rikuri-no-llmnr.conf:[Resolve]
+/run/systemd/resolved.conf.d/90-rikuri-no-llmnr.conf:LLMNR=no
+resolved pid 22; its UDP 5353 sockets:
+UNCONN 0      0            0.0.0.0:5353      0.0.0.0:*    users:(("systemd-resolve",pid=22,fd=9))
+UNCONN 0      0               [::]:5353         [::]:*    users:(("systemd-resolve",pid=22,fd=10))
+prototype pid 29; log so far:
+21:53:29 bound 224.0.0.251:5353 with SO_REUSEADDR (PROTO_BIND=group), joined 224.0.0.251 on 192.168.77.1
+21:53:29 probe 1 sent
+21:53:29 probe 2 sent
+21:53:29 probe 3 sent
+21:53:29 announced rikuri.local -> 192.168.77.1
+--- after the prototype holds the name, a foreign responder announces it too
+prototype exit 3 (3 = withdrew)
+21:53:29 bound 224.0.0.251:5353 with SO_REUSEADDR (PROTO_BIND=group), joined 224.0.0.251 on 192.168.77.1
+21:53:29 probe 1 sent
+21:53:29 probe 2 sent
+21:53:29 probe 3 sent
+21:53:29 announced rikuri.local -> 192.168.77.1
+21:53:30 announced rikuri.local -> 192.168.77.1
+21:53:30 CONFLICT: 192.168.77.2 also answers for rikuri.local; withdrawing, not renaming
+/home/hermes/wt/rikurinode-household-t4/docs/build-records/evidence/2026-12-12-household-t4-mdns-experiment/run.sh: 96: kill: No such process
+
+--- resolved's log:
+Positive Trust Anchors:
+. IN DS 20326 8 2 e06d44b80b8f1d39a95c0b0d7c65d08458e880409bbc683457104237c7f8ec8d
+. IN DS 38696 8 2 683d2d0acb8c9b712a1948b27f741219298d0a450d612c483af444a4c0fb2b16
+Negative trust anchors: home.arpa 10.in-addr.arpa 16.172.in-addr.arpa 17.172.in-addr.arpa 18.172.in-addr.arpa 19.172.in-addr.arpa 20.172.in-addr.arpa 21.172.in-addr.arpa 22.172.in-addr.arpa 23.172.in-addr.arpa 24.172.in-addr.arpa 25.172.in-addr.arpa 26.172.in-addr.arpa 27.172.in-addr.arpa 28.172.in-addr.arpa 29.172.in-addr.arpa 30.172.in-addr.arpa 31.172.in-addr.arpa 170.0.0.192.in-addr.arpa 171.0.0.192.in-addr.arpa 168.192.in-addr.arpa d.f.ip6.arpa ipv4only.arpa resolver.arpa corp home internal intranet lan local private test
+Using system hostname 'rikuri-exp'.
++ exit 0

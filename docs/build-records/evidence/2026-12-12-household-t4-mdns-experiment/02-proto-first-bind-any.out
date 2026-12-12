@@ -1,0 +1,57 @@
++ PROTO_BIND=any sh outer.sh proto-first
+=== case proto-first (7.0.0-44-generic; systemd 259 (259.9-0ubuntu0.1))
+resolved.conf.d:
+/run/systemd/resolved.conf.d/90-rikuri-mdns.conf:[Resolve]
+/run/systemd/resolved.conf.d/90-rikuri-mdns.conf:MulticastDNS=yes
+/run/systemd/resolved.conf.d/90-rikuri-no-llmnr.conf:[Resolve]
+/run/systemd/resolved.conf.d/90-rikuri-no-llmnr.conf:LLMNR=no
+prototype pid 22; log so far:
+21:52:09 bound 0.0.0.0:5353 with SO_REUSEADDR (PROTO_BIND=any), joined 224.0.0.251 on 192.168.77.1
+21:52:09 probe 1 sent
+21:52:09 probe 2 sent
+21:52:10 probe 3 sent
+21:52:10 announced rikuri.local -> 192.168.77.1
+resolved pid 25; its UDP 5353 sockets:
+UNCONN 0      0            0.0.0.0:5353      0.0.0.0:*    users:(("systemd-resolve",pid=25,fd=9))
+UNCONN 0      0            0.0.0.0:5353      0.0.0.0:*    users:(("python3",pid=22,fd=3))
+UNCONN 0      0               [::]:5353         [::]:*    users:(("systemd-resolve",pid=25,fd=10))
+--- the phone asks (legacy unicast query from an ephemeral port, RFC 6762 §6.7):
+21:52:13 query rikuri-exp.local A --legacy to ('224.0.0.251', 5353)
+21:52:13 ANSWER from 192.168.77.1: rikuri-exp.local A 192.168.77.1 ttl 120
+21:52:15 answers: 1
+exit 0
+21:52:15 query rikuri.local A --legacy to ('224.0.0.251', 5353)
+21:52:15 ANSWER from 192.168.77.1: rikuri.local A 192.168.77.1 ttl 10
+21:52:17 answers: 1
+exit 0
+--- the phone asks (full mDNS query from port 5353, answers multicast):
+21:52:17 query rikuri-exp.local A --mdns to ('224.0.0.251', 5353)
+21:52:17 ANSWER from 192.168.77.1: rikuri-exp.local A 192.168.77.1 ttl 120
+21:52:19 answers: 1
+exit 0
+21:52:19 query rikuri.local A --mdns to ('224.0.0.251', 5353)
+21:52:19 ANSWER from 192.168.77.1: rikuri.local A 192.168.77.1 ttl 120
+21:52:21 answers: 1
+exit 0
+--- a query sent unicast to the node's address, port 5353 (not the group):
+21:52:21 query rikuri-exp.local A --unicast to ('192.168.77.1', 5353)
+21:52:21 ANSWER from 192.168.77.1: rikuri-exp.local A 192.168.77.1 ttl 120
+21:52:23 answers: 1
+exit 0
+--- the prototype's log:
+21:52:09 bound 0.0.0.0:5353 with SO_REUSEADDR (PROTO_BIND=any), joined 224.0.0.251 on 192.168.77.1
+21:52:09 probe 1 sent
+21:52:09 probe 2 sent
+21:52:10 probe 3 sent
+21:52:10 announced rikuri.local -> 192.168.77.1
+21:52:11 announced rikuri.local -> 192.168.77.1
+21:52:15 answered legacy unicast query from ('192.168.77.2', 55642)
+21:52:19 answered mDNS query from ('192.168.77.2', 5353) (multicast)
+--- resolved's log:
+Positive Trust Anchors:
+. IN DS 20326 8 2 e06d44b80b8f1d39a95c0b0d7c65d08458e880409bbc683457104237c7f8ec8d
+. IN DS 38696 8 2 683d2d0acb8c9b712a1948b27f741219298d0a450d612c483af444a4c0fb2b16
+Negative trust anchors: home.arpa 10.in-addr.arpa 16.172.in-addr.arpa 17.172.in-addr.arpa 18.172.in-addr.arpa 19.172.in-addr.arpa 20.172.in-addr.arpa 21.172.in-addr.arpa 22.172.in-addr.arpa 23.172.in-addr.arpa 24.172.in-addr.arpa 25.172.in-addr.arpa 26.172.in-addr.arpa 27.172.in-addr.arpa 28.172.in-addr.arpa 29.172.in-addr.arpa 30.172.in-addr.arpa 31.172.in-addr.arpa 170.0.0.192.in-addr.arpa 171.0.0.192.in-addr.arpa 168.192.in-addr.arpa d.f.ip6.arpa ipv4only.arpa resolver.arpa corp home internal intranet lan local private test
+Using system hostname 'rikuri-exp'.
+mDNS-IPv4: There appears to be another mDNS responder running, or previously systemd-resolved crashed with some outstanding transfers.
++ exit 0

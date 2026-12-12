@@ -1,0 +1,73 @@
++ PROTO_BIND=group sh outer.sh resolved-first
+=== case resolved-first (7.0.0-44-generic; systemd 259 (259.9-0ubuntu0.1))
+resolved.conf.d:
+/run/systemd/resolved.conf.d/90-rikuri-mdns.conf:[Resolve]
+/run/systemd/resolved.conf.d/90-rikuri-mdns.conf:MulticastDNS=yes
+/run/systemd/resolved.conf.d/90-rikuri-no-llmnr.conf:[Resolve]
+/run/systemd/resolved.conf.d/90-rikuri-no-llmnr.conf:LLMNR=no
+resolved pid 22; its UDP 5353 sockets:
+UNCONN 0      0            0.0.0.0:5353      0.0.0.0:*    users:(("systemd-resolve",pid=22,fd=9))
+UNCONN 0      0               [::]:5353         [::]:*    users:(("systemd-resolve",pid=22,fd=10))
+prototype pid 29; log so far:
+21:52:39 bound 224.0.0.251:5353 with SO_REUSEADDR (PROTO_BIND=group), joined 224.0.0.251 on 192.168.77.1
+21:52:39 probe 1 sent
+21:52:39 probe 2 sent
+21:52:40 probe 3 sent
+21:52:40 announced rikuri.local -> 192.168.77.1
+--- the phone asks (legacy unicast query from an ephemeral port, RFC 6762 §6.7):
+21:52:41 query rikuri-exp.local A --legacy to ('224.0.0.251', 5353)
+21:52:41 ANSWER from 192.168.77.1: rikuri-exp.local A 192.168.77.1 ttl 120
+21:52:43 answers: 1
+exit 0
+21:52:43 query rikuri.local A --legacy to ('224.0.0.251', 5353)
+21:52:43 ANSWER from 192.168.77.1: rikuri.local A 192.168.77.1 ttl 10
+21:52:45 answers: 1
+exit 0
+--- the phone asks (full mDNS query from port 5353, answers multicast):
+21:52:45 query rikuri-exp.local A --mdns to ('224.0.0.251', 5353)
+21:52:45 ANSWER from 192.168.77.1: rikuri-exp.local A 192.168.77.1 ttl 120
+21:52:47 answers: 1
+exit 0
+21:52:47 query rikuri.local A --mdns to ('224.0.0.251', 5353)
+21:52:47 ANSWER from 192.168.77.1: rikuri.local A 192.168.77.1 ttl 120
+21:52:49 answers: 1
+exit 0
+--- the node itself resolves rikuri.local through resolved (varlink):
+Method call io.systemd.Resolve.ResolveHostname() failed: io.systemd.Resolve.MaxAttemptsReached
+exit 1
+--- a query sent unicast to the node's address, port 5353 (not the group):
+21:52:57 query rikuri.local A --unicast to ('192.168.77.1', 5353)
+21:52:59 answers: 0
+exit 1
+21:52:59 query rikuri-exp.local A --unicast to ('192.168.77.1', 5353)
+21:52:59 ANSWER from 192.168.77.1: rikuri-exp.local A 192.168.77.1 ttl 120
+21:53:01 answers: 1
+exit 0
+--- goodbye on stop: the phone listens while the prototype is stopped
+prototype exit 0
+21:53:01 SEEN from 192.168.77.1: rikuri.local A 192.168.77.1 ttl 0
+--- resolved still answers its own name after the prototype left:
+21:53:03 query rikuri-exp.local A --legacy to ('224.0.0.251', 5353)
+21:53:03 ANSWER from 192.168.77.1: rikuri-exp.local A 192.168.77.1 ttl 120
+21:53:05 answers: 1
+exit 0
+--- the prototype's log:
+21:52:39 bound 224.0.0.251:5353 with SO_REUSEADDR (PROTO_BIND=group), joined 224.0.0.251 on 192.168.77.1
+21:52:39 probe 1 sent
+21:52:39 probe 2 sent
+21:52:40 probe 3 sent
+21:52:40 announced rikuri.local -> 192.168.77.1
+21:52:41 announced rikuri.local -> 192.168.77.1
+21:52:43 answered legacy unicast query from ('192.168.77.2', 34099)
+21:52:47 answered mDNS query from ('192.168.77.2', 5353) (multicast)
+21:52:49 answered mDNS query from ('192.168.77.1', 5353) (multicast)
+21:52:50 answered mDNS query from ('192.168.77.1', 5353) (multicast)
+21:52:52 answered mDNS query from ('192.168.77.1', 5353) (multicast)
+21:53:01 goodbye sent (TTL 0)
+--- resolved's log:
+Positive Trust Anchors:
+. IN DS 20326 8 2 e06d44b80b8f1d39a95c0b0d7c65d08458e880409bbc683457104237c7f8ec8d
+. IN DS 38696 8 2 683d2d0acb8c9b712a1948b27f741219298d0a450d612c483af444a4c0fb2b16
+Negative trust anchors: home.arpa 10.in-addr.arpa 16.172.in-addr.arpa 17.172.in-addr.arpa 18.172.in-addr.arpa 19.172.in-addr.arpa 20.172.in-addr.arpa 21.172.in-addr.arpa 22.172.in-addr.arpa 23.172.in-addr.arpa 24.172.in-addr.arpa 25.172.in-addr.arpa 26.172.in-addr.arpa 27.172.in-addr.arpa 28.172.in-addr.arpa 29.172.in-addr.arpa 30.172.in-addr.arpa 31.172.in-addr.arpa 170.0.0.192.in-addr.arpa 171.0.0.192.in-addr.arpa 168.192.in-addr.arpa d.f.ip6.arpa ipv4only.arpa resolver.arpa corp home internal intranet lan local private test
+Using system hostname 'rikuri-exp'.
++ exit 0
