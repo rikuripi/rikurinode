@@ -232,6 +232,12 @@ mod tests {
         .await
         .expect("the desk never said the node joined");
         assert_eq!(ended, Ended::Joined(added.clone()));
+        // A stop wins when both are ready (twenty tries: an unbiased choice
+        // would pick the join about half the time).
+        for _ in 0..20 {
+            let ended = join_desk::until_joined(node.desk.clone(), async {}).await;
+            assert_eq!(ended, Ended::Stopped);
+        }
         // Started again on the same folder, as the daemon does then: it
         // serves under the household's CA, with a certificate issued by it.
         let old_ca = node.booted.identity.ca_der.clone();

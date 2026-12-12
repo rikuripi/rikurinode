@@ -300,6 +300,8 @@ impl JoinDesk {
             Ok(name) => {
                 let _ = armed.screen.send(Screen::Joined(name.as_str().to_owned()));
                 info!(name = %name.as_str(), "join: this node installed the household");
+                // The daemon starts again under the household's CA.
+                self.joined.send_replace(Some(name.clone()));
                 Ok(name)
             }
             Err(e) => {

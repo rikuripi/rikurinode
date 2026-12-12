@@ -92,6 +92,20 @@ fn run() -> Result<(), Box<dyn Error>> {
     runtime.block_on(async {
         let mut term = signal(SignalKind::terminate())?;
         let mut int = signal(SignalKind::interrupt())?;
+        let (stop, stopped) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = term.recv() => info!("SIGTERM received: stopping"),
+                _ = int.recv() => info!("SIGINT received: stopping"),
+            }
+            let _ = stop.send(true);
+        });
+        let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
+            let _ = rx.changed().await;
+        };
+        // Household task 3, part 5c (a): after this node installs a
+        // household it starts again here, under the household's CA.
+        loop {
         // #186 H8: with its identity lost the node serves no pages and makes
         // no new CA by itself; it waits for the owner's at the claim screen,
         // then boots again.
@@ -122,12 +136,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Some(addr) => Some(TcpListener::bind(addr).await?),
                 None => None,
             };
-            let stop = async {
-                tokio::select! {
-                    _ = term.recv() => info!("SIGTERM received: stopping"),
-                    _ = int.recv() => info!("SIGINT received: stopping"),
-                }
-            };
+            let stop = wait(stopped.clone());
             let dir = StateDir::open(&config.state_dir)?;
             match lost {
                 boot::Lost::Identity(_) => {
@@ -175,17 +184,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             None => None,
         };
 
-        let (stop, stopped) = tokio::sync::watch::channel(false);
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = term.recv() => info!("SIGTERM received: stopping"),
-                _ = int.recv() => info!("SIGINT received: stopping"),
-            }
-            let _ = stop.send(true);
-        });
-        let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
-            let _ = rx.changed().await;
-        };
+        // This start's servers end when the daemon stops or this node joins
+        // a household (`join_desk::until_joined`).
+        let (halt, halted) = tokio::sync::watch::channel(false);
 
         // The certificate follows the node's address (5c.2) and its name
         // (5c.4b-1).
@@ -193,7 +194,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             booted.follower.clone(),
             console::lan_address,
             address::EVERY,
-            wait(stopped.clone()),
+            wait(halted.clone()),
         ));
         // The heartbeat (D22): the next boot dates a power cut from it. It
         // reads the clock through the floor and saves the floor (#186 H6), so
@@ -204,7 +205,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             StateDir::open(&config.state_dir)?,
             move || clock_app.clock_tick(),
             heartbeat::EVERY,
-            wait(stopped.clone()),
+            wait(halted.clone()),
         ));
         // The join desk (household task 3): the screen asks it for a join
         // code over a socket in the state folder; a host reaches it on the
@@ -218,14 +219,23 @@ fn run() -> Result<(), Box<dyn Error>> {
         tokio::spawn(join_desk::serve_console(
             console_socket,
             desk.clone(),
-            wait(stopped.clone()),
+            wait(halted.clone()),
         ));
+        let ended = tokio::spawn({
+            let desk = desk.clone();
+            let stop = wait(stopped.clone());
+            async move {
+                let ended = join_desk::until_joined(desk, stop).await;
+                let _ = halt.send(true);
+                ended
+            }
+        });
         let api = serve_tls_with_join(
             https,
             booted.identity.config.clone(),
             api_router(booted.app.clone()),
             desk,
-            wait(stopped.clone()),
+            wait(halted.clone()),
         );
         match plain {
             Some(listener) => {
@@ -234,13 +244,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let redirect = serve_plain(
                     listener,
                     plain_router(booted.app.clone(), https_bound.port()),
-                    wait(stopped.clone()),
+                    wait(halted.clone()),
                 );
                 tokio::try_join!(api, redirect)?;
             }
             None => api.await?,
         }
-        Ok::<(), Box<dyn Error>>(())
+        match ended.await? {
+            join_desk::Ended::Joined(name) => info!(
+                name = %name.as_str(),
+                "this node joined a household: starting again under the household's CA"
+            ),
+            join_desk::Ended::Stopped => return Ok::<(), Box<dyn Error>>(()),
+        }
+        }
     })?;
     Ok(())
 }
