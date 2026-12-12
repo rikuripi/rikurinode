@@ -84,6 +84,9 @@ pub enum TransferError {
     Malformed(String),
     /// It is well formed, but this node does not take it: why.
     Refused(String),
+    /// Writing the household failed part way: what failed. The mark stays,
+    /// so the next start forgets the folder.
+    Install(String),
 }
 
 impl fmt::Display for TransferError {
@@ -92,6 +95,9 @@ impl fmt::Display for TransferError {
             TransferError::Seal(e) => write!(f, "{e}"),
             TransferError::Malformed(why) => write!(f, "the household's message is refused: {why}"),
             TransferError::Refused(why) => write!(f, "this node does not join: {why}"),
+            TransferError::Install(why) => {
+                write!(f, "this node could not install the household: {why}")
+            }
         }
     }
 }
@@ -205,4 +211,26 @@ pub fn check_household(
         ));
     }
     Ok(registry)
+}
+
+/// In the new node's state folder while it installs a household: written
+/// first and removed last, so an install cut short is seen by the next
+/// start, which forgets the folder ([`finish_join`]).
+pub const JOINING: &str = "joining-household";
+
+/// The new node installs `household` (spec §0c item 5's writes), after
+/// [`check_household`] passed. Not built yet: refuses.
+pub fn install(
+    _dir: &StateDir,
+    _me: &str,
+    _my_key: &[u8],
+    _household: &Household,
+) -> Result<Registry, TransferError> {
+    Err(TransferError::Refused("not built yet".to_owned()))
+}
+
+/// Finishes an install cut short ([`JOINING`] still there); `true` when one
+/// was. Not built yet.
+pub fn finish_join(_dir: &StateDir) -> Result<bool, crate::state::StateError> {
+    Ok(false)
 }
