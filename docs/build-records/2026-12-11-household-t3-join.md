@@ -727,3 +727,37 @@ CI's `Rust mutants (changed lines)` on `9f070b3` ([run 48927382954](https://gith
 | 95v | `read_keys`: `\|\|` → `&&` | Caught | the same |
 | 95w | `read_desk` → `()` | Caught | `the_desk_reader_tags_each_line_then_says_how_the_link_ended_and_stops` |
 | 95x | `read_desk`: `\|\|` → `&&` | Caught | the same |
+
+Part 5c (a), second piece: the daemon starts again under the household's CA after an install (red `b2bcd6a`, green `7b9d941`, test fixed `c50b96a`):
+
+- **What it is:** `JoinDesk::joined()` completes with the household name once this desk installed a household (a `watch` set in `serve_and_join`'s success path, after the screen's line), and `join_desk::until_joined(desk, stop) -> Ended::{Joined(name), Stopped}` waits for either, a stop winning when both are ready (`biased`). `main.rs` now runs the boot and the servers in a loop: the signals feed one `stopped` watch for the whole process; each start has its own `halt`, sent by a task running `until_joined`, and every server of that start (HTTPS, plain, the address follower, the heartbeat, the screen's socket) ends on it; then `Ended::Joined` logs "this node joined a household: starting again under the household's CA" and the loop boots again from disk, while `Ended::Stopped` returns. The match has no wildcard, so no arm can be deleted unseen.
+- **Red** (`b2bcd6a`, the desk never sends it): `safe-run.sh cargo test --locked -p rikuri-control --test join_serve` → `FAILED. 9 passed; 1 failed` (`the_new_node_receives_...` panicked at line 233: "the desk never said the node joined").
+- **Green** (`7b9d941`): `--test join_serve` `ok. 10 passed`, `--test console_join` 11, `--test join_desk` 14; clippy clean. The test now also restarts the node on the same folder after the join (`Node::restart`, as the loop does) and finds it serving under the household's CA: its CA is the host's, not the old one, and a server certificate was issued.
+- Test code changed after the green commit, with its reason: the stop-wins test read `until_joined` with no timeout, so hand mutant 96c (the stop ignored) hung it; it now reads within 5 s. No assertion was loosened.
+- **The real binary, after this change** (`~/.hermes/cache/scratch/t3-sigterm-run.sh`: a fresh state folder, loopback ports, `target/debug/rikuri-control-plane` built at `7b9d941`): `plain: 200`, `https with its CA: 200`, `join.sock present: 1`, `exit code after SIGTERM: 0 (in 8 ms)`; the log has "join desk: the screen's socket" and "SIGTERM received: stopping". The start-again path itself through the real binary needs a host that transfers a household, which is part (b); part 6's recorded two-daemon run is where it is shown.
+
+| # | Mutant of the start-again signal (`rejoin-mutants.sh`, `-cd.sh`; strict, `--test join_serve` unfiltered) | Result | Test that kills it |
+|---|---|---|---|
+| 96a | `joined` never sent | Caught | `the_new_node_receives_the_household_on_the_join_connection` |
+| 96b | `biased` removed (a ready join may win over a ready stop) | Caught | the same (twenty tries with both ready) |
+| 96c | The stop ignored | Caught | `the_desk_says_joined_only_after_an_install_and_a_stop_wins` (after the timeout fix) |
+| 96d | `joined()` completes at once with any name | Caught | the same, and `a_refused_transfer_is_shown_on_the_screen` |
+
+Part 5c (a), third piece: the household name becomes the hostname (`67e8fa1`):
+
+- **What it is:** after an install the desk asks systemd-hostnamed over the system bus for the household name as its static hostname, with the same call and timeout as the rename route during setup (`hostname::set_static_hostname`, the service's own uid). `JoinDesk::for_node` now takes the bus socket (`config.bus_socket` in `main.rs`). Taken: the screen gets `joined <name>` as before. Not taken: the error is logged and the screen gets a new line, `unnamed <name> <why>`, shown as "This node installed the household; its name there is <name>. It could not take that name and keeps its present one: <why>"; the node joined either way and starts again. The node was unclaimed (its hostname the setup name), which is exactly when the rename route renames, so no new authority is used.
+- **The screen after the install:** the daemon's start-again closes the join socket. That close used to show "the control plane closed the join"; after `joined` or `unnamed` the screen now keeps saying the node joined, its last line reads "Press Enter for this node's own screen." (not "stop joining"), and Enter shows the node's own first screen.
+- **Tests** (written with the change in one commit, not red first; the hand mutants below show each assertion fails without its code): `the_new_node_receives_...` now runs systemd-hostnamed's stand-in (`common::bus`, answer `Renamed`) and asserts the one call with the household name and the hostname file after; `a_name_that_cannot_be_taken_is_shown_and_the_node_still_joined` (nothing on the bus socket: `unnamed kitchen <why>`, the hostname file unchanged, the desk still says joined); in `console_join`: the `unnamed` line and its parse (a why is required), the screen after joining with or without the name, and a join closed after an install keeping the joined screen until Enter. Run: `--test join_serve` `ok. 11 passed`, `--test console_join` 14, `--test join_desk` 14, `--test rename` 22, `--lib` `389 passed`; clippy clean.
+
+| # | Mutant of the household name (`name-mutants.sh`; strict, `--test join_serve` or `--test console_join`, unfiltered) | Result | Test that kills it |
+|---|---|---|---|
+| 97a | The name's result ignored | Caught | `a_name_that_cannot_be_taken_is_shown_and_the_node_still_joined` |
+| 97b | The hostname never asked for | Caught | `the_new_node_receives_the_household_on_the_join_connection` |
+| 97c | A name not taken shown as joined | Caught | `a_name_that_cannot_be_taken_...` |
+| 97d | `unnamed` parsed as nothing | Caught | `the_name_not_taken_is_a_line_of_its_own_with_the_name_and_why` |
+| 97e | `unnamed` shown as joined | Survived, then Caught | `the_name_not_taken_reaches_the_join_screen_with_its_reason` (added after) |
+| 97f | The join's close after an install shown as a problem | Caught | the same |
+| 97g | After joining, the last line still says "stop joining" | Caught | `after_joining_the_screen_says_so_with_or_without_the_name` |
+| 97h | The reason not shown | Caught | the same |
+
+Test code changed after `67e8fa1`, with its reason: `the_name_not_taken_reaches_the_join_screen_with_its_reason` was added because 97e survived (the other tests build the outcome directly, not through `on_desk`); `--test console_join` → `ok. 15 passed`. No existing assertion was changed.

@@ -394,6 +394,36 @@ mod tests {
         assert_eq!(Screen::parse("unnamed kitchen"), None, "a why is required");
     }
 
+    // Hand mutant 97e (`unnamed` shown as joined) survived the first tests.
+    #[test]
+    fn the_name_not_taken_reaches_the_join_screen_with_its_reason() {
+        let joining = Shown::Join(JoinView {
+            code: "1234-5678".to_owned(),
+            check: Some("123456".to_owned()),
+            outcome: Some(console::JoinOutcome::Proven),
+        });
+        let shown = console::on_desk(
+            joining,
+            Screen::Unnamed("kitchen".to_owned(), "the bus refused".to_owned()),
+        );
+        let Shown::Join(view) = shown else {
+            panic!("{shown:?}")
+        };
+        assert_eq!(
+            view.outcome,
+            Some(console::JoinOutcome::Unnamed(
+                "kitchen".to_owned(),
+                "the bus refused".to_owned()
+            ))
+        );
+        // With no code on the screen it is a problem, never a join.
+        let lost = console::on_desk(
+            Shown::Prompt,
+            Screen::Unnamed("kitchen".to_owned(), "the bus refused".to_owned()),
+        );
+        assert!(matches!(lost, Shown::JoinProblem(_)), "{lost:?}");
+    }
+
     #[test]
     fn after_joining_the_screen_says_so_with_or_without_the_name() {
         let shown = |outcome: console::JoinOutcome| {
