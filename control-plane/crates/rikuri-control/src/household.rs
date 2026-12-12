@@ -1,15 +1,17 @@
 //! The household registry (household plan P5): every node of the household
 //! with its UUID, name, pinned node key, join number and whether it was
 //! removed, kept in `household.json` and copied to every node. A node-to-node
-//! message is accepted only from a node listed here and not removed, under
-//! the key listed here (`message.rs`).
+//! message is accepted only from a node listed here, not removed and not
+//! pending, under the key listed here (`message.rs`).
 //!
 //! Read only when whole and consistent: a file that does not parse, or lists
 //! a node twice, a join number twice, a key that is not a P-384 point, or
 //! does not list this node under its own key, is an error naming the file,
-//! never an empty household. The daemon makes no registry by itself: one
-//! first exists when the owner starts or joins a household (plan §8 item 3).
-//! Record: docs/build-records/2026-12-11-household-t2-node-key.md
+//! never an empty household. The daemon makes no registry by itself: the
+//! first is written by a host when the owner adds a node (`add_pending`,
+//! household task 3, spec §0c items 3 and 6 of its Build Record).
+//! Record: docs/build-records/2026-12-11-household-t2-node-key.md,
+//! docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
 
@@ -24,8 +26,11 @@ use crate::node_key;
 use crate::state::{StateDir, StateError};
 
 pub const FILE: &str = "household.json";
-/// The registry's format.
-pub const VERSION: u32 = 1;
+/// The registry's format: 2 added `pending`. Format 1 is refused, never
+/// upgraded: no code ever wrote one (no registry existed before task 3).
+pub const VERSION: u32 = 2;
+/// The lock the host's writes of the registry take.
+const LOCK: &str = "household.lock";
 /// More nodes than a household runs: a larger file is refused.
 pub const MAX_NODES: usize = 64;
 
@@ -100,6 +105,7 @@ impl Registry {
         match self.nodes.iter().find(|(member, _)| member.uuid == uuid) {
             None => Err(NotAPeer::Unknown),
             Some((member, _)) if member.removed => Err(NotAPeer::Removed),
+            Some((member, _)) if member.pending => Err(NotAPeer::Pending),
             Some((_, key)) => Ok(key),
         }
     }
@@ -177,6 +183,9 @@ pub fn check(file: RegistryFile, me: &str, my_key: &[u8]) -> Result<Registry, Ho
     if mine.removed {
         return Err(invalid("lists this node as removed".to_owned()));
     }
+    if mine.pending {
+        return Err(invalid("lists this node as pending".to_owned()));
+    }
     Ok(Registry {
         me: me.to_owned(),
         nodes,
@@ -225,27 +234,96 @@ impl fmt::Display for AddError {
 
 impl std::error::Error for AddError {}
 
-/// The host writes `joiner` into its registry as pending (spec §0c item 3).
+/// The host writes `joiner` into its registry as pending (spec §0c item 3),
+/// under the registry's lock: a host with no registry yet first writes
+/// itself as member 1 under `my_name`; a pending entry of the same node (a
+/// join that never finished) is replaced; the name is the lowest free
+/// `rikuriNN` and the join number one past the highest. The registry is
+/// checked before and after; on any refusal or failure the file is left as
+/// it was.
 pub fn add_pending(
-    _dir: &StateDir,
-    _me: &str,
-    _my_key: &[u8],
-    _my_name: &NodeName,
-    _joiner: &Joiner,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+    my_name: &NodeName,
+    joiner: &Joiner,
 ) -> Result<Admitted, AddError> {
-    let _ = join_hello::admit;
-    Err(AddError::Household(invalid("not built yet".to_owned())))
+    let state = |e| AddError::Household(HouseholdError::State(e));
+    let _held = dir.lock(LOCK).map_err(state)?;
+    let mut file = match dir.read_json::<RegistryFile>(FILE).map_err(state)? {
+        Some(file) => {
+            check(file.clone(), me, my_key).map_err(AddError::Household)?;
+            file
+        }
+        None => RegistryFile {
+            version: VERSION,
+            nodes: vec![Member {
+                uuid: me.to_owned(),
+                name: my_name.as_str().to_owned(),
+                key: Base64::encode_string(my_key),
+                joined: 1,
+                removed: false,
+                pending: false,
+            }],
+        },
+    };
+    file.nodes
+        .retain(|member| !(member.pending && member.uuid == joiner.uuid));
+    let name = join_hello::admit(&file.nodes, joiner).map_err(AddError::NotAdmitted)?;
+    let joined = file
+        .nodes
+        .iter()
+        .map(|member| member.joined)
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(|| AddError::Household(invalid("no join number left".to_owned())))?;
+    file.nodes.push(Member {
+        uuid: joiner.uuid.clone(),
+        name: name.as_str().to_owned(),
+        key: Base64::encode_string(&joiner.key),
+        joined,
+        removed: false,
+        pending: true,
+    });
+    check(file.clone(), me, my_key).map_err(AddError::Household)?;
+    dir.write_json(FILE, &file).map_err(state)?;
+    let mut for_joiner = file;
+    if let Some(theirs) = for_joiner.nodes.last_mut() {
+        theirs.pending = false;
+    }
+    Ok(Admitted {
+        name,
+        joined,
+        for_joiner,
+    })
 }
 
 /// The host marks `uuid` joined once the node said it installed the
-/// household (spec §0c item 6).
+/// household (spec §0c item 6). Only a pending member is marked; anything
+/// else, or no registry at all, is an error and the file is left as it was.
 pub fn mark_joined(
-    _dir: &StateDir,
-    _me: &str,
-    _my_key: &[u8],
-    _uuid: &str,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+    uuid: &str,
 ) -> Result<(), HouseholdError> {
-    Err(invalid("not built yet".to_owned()))
+    let not_waiting = || invalid(format!("{uuid} is not waiting to join"));
+    let _held = dir.lock(LOCK).map_err(HouseholdError::State)?;
+    let Some(mut file) = dir
+        .read_json::<RegistryFile>(FILE)
+        .map_err(HouseholdError::State)?
+    else {
+        return Err(not_waiting());
+    };
+    check(file.clone(), me, my_key)?;
+    let member = file
+        .nodes
+        .iter_mut()
+        .find(|member| member.uuid == uuid && member.pending)
+        .ok_or_else(not_waiting)?;
+    member.pending = false;
+    dir.write_json(FILE, &file).map_err(HouseholdError::State)
 }
 
 #[cfg(test)]

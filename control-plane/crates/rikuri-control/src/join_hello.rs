@@ -3,8 +3,9 @@
 //! transfer, sealed under the join's session key, carries the new node's id
 //! (`node-uuid.json`) and its node key's public point; the host admits it
 //! only if neither is already in its registry, and gives it the lowest
-//! `rikuriNN` name no member of the registry has. Nothing writes the
-//! registry yet: the host's write comes with the transfer's next piece.
+//! `rikuriNN` name no member of the registry has. The host's write of its
+//! registry is `household::add_pending`; nothing calls it from the join yet
+//! (the `Household` and `Installed` messages come with the next piece).
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
