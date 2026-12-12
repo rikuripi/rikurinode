@@ -229,8 +229,33 @@ mod tests {
             .expect("the wait ends")
             .unwrap()
             .unwrap();
-        assert_eq!(waited, key_lost::Waited::Whole);
+        assert_eq!(
+            waited,
+            key_lost::Waited::Left,
+            "told apart from a key put back"
+        );
         assert!(TcpListener::bind(addr).await.is_ok());
+    }
+
+    // Added after hand mutant 85p survived: a registry taken away by hand
+    // (the key still missing, the node record there) is not a leave.
+    #[tokio::test]
+    async fn a_registry_taken_away_is_not_taken_for_a_leave() {
+        let (_scratch, dir, _) = lost_folder();
+        let waiting = tokio::spawn(key_lost::serve_until_whole(
+            dir.clone(),
+            None,
+            Duration::from_millis(50),
+            std::future::pending(),
+        ));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(dir.remove(rikuri_control::household::FILE).unwrap());
+        let waited = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("the wait ends")
+            .unwrap()
+            .unwrap();
+        assert_eq!(waited, key_lost::Waited::Whole);
     }
 
     #[test]

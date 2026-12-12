@@ -113,7 +113,8 @@ pub fn leave(dir: &StateDir) -> Result<(), LeaveError> {
     }
     dir.write(LEAVING, b"")?;
     forget(dir)?;
-    warn!("this node left its household at its screen: it starts over as a new node");
+    // The screen has no log: the waiting daemon logs the leave when it
+    // sees the folder forgotten (`Waited::Left`).
     Ok(())
 }
 
@@ -198,6 +199,9 @@ async fn lost() -> Response {
 pub enum Waited {
     /// The node key is whole again: the caller boots again.
     Whole,
+    /// The owner typed `LEAVE` at the screen and the folder was forgotten:
+    /// the caller boots again, as a new node.
+    Left,
     /// `stop` completed: the caller stops.
     Stopped,
 }
@@ -227,16 +231,27 @@ pub async fn serve_until_whole(
         loop {
             tick.tick().await;
             match problem(&dir) {
-                Ok(None) => return,
+                // No node key and no node record: the folder was forgotten
+                // by LEAVE at the screen (the owner's answer 1a).
+                Ok(None) if !dir.exists(node_key::FILE) && !dir.exists(crate::boot::NODE_FILE) => {
+                    return Waited::Left;
+                }
+                Ok(None) => return Waited::Whole,
                 Ok(Some(_)) => {}
                 Err(e) => warn!(error = %e, "the node key could not be read; looking again"),
             }
         }
     };
     let waited = tokio::select! {
-        () = whole => {
-            info!("the node key is whole again: starting");
-            Waited::Whole
+        waited = whole => {
+            match waited {
+                Waited::Left => warn!(
+                    "this node left its household at its screen (LEAVE): it starts over as a \
+                     new node, with no owner and a new certificate"
+                ),
+                _ => info!("the node key is whole again: starting"),
+            }
+            waited
         }
         () = stop => Waited::Stopped,
     };

@@ -140,7 +140,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             } else {
                 match key_lost::serve_until_whole(dir, plain, key_lost::EVERY, stop).await? {
-                    key_lost::Waited::Whole => {}
+                    key_lost::Waited::Whole | key_lost::Waited::Left => {}
                     key_lost::Waited::Stopped => return Ok(()),
                 }
             }
