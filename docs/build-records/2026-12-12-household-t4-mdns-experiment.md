@@ -4,7 +4,7 @@
 |---|---|
 | **Date** | 2026-12-12 |
 | **Author / session** | Claude (Hermes conductor, unattended build session) |
-| **Branch** | `exp/household-t4-mdns` (worktree `~/wt/rikurinode-household-t4`) |
+| **Branch** | `exp/household-t4-mdns` (worktree `~/wt/rikurinode-household-t4`); draft PR #222 |
 | **Commits** | see the evidence log |
 | **Status** | Experiment run; result **keep option B, with two changes** (below). Waiting for the owner's keep/simplify/drop decision before any election or responder code (owner, 2026-12-12, answer 2b) |
 | **Change type** | ops (experiment; documents and evidence only, no product code) |
