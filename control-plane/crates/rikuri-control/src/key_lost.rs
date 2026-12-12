@@ -15,8 +15,13 @@ use std::io;
 use std::time::Duration;
 
 use axum::Router;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use tokio::net::TcpListener;
+use tracing::{info, warn};
 
+use crate::household;
+use crate::node_key::{self, NodeKeyError};
 use crate::state::{StateDir, StateError};
 
 /// In the state folder while the node key is lost or damaged: what is wrong.
@@ -25,14 +30,31 @@ pub const MARK: &str = "node-key-lost";
 pub const HEADER: &str = "x-rikuri-node-key";
 pub const EVERY: Duration = Duration::from_secs(5);
 
+const SAID: &str = "This node's household key was lost or damaged, so it serves no \
+pages: a new one is never made by itself, because your other nodes know this node \
+by its key. At the node, press Ctrl+Alt+F2 and read its screen.\n";
+
 /// What is wrong with the node key, if anything stops the node from booting
 /// with it: damaged, or missing while a household registry exists. `None`
 /// when it loads, or when it is missing and none was ever needed (the boot
 /// makes one).
 pub fn problem(dir: &StateDir) -> Result<Option<String>, StateError> {
-    // RED STUB: nothing is ever wrong.
-    let _ = dir;
-    Ok(None)
+    match node_key::load(dir) {
+        Ok(Some(_)) => Ok(None),
+        Err(NodeKeyError::State(e)) => Err(e),
+        Err(e) => Ok(Some(e.to_string())),
+        // Read, not `exists`: a registry that cannot be read is an error,
+        // never taken for an absent one (as `node_key::ensure` reads it).
+        Ok(None) => match dir.read(household::FILE)? {
+            Some(_) => Ok(Some(NodeKeyError::Lost.to_string())),
+            None => Ok(None),
+        },
+    }
+}
+
+/// Tells the node's screen that the node key is lost, and what is wrong.
+pub fn mark_lost(dir: &StateDir, wrong: &str) -> Result<(), StateError> {
+    dir.write(MARK, format!("{wrong}\n").as_bytes())
 }
 
 pub fn is_marked(dir: &StateDir) -> bool {
@@ -47,8 +69,20 @@ pub fn clear_mark(dir: &StateDir) -> Result<(), StateError> {
 /// Every request, whatever its method or path: 503, what happened, and
 /// [`HEADER`].
 pub fn router() -> Router {
-    // RED STUB: serves nothing.
-    Router::new()
+    Router::new().fallback(lost)
+}
+
+async fn lost() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::HeaderName::from_static(HEADER), "lost"),
+        ],
+        SAID,
+    )
+        .into_response()
 }
 
 /// How the wait ended.
@@ -70,8 +104,37 @@ pub async fn serve_until_whole(
     every: Duration,
     stop: impl Future<Output = ()>,
 ) -> io::Result<Waited> {
-    // RED STUB: waits for nothing.
-    let _ = (dir, listener, every);
-    stop.await;
-    Ok(Waited::Stopped)
+    let wrong = problem(&dir)
+        .map_err(io::Error::other)?
+        .unwrap_or_else(|| "the node key is whole again".to_owned());
+    mark_lost(&dir, &wrong).map_err(io::Error::other)?;
+    let (done, mut finished) = tokio::sync::watch::channel(false);
+    let server = listener.map(|listener| {
+        tokio::spawn(crate::serve_plain(listener, router(), async move {
+            let _ = finished.wait_for(|d| *d).await;
+        }))
+    });
+    let whole = async {
+        let mut tick = tokio::time::interval(every);
+        loop {
+            tick.tick().await;
+            match problem(&dir) {
+                Ok(None) => return,
+                Ok(Some(_)) => {}
+                Err(e) => warn!(error = %e, "the node key could not be read; looking again"),
+            }
+        }
+    };
+    let waited = tokio::select! {
+        () = whole => {
+            info!("the node key is whole again: starting");
+            Waited::Whole
+        }
+        () = stop => Waited::Stopped,
+    };
+    let _ = done.send(true);
+    if let Some(server) = server {
+        server.await.map_err(io::Error::other)??;
+    }
+    Ok(waited)
 }

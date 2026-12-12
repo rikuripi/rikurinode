@@ -123,8 +123,12 @@ impl BootError {
     /// closing task 2's flagged concern 2): the daemon then serves
     /// `key_lost`'s answer instead of stopping.
     pub fn node_key_lost(&self) -> Option<String> {
-        // RED STUB: never its own case.
-        None
+        match self {
+            BootError::NodeKey(e @ (NodeKeyError::Lost | NodeKeyError::Unreadable)) => {
+                Some(e.to_string())
+            }
+            _ => None,
+        }
     }
 }
 
@@ -192,6 +196,7 @@ pub fn boot_with_clock(
     // leaves a first start. It is made where none exists and no household
     // registry pins it; with a registry it is never made again by itself.
     let (node_key, node_key_made) = node_key::ensure(&dir)?;
+    crate::key_lost::clear_mark(&dir)?;
     let node = match existing {
         Some(node) => node,
         None => {

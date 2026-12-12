@@ -20,8 +20,8 @@ use rikuri_control::config::{Config, ConfigError};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, identity, join_desk, node_key, owner,
-    plain_router, serve_plain, serve_tls_with_join, smoke,
+    address, api_router, boot, claim, console, heartbeat, identity, join_desk, key_lost, node_key,
+    owner, plain_router, serve_plain, serve_tls_with_join, smoke,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -100,14 +100,28 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Ok(booted) => break booted,
                 Err(e) => e,
             };
-            let Some(missing) = error.identity_lost() else {
+            let identity_lost = error.identity_lost().map(str::to_owned);
+            let key_lost = error.node_key_lost();
+            if identity_lost.is_none() && key_lost.is_none() {
                 return Err(error.into());
-            };
-            error!(
-                %missing,
-                "the node's identity is lost: it serves no pages and makes no new CA by itself; \
-                 the owner makes one at the claim screen (Ctrl+Alt+F2)"
-            );
+            }
+            if let Some(missing) = &identity_lost {
+                error!(
+                    %missing,
+                    "the node's identity is lost: it serves no pages and makes no new CA by itself; \
+                     the owner makes one at the claim screen (Ctrl+Alt+F2)"
+                );
+            }
+            // Household task 3 (task 2's flagged concern 2): a lost or
+            // damaged node key is answered, never a stop that greenboot
+            // would count toward a rollback.
+            if let Some(wrong) = &key_lost {
+                error!(
+                    %wrong,
+                    "the node key is lost or damaged: the node serves no pages and makes no new \
+                     node key by itself; its screen (Ctrl+Alt+F2) says what happened"
+                );
+            }
             let plain = match config.http {
                 Some(addr) => Some(TcpListener::bind(addr).await?),
                 None => None,
@@ -119,9 +133,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
             let dir = StateDir::open(&config.state_dir)?;
-            match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
-                identity::Waited::Whole => {}
-                identity::Waited::Stopped => return Ok(()),
+            if identity_lost.is_some() {
+                match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
+                    identity::Waited::Whole => {}
+                    identity::Waited::Stopped => return Ok(()),
+                }
+            } else {
+                match key_lost::serve_until_whole(dir, plain, key_lost::EVERY, stop).await? {
+                    key_lost::Waited::Whole => {}
+                    key_lost::Waited::Stopped => return Ok(()),
+                }
             }
         };
         info!(
