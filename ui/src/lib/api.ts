@@ -7,6 +7,9 @@ import type { ClaimRequest } from '../generated/ClaimRequest';
 import type { ErrorReply } from '../generated/ErrorReply';
 import type { HubReport } from '../generated/HubReport';
 import type { HubStep } from '../generated/HubStep';
+import type { JoinAnswer } from '../generated/JoinAnswer';
+import type { JoinReport } from '../generated/JoinReport';
+import type { JoinStart } from '../generated/JoinStart';
 import type { NameSuggestion } from '../generated/NameSuggestion';
 import type { Renamed } from '../generated/Renamed';
 import type { SetupStep } from '../generated/SetupStep';
@@ -179,4 +182,66 @@ export function readSuggestion(): Promise<Outcome<NameSuggestion>> {
 
 export function renameNode(csrf: string, name: string): Promise<Outcome<Renamed>> {
   return call('PUT', '/api/node/name', 200, parseRenamed, { json: { name }, headers: { [CSRF_HEADER]: csrf } });
+}
+
+// Household task 3 (D31): adding a node. The password is confirmed by a
+// step-up bound to exactly the one action it allows, sent beside it.
+// Record: docs/build-records/2026-12-11-household-t3-join.md
+const STEP_UP_HEADER = 'x-step-up';
+const JOIN_PATH = '/api/household/join';
+
+/** A step-up's token, or null: only a non-empty string. */
+export function parseStepUp(value: unknown): string | null {
+  const token = record(value)?.['token'];
+  return typeof token === 'string' && token !== '' ? token : null;
+}
+
+/** The password again, for one action: ok with a token, refused 401 (wrong password), wait, or another outcome. */
+export function stepUp(csrf: string, password: string, method: string, path: string): Promise<Outcome<string>> {
+  return call('POST', '/api/step-up', 201, parseStepUp, { json: { password, method, path }, headers: { [CSRF_HEADER]: csrf } });
+}
+
+/** The 8-digit join code as the new node's screen shows it (1234-5678), with or without the hyphen or a space. */
+export function joinCode(typed: string): string | null {
+  const m = /^(\d{4})[- ]?(\d{4})$/.exec(typed.trim());
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+
+/** Where adding a node stands, exactly as the node writes it, or null. */
+export function parseJoin(value: unknown): JoinReport | null {
+  const v = record(value);
+  switch (v?.['state']) {
+    case 'idle':
+    case 'connecting':
+    case 'confirmed':
+    case 'proven':
+      return Object.keys(v).length === 1 ? ({ state: v['state'] } as JoinReport) : null;
+    case 'check': {
+      const check = v['check'];
+      return typeof check === 'string' && /^\d{6}$/.test(check) ? { state: 'check', check } : null;
+    }
+    case 'refused': {
+      const why = v['why'];
+      return typeof why === 'string' && why.trim() !== '' ? { state: 'refused', why } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Starts adding the node at `address`: ok (accepted), refused 400/403/409 with words, or another outcome. */
+export function startJoin(csrf: string, stepUpToken: string, start: JoinStart): Promise<Outcome<true>> {
+  return call('POST', JOIN_PATH, 202, () => true, {
+    json: start,
+    headers: { [CSRF_HEADER]: csrf, [STEP_UP_HEADER]: stepUpToken },
+  });
+}
+
+export function readJoin(): Promise<Outcome<JoinReport>> {
+  return call('GET', JOIN_PATH, 200, parseJoin);
+}
+
+/** The owner's answer to the 6-digit check: ok, refused 409 (no check waits), or another outcome. */
+export function answerJoin(csrf: string, answer: JoinAnswer): Promise<Outcome<true>> {
+  return call('POST', `${JOIN_PATH}/answer`, 204, () => true, { json: answer, headers: { [CSRF_HEADER]: csrf } });
 }

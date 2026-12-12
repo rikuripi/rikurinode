@@ -4,7 +4,7 @@
   "ca_cert_file": "ca.crt.der",
   "csp_start": "default-src 'none';",
   "components": ["bitcoind", "lnd", "os", "tor"],
-  "secure_routes": ["/setup", "/claim", "/signin", "/home", "/name"],
+  "secure_routes": ["/setup", "/claim", "/signin", "/home", "/name", "/add-node"],
   "fixed_files": ["/favicon.svg", "/licenses.txt"],
   "asset_types": {
     "js": "text/javascript; charset=utf-8",
