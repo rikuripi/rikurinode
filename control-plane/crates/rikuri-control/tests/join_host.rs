@@ -437,6 +437,70 @@ mod tests {
         node.stop().await;
     }
 
+    /// After a proven code the page says the household is being sent
+    /// (`Proven`) until the transfer ends; a new node that then closes
+    /// before its hello was written down nowhere: refused, nothing pending.
+    #[tokio::test]
+    async fn the_household_being_sent_is_shown_until_the_transfer_ends() {
+        use rikuri_control::join::CodeGate;
+        use rikuri_control::join_link;
+        use rikuri_control::join_wire::{self, JOIN_ALPN};
+        use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        let host = Host::named();
+        let cert = rcgen::generate_simple_self_signed(vec!["new.local".to_owned()]).unwrap();
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
+        let chain = vec![CertificateDer::from(cert.cert.der().to_vec())];
+        let mut config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .unwrap();
+        config.alpn_protocols = vec![JOIN_ALPN.to_vec()];
+        let config = std::sync::Arc::new(config);
+        let made = status::unix_now().unwrap();
+        let gate = CodeGate::new(made).unwrap();
+        let code = gate.code();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        // A new node that proves the code, then holds the connection without
+        // sending its hello until released.
+        let new_node = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut tls = tokio_rustls::TlsAcceptor::from(config)
+                .accept(tcp)
+                .await
+                .unwrap();
+            let channel = join_wire::channel(tls.get_ref().1).unwrap();
+            join_link::joiner(&mut tls, channel, &gate, move || made + 1, |_| {})
+                .await
+                .unwrap();
+            let _ = released.await;
+        });
+        let joins = host.joins();
+        let mut rx = joins.start(addr.to_string(), code).unwrap();
+        assert!(matches!(settled(&mut rx, false).await, HostState::Check(_)));
+        joins.confirm(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while *rx.borrow_and_update() != HostState::Proven {
+                rx.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("the page never said the household is being sent");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(*rx.borrow(), HostState::Proven);
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), new_node)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            settled(&mut rx, true).await,
+            HostState::Refused("the other node closed the connection".to_owned())
+        );
+        assert_eq!(host.registry(), None, "a registry was written");
+    }
+
     #[test]
     fn every_host_error_says_what_happened() {
         assert_eq!(

@@ -16,7 +16,7 @@ mod tests {
     use rikuri_control::household::{self, NotAPeer, RegistryFile};
     use rikuri_control::join::{CodeGate, SessionKey};
     use rikuri_control::join_hello;
-    use rikuri_control::join_household::{self, JOINING, MoveError};
+    use rikuri_control::join_household::{self, HostMoveError, JOINING, MoveError};
     use rikuri_control::join_link;
     use rikuri_control::join_transfer::{Channel, Role};
     use rikuri_control::owner;
@@ -247,5 +247,136 @@ mod tests {
         assert!(!matches!(h, Err(MoveError::TooLarge)), "{h:?}");
         assert!(!matches!(h, Err(MoveError::Timeout)), "{h:?}");
         assert!(!t.host.exists(household::FILE));
+    }
+
+    // Part 5c (b): the host's page says `Unsure` exactly when the host had
+    // written the new node down as pending before the transfer failed, and
+    // `Refused` when it had not. `host_move` says which.
+
+    async fn host_move_side(
+        t: &Two,
+        key: SessionKey,
+        mut a: DuplexStream,
+    ) -> Result<NodeName, HostMoveError> {
+        let name = NodeName::parse("kitchen").unwrap();
+        join_household::host_move(&mut a, &key, &t.host, &t.host_uuid, &t.host_key, &name).await
+    }
+
+    async fn send(b: &mut DuplexStream, body: &[u8]) {
+        b.write_all(&u32::try_from(body.len()).unwrap().to_be_bytes())
+            .await
+            .unwrap();
+        b.write_all(body).await.unwrap();
+    }
+
+    async fn receive(b: &mut DuplexStream) -> Vec<u8> {
+        let mut len = [0u8; 4];
+        b.read_exact(&mut len).await.unwrap();
+        let mut body = vec![0u8; u32::from_be_bytes(len) as usize];
+        b.read_exact(&mut body).await.unwrap();
+        body
+    }
+
+    fn pending_on_host(t: &Two) -> Vec<(String, bool)> {
+        let file: RegistryFile = t.host.read_json(household::FILE).unwrap().unwrap();
+        file.nodes
+            .iter()
+            .map(|m| (m.name.as_str().to_owned(), m.pending))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_failure_before_the_registry_write_has_nothing_pending() {
+        let t = two();
+        assert!(t.host.remove(owner::FILE).unwrap());
+        let (hk, jk) = keys().await;
+        let (a, b) = tokio::io::duplex(1 << 17);
+        let (h, _j) = tokio::join!(host_move_side(&t, hk, a), joiner_side(&t, jk, b));
+        let err = h.unwrap_err();
+        assert!(matches!(err.error, MoveError::CannotHost(_)), "{err:?}");
+        assert_eq!(err.pending, None);
+    }
+
+    #[tokio::test]
+    async fn a_household_that_cannot_be_sent_leaves_the_node_pending_and_says_so() {
+        let t = two();
+        let (hk, jk) = keys().await;
+        // A buffer smaller than the household: the host's write waits for a
+        // reader, and the new node closes after its hello without reading.
+        let (a, mut b) = tokio::io::duplex(64);
+        let (uuid, key) = (t.uuid.clone(), t.key.clone());
+        let joiner = async move {
+            let mut ch = Channel::new(&jk, Role::Joiner).unwrap();
+            send(
+                &mut b,
+                &join_hello::seal_hello(&mut ch, &uuid, &key).unwrap(),
+            )
+            .await;
+        };
+        let (h, ()) = tokio::join!(host_move_side(&t, hk, a), joiner);
+        let err = h.unwrap_err();
+        assert!(
+            matches!(err.error, MoveError::Io | MoveError::Closed),
+            "{err:?}"
+        );
+        assert_eq!(err.pending.as_ref().map(NodeName::as_str), Some("rikuri01"));
+        assert_eq!(
+            pending_on_host(&t),
+            [("kitchen".to_owned(), false), ("rikuri01".to_owned(), true)]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_installed_that_does_not_open_leaves_the_node_pending_and_says_so() {
+        let t = two();
+        let (hk, jk) = keys().await;
+        let (a, mut b) = tokio::io::duplex(1 << 17);
+        let (uuid, key) = (t.uuid.clone(), t.key.clone());
+        let joiner = async move {
+            let mut ch = Channel::new(&jk, Role::Joiner).unwrap();
+            send(
+                &mut b,
+                &join_hello::seal_hello(&mut ch, &uuid, &key).unwrap(),
+            )
+            .await;
+            receive(&mut b).await;
+            send(&mut b, &[7u8; 40]).await;
+            b
+        };
+        let (h, _b) = tokio::join!(host_move_side(&t, hk, a), joiner);
+        let err = h.unwrap_err();
+        assert!(matches!(err.error, MoveError::Transfer(_)), "{err:?}");
+        assert_eq!(err.pending.as_ref().map(NodeName::as_str), Some("rikuri01"));
+        assert_eq!(
+            pending_on_host(&t),
+            [("kitchen".to_owned(), false), ("rikuri01".to_owned(), true)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_mark_that_fails_after_installed_says_the_node_is_pending() {
+        let t = two();
+        let (hk, jk) = keys().await;
+        let (a, mut b) = tokio::io::duplex(1 << 17);
+        let (uuid, key) = (t.uuid.clone(), t.key.clone());
+        let host_dir = t.host.clone();
+        let joiner = async move {
+            let mut ch = Channel::new(&jk, Role::Joiner).unwrap();
+            send(
+                &mut b,
+                &join_hello::seal_hello(&mut ch, &uuid, &key).unwrap(),
+            )
+            .await;
+            let sealed = receive(&mut b).await;
+            join_household::open_household(&mut ch, &sealed).unwrap();
+            // The host's registry goes before its mark: the mark fails.
+            assert!(host_dir.remove(household::FILE).unwrap());
+            send(&mut b, &join_household::seal_installed(&mut ch).unwrap()).await;
+            b
+        };
+        let (h, _b) = tokio::join!(host_move_side(&t, hk, a), joiner);
+        let err = h.unwrap_err();
+        assert!(matches!(err.error, MoveError::Mark(_)), "{err:?}");
+        assert_eq!(err.pending.as_ref().map(NodeName::as_str), Some("rikuri01"));
     }
 }
