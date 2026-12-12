@@ -829,6 +829,17 @@ mod tests {
         assert!(!wants_join(&dir, "JOIN"));
     }
 
+    // The screen agrees with the daemon: until the daemon has found the key
+    // lost and serves its answer (the mark), the screen shows what it shows.
+    #[test]
+    fn the_screen_shows_a_lost_key_only_once_the_daemon_has_marked_it() {
+        let (_scratch, dir) = open();
+        dir.write(crate::household::FILE, b"{}").unwrap();
+        assert!(matches!(initial(&dir), Shown::Prompt));
+        crate::key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
+        assert!(matches!(initial(&dir), Shown::NodeKeyLost(_)));
+    }
+
     #[test]
     fn the_key_mark_alone_shows_nothing_once_the_key_is_whole() {
         let (_scratch, dir) = open();
