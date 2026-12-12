@@ -1568,7 +1568,10 @@ SS = ("LISTEN 0 4096 0.0.0.0:443 0.0.0.0:*\n"
       "LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*\n")
 SERVICE = "ActiveState=active\nSubState=running\nMainPID=812\n"
 SCREEN = "ActiveState=active\nSubState=running\nTTYPath=/dev/tty1\nUser=rikuri-control\n"
-LOGINS_NONE = "inactive\ninactive\ninactive\n"
+# systemctl is-active prints one state a unit and exits non-zero unless one is
+# active; the drill's command adds that exit as a last line, as AUTOLOGIN does
+# (repair 1, verifier finding 1: vm() drops the output of a non-zero exit).
+LOGINS_NONE = "inactive\ninactive\ninactive\nrc=3\n"
 ROUTE = "192.0.2.1 via 10.0.2.2 dev enp0s2 src 10.0.2.15 uid 0 \n    cache \n"
 
 
@@ -1639,16 +1642,52 @@ class ControlPlaneReads(unittest.TestCase):
         self.assertTrue(d.screen_is_the_monitors("tty1\n", LOGINS_NONE))
         for active, logins in (("tty2\n", LOGINS_NONE), ("", LOGINS_NONE), ("tty11\n", LOGINS_NONE),
                                (None, LOGINS_NONE), ("tty1\n", None), ("tty1\n", ""),
-                               ("tty1\n", "inactive\ninactive\n"),               # one unit unread
-                               ("tty1\n", "inactive\ninactive\nactive\n"),       # kmscon took it
-                               ("tty1\n", "active\ninactive\ninactive\n"),       # getty took it
-                               ("tty1\n", "inactive\nactivating\ninactive\n"),   # autovt starting
-                               ("tty1\n", "inactive\ninactive\ninactive\ninactive\n")):
+                               ("tty1\n", "inactive\ninactive\nrc=3\n"),               # one unit unread
+                               ("tty1\n", "inactive\ninactive\nactive\nrc=0\n"),       # kmscon took it
+                               ("tty1\n", "active\ninactive\ninactive\nrc=0\n"),       # getty took it
+                               ("tty1\n", "inactive\nactivating\ninactive\nrc=3\n"),   # autovt starting
+                               ("tty1\n", "inactive\ninactive\ninactive\ninactive\nrc=3\n"),
+                               ("tty1\n", "inactive\ninactive\ninactive\n"),           # no exit status
+                               ("tty1\n", "inactive\ninactive\ninactive\nrc=0\n"),     # says one is active
+                               ("tty1\n", "inactive\ninactive\ninactive\nrc=\n"),
+                               ("tty1\n", "inactive\ninactive\ninactive\nrc=3\nrc=3\n")):
             with self.subTest(active=active, logins=logins):
                 self.assertFalse(d.screen_is_the_monitors(active, logins))
         self.assertEqual(d.TTY1_LOGINS, "systemctl is-active getty@tty1.service autovt@tty1.service "
-                                        "kmsconvt@tty1.service")
+                                        'kmsconvt@tty1.service; echo "rc=$?"')
         self.assertEqual(d.ACTIVE_VT, "cat /sys/class/tty/tty0/active")
+
+    def test_no_login_on_tty1_is_read_through_vm_although_systemctl_exits_non_zero(self):
+        # Repair 1, verifier finding 1 (CI's VM drill on 1aacd81): with every login
+        # unit inactive, systemctl is-active exits 3, vm() returned None, and the
+        # check failed. Here the command runs in a real shell through the real vm(),
+        # with a systemctl stand-in that answers and exits as systemctl does.
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = os.path.join(tmp, "systemctl")
+            with open(stub, "w", encoding="utf-8") as f:
+                f.write('#!/bin/sh\n[ "$1" = is-active ] || exit 64\nshift\nrc=3\n'
+                        'for u; do\n  case " $ACTIVE_UNITS " in *" $u "*) s=active; rc=0 ;; *) s=inactive ;; esac\n'
+                        '  echo "$s"\ndone\nexit $rc\n')
+            os.chmod(stub, 0o755)
+
+            class LocalShell(d.Drill):
+                active = ""
+
+                def run(self, argv, check=True, timeout=600, stdin=None, sudo=False, text_in=None):
+                    env = dict(os.environ, PATH=tmp + os.pathsep + os.environ.get("PATH", ""),
+                               ACTIVE_UNITS=self.active)
+                    p = d.subprocess.run(["sh", "-c", argv[-1]], capture_output=True, text=True,
+                                         timeout=timeout, check=False, env=env)
+                    if check and p.returncode != 0:
+                        raise d.DrillFailure("exited %d" % p.returncode)
+                    return p
+
+            drill = LocalShell("localhost/rikuri-os:test", tmp, tmp)
+            self.assertTrue(d.screen_is_the_monitors("tty1\n", drill.vm(d.TTY1_LOGINS, check=False)))
+            for unit in ("getty@tty1.service", "autovt@tty1.service", "kmsconvt@tty1.service"):
+                with self.subTest(unit=unit):
+                    drill.active = unit
+                    self.assertFalse(d.screen_is_the_monitors("tty1\n", drill.vm(d.TTY1_LOGINS, check=False)))
 
     def test_the_route_source_is_the_address_the_screen_must_show(self):
         self.assertEqual(d.route_source(ROUTE), "10.0.2.15")
@@ -1777,7 +1816,7 @@ class ControlPlaneDrill(d.Drill):
             "systemctl show -p ActiveState -p SubState -p TTYPath -p User rikuri-claim-screen.service": SCREEN,
             "systemctl restart rikuri-claim-screen.service": "",
             "cat /sys/class/tty/tty0/active": "tty1\n",
-            "systemctl is-active getty@tty1.service autovt@tty1.service kmsconvt@tty1.service": LOGINS_NONE,
+            d.TTY1_LOGINS: LOGINS_NONE,
             d.PROBE_ROUTE_ADD: "",
             d.PROBE_ROUTE_DEL: "",
             "ip -4 route get 192.0.2.1": ROUTE,
