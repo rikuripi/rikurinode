@@ -220,23 +220,46 @@ mod tests {
         assert!(!dir.exists(FILE));
     }
 
+    // With the owner's answer 2a (2026-12-11, taken as recommended) a damaged
+    // key is replaced where no registry exists; this test now covers the
+    // registry case only. It was `..._refused_and_never_replaced`, for both.
     #[test]
-    fn a_damaged_or_other_curve_key_is_refused_and_never_replaced() {
+    fn with_a_registry_a_damaged_or_other_curve_key_is_refused_and_never_replaced() {
         let p256 =
             EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
                 .unwrap();
         for written in [b"".as_slice(), b"not a key", p256.as_ref()] {
-            for registry in [false, true] {
-                let (_s, dir) = folder();
-                dir.write(FILE, written).unwrap();
-                if registry {
-                    dir.write(household::FILE, b"{}").unwrap();
-                }
-                assert!(matches!(load(&dir), Err(NodeKeyError::Unreadable)));
-                let err = ensure(&dir).unwrap_err();
-                assert!(matches!(err, NodeKeyError::Unreadable), "{err}");
-                assert_eq!(dir.read(FILE).unwrap().unwrap(), written, "left as it was");
-            }
+            let (_s, dir) = folder();
+            dir.write(FILE, written).unwrap();
+            dir.write(household::FILE, b"{}").unwrap();
+            assert!(matches!(load(&dir), Err(NodeKeyError::Unreadable)));
+            let err = ensure(&dir).unwrap_err();
+            assert!(matches!(err, NodeKeyError::Unreadable), "{err}");
+            assert_eq!(dir.read(FILE).unwrap().unwrap(), written, "left as it was");
+        }
+    }
+
+    #[test]
+    fn with_no_registry_a_damaged_key_is_replaced_and_the_log_says_so() {
+        let p256 =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+                .unwrap();
+        for written in [b"".as_slice(), b"not a key", p256.as_ref()] {
+            let (_s, dir) = folder();
+            dir.write(FILE, written).unwrap();
+            let mut made = None;
+            let log = crate::names::tests::logged(|| made = Some(ensure(&dir)));
+            let (key, made) = made.unwrap().expect("a new key");
+            assert!(made);
+            assert_eq!(load(&dir).unwrap().unwrap().public(), key.public());
+            assert_ne!(dir.read(FILE).unwrap().unwrap(), written);
+            let line = log
+                .lines()
+                .find(|l| l.contains("damaged"))
+                .unwrap_or_else(|| panic!("no line about the damaged key: {log}"));
+            assert!(line.trim_start().starts_with("WARN"), "{log}");
+            assert!(line.contains(&fingerprint(key.public())), "{log}");
+            assert!(line.contains("no household"), "{log}");
         }
     }
 

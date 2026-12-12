@@ -42,6 +42,12 @@ pub enum Shown {
     /// concern 2): what is wrong, as the daemon marked it. Nothing typed
     /// here arms or makes anything.
     NodeKeyLost(String),
+    /// The node just left its household by `LEAVE` (owner's answer 1a,
+    /// 2026-12-11): it starts over as a new unclaimed node.
+    Left,
+    /// `LEAVE` was typed but the node could not forget its folder; why, in
+    /// full. The node still serves no pages and `LEAVE` can be typed again.
+    LeaveFailed(String),
     /// Joining a household (household task 3; owner's answer 1a): the code
     /// the daemon armed, and what the join desk reported since.
     Join(JoinView),
@@ -361,6 +367,7 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             s.push_str("  its key. If you did not expect this, stop and report it.\n");
             let _ = writeln!(s, "  What is wrong: {wrong}");
         }
+        Shown::Left | Shown::LeaveFailed(_) => {}
         Shown::Problem(why) => {
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
             let _ = writeln!(s, "  {why}");
@@ -849,8 +856,10 @@ mod tests {
         assert!(wants_join(&dir, "JOIN"));
     }
 
+    // Changed with the owner's answer 1a (2026-12-11): the screen now offers
+    // LEAVE, and nothing else. It was `..._and_offers_nothing`.
     #[test]
-    fn the_lost_key_screen_says_what_happened_and_offers_nothing() {
+    fn the_lost_key_screen_says_what_happened_and_offers_leave_only() {
         let text = render(
             Some(LAN),
             &made(),
@@ -864,6 +873,124 @@ mod tests {
         assert!(!text.contains("Claim code:"), "{text}");
         assert!(!text.contains("Press Enter"), "{text}");
         assert!(!text.contains("JOIN"), "{text}");
+        for said in [
+            "type LEAVE",
+            "forgets your household",
+            "owner's password",
+            "Bitcoin data is kept",
+            "Add a node",
+        ] {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+    }
+
+    /// The names left in the folder, `.lock` files aside.
+    fn left_in(dir: &StateDir) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.root())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.ends_with(".lock"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn leave_at_the_lost_key_screen_forgets_the_household_and_says_what_comes_next() {
+        for typed in ["LEAVE", "leave", "  Leave \n"] {
+            let (_scratch, dir) = open();
+            claimed(&dir);
+            tls::load_or_create(
+                &dir,
+                &crate::names::Names::new(["rikuri01.local"]).unwrap(),
+                None,
+                time::OffsetDateTime::now_utc(),
+            )
+            .unwrap();
+            key_gone(&dir);
+            assert!(matches!(line(&dir, typed, NOW), Shown::Left), "{typed:?}");
+            assert_eq!(left_in(&dir), Vec::<String>::new(), "{typed:?}");
+            assert!(!owner::exists(&dir));
+            // The daemon starts over; until then the screen shows the prompt
+            // of a new node.
+            assert!(matches!(initial(&dir), Shown::Prompt), "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn leave_does_nothing_unless_the_node_key_is_lost() {
+        // A claimed node with its key whole: LEAVE is any line, Enter.
+        let (_scratch, dir) = open();
+        claimed(&dir);
+        crate::node_key::ensure(&dir).unwrap();
+        dir.write(crate::household::FILE, b"{}").unwrap();
+        let before = left_in(&dir);
+        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Pass(_)));
+        assert!(owner::exists(&dir));
+        assert!(dir.exists(crate::household::FILE));
+        assert!(dir.exists(crate::node_key::FILE));
+        assert!(
+            left_in(&dir)
+                .iter()
+                .all(|n| before.contains(n) || n == crate::pass::FILE)
+        );
+        // The key lost but the daemon has not marked it: still nothing.
+        let (_s, unmarked) = open();
+        claimed(&unmarked);
+        unmarked.write(crate::household::FILE, b"{}").unwrap();
+        assert!(matches!(line(&unmarked, "LEAVE", NOW), Shown::Pass(_)));
+        assert!(owner::exists(&unmarked));
+        // With the identity lost, LEAVE is not NEW and does nothing.
+        let (_s, ca_lost) = open();
+        lost(&ca_lost);
+        key_gone(&ca_lost);
+        assert!(matches!(line(&ca_lost, "LEAVE", NOW), Shown::IdentityLost));
+        assert!(ca_lost.exists(crate::household::FILE));
+    }
+
+    #[test]
+    fn a_leave_that_fails_is_shown_and_can_be_typed_again() {
+        let (scratch, dir) = open();
+        claimed(&dir);
+        key_gone(&dir);
+        // Something in the folder that is not a file: never in a real one.
+        std::fs::create_dir(scratch.0.join("in-the-way")).unwrap();
+        let Shown::LeaveFailed(why) = line(&dir, "LEAVE", NOW) else {
+            panic!("a failed leave was not shown");
+        };
+        assert!(why.contains("in-the-way"), "{why}");
+        // The leave is unfinished: the screen still shows the lost key.
+        assert!(matches!(initial(&dir), Shown::NodeKeyLost(_)));
+        std::fs::remove_dir(scratch.0.join("in-the-way")).unwrap();
+        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Left));
+        assert_eq!(left_in(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_left_and_failed_screens_say_what_happened_and_what_to_do() {
+        let left = render(Some(LAN), &made(), &Shown::Left);
+        for said in [
+            "left its household",
+            "new node",
+            "JOIN",
+            "Add a node",
+            "Press Enter",
+        ] {
+            assert!(left.contains(said), "{said}: {left}");
+        }
+        let failed = render(
+            Some(LAN),
+            &made(),
+            &Shown::LeaveFailed("disk full".to_owned()),
+        );
+        for said in ["could not leave", "disk full", "type LEAVE"] {
+            assert!(failed.contains(said), "{said}: {failed}");
+        }
+        for text in [left, failed] {
+            assert!(text.is_ascii(), "{text}");
+            assert!(text.lines().all(|l| l.len() <= 80), "{text}");
+            assert!(text.contains("Ctrl+Alt+F1"), "{text}");
+        }
     }
 
     // ---- household task 3: JOIN at the screen (owner's answer 1a) ---------

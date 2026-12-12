@@ -60,6 +60,54 @@ pub fn problem(dir: &StateDir) -> Result<Option<String>, StateError> {
     }
 }
 
+/// In the state folder while the node leaves its household at the screen
+/// (`LEAVE`, owner's answer 1a, 2026-12-11): the leave was begun and is not
+/// finished. Written first and removed last, so a leave cut short is seen,
+/// by [`problem`] and by the next boot, which finishes it.
+pub const LEAVING: &str = "leaving-household";
+/// Held while a leave forgets the folder, and by the boot that finishes one.
+const LEAVE_LOCK: &str = "leave.lock";
+
+#[derive(Debug)]
+pub enum LeaveError {
+    State(StateError),
+    /// The node key is whole: a node never leaves this way then.
+    KeyWhole,
+}
+
+impl std::fmt::Display for LeaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LeaveError::State(e) => write!(f, "{e}"),
+            LeaveError::KeyWhole => f.write_str(
+                "the node key is whole: a node leaves its household this way only when \
+                 its key is lost or damaged",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LeaveError {}
+
+impl From<StateError> for LeaveError {
+    fn from(e: StateError) -> Self {
+        LeaveError::State(e)
+    }
+}
+
+/// The owner's `LEAVE` at the screen (owner's answer 1a, 2026-12-11): the
+/// node forgets its household, its CA and its owner, everything in the state
+/// folder, and starts over as a new unclaimed node with a new node key.
+/// Refused while the node key is whole.
+pub fn leave(_dir: &StateDir) -> Result<(), LeaveError> {
+    Ok(())
+}
+
+/// Finishes a leave cut short ([`LEAVING`] still there); `true` when one was.
+pub fn finish_leave(_dir: &StateDir) -> Result<bool, StateError> {
+    Ok(false)
+}
+
 /// Tells the node's screen that the node key is lost, and what is wrong.
 pub fn mark_lost(dir: &StateDir, wrong: &str) -> Result<(), StateError> {
     dir.write(MARK, format!("{wrong}\n").as_bytes())

@@ -33,14 +33,160 @@ mod tests {
         (scratch, dir, der)
     }
 
-    /// A folder whose node has booted and whose node key is damaged.
+    /// A folder whose node has booted, joined a household (a registry), and
+    /// whose node key is damaged. The registry was added with the owner's
+    /// answer 2a (2026-12-11, taken as recommended): with no registry, the
+    /// boot now makes a new key for a damaged one.
     fn damaged_folder() -> (Scratch, StateDir, Vec<u8>) {
         let scratch = Scratch::new();
         drop(boot_only(&scratch));
         let dir = StateDir::open(&scratch.0).unwrap();
         let der = dir.read(node_key::FILE).unwrap().unwrap();
+        dir.write(rikuri_control::household::FILE, b"{}").unwrap();
         dir.write(node_key::FILE, b"not a key").unwrap();
         (scratch, dir, der)
+    }
+
+    /// The names left in the folder, `.lock` files aside.
+    fn left_in(dir: &StateDir) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.root())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.ends_with(".lock"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn boot_here(scratch: &Scratch) -> Result<boot::Booted, boot::BootError> {
+        boot::boot(
+            &config(
+                scratch,
+                "127.0.0.1:0".parse().unwrap(),
+                None,
+                &["rikuri01.local"],
+            ),
+            Started::now(),
+            None,
+        )
+    }
+
+    // ---- the owner's answer 2a: a damaged key and no household -----------
+
+    #[test]
+    fn a_damaged_key_with_no_registry_is_no_problem_and_the_boot_makes_a_new_one() {
+        let scratch = Scratch::new();
+        let first = boot_only(&scratch);
+        let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write(rikuri_control::owner::FILE, b"{}").unwrap();
+        dir.write(node_key::FILE, b"not a key").unwrap();
+        assert_eq!(key_lost::problem(&dir).unwrap(), None);
+        let booted = boot_here(&scratch).expect("the boot makes a new key");
+        assert!(booted.node_key_made);
+        assert_ne!(booted.node_key.public(), first.node_key.public());
+        assert!(!booted.identity.ca_created, "only the key is new");
+        assert_eq!(booted.node.instance_id, first.node.instance_id);
+        assert!(dir.exists(rikuri_control::owner::FILE), "the owner is kept");
+        assert_eq!(
+            node_key::load(&dir).unwrap().unwrap().public(),
+            booted.node_key.public()
+        );
+    }
+
+    // ---- the owner's answer 1a: LEAVE at the screen ----------------------
+
+    #[test]
+    fn leave_forgets_everything_and_the_next_boot_is_a_new_unclaimed_node() {
+        for (scratch, dir, _) in [lost_folder(), damaged_folder()] {
+            dir.write(rikuri_control::owner::FILE, b"{}").unwrap();
+            dir.write(key_lost::MARK, b"was lost\n").unwrap();
+            let old_ca = dir.read(rikuri_control::tls::CA_CERT).unwrap().unwrap();
+            let old_node = dir.read("node.json").unwrap().unwrap();
+            key_lost::leave(&dir).unwrap();
+            assert_eq!(left_in(&dir), Vec::<String>::new());
+            assert_eq!(key_lost::problem(&dir).unwrap(), None);
+            let booted = boot_here(&scratch).expect("a new node boots");
+            assert!(booted.identity.ca_created, "a new CA");
+            assert_ne!(
+                dir.read(rikuri_control::tls::CA_CERT).unwrap().unwrap(),
+                old_ca
+            );
+            assert!(booted.node_key_made, "a new node key");
+            assert!(booted.armed.is_some(), "unclaimed: a claim code is armed");
+            assert!(!dir.exists(rikuri_control::owner::FILE));
+            assert!(!dir.exists(rikuri_control::household::FILE));
+            assert_ne!(dir.read("node.json").unwrap().unwrap(), old_node);
+        }
+    }
+
+    #[test]
+    fn leave_is_refused_while_the_node_key_is_whole() {
+        let scratch = Scratch::new();
+        drop(boot_only(&scratch));
+        let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write(rikuri_control::household::FILE, b"{}").unwrap();
+        let before = left_in(&dir);
+        let err = key_lost::leave(&dir).unwrap_err();
+        assert!(matches!(err, key_lost::LeaveError::KeyWhole), "{err}");
+        assert!(err.to_string().contains("whole"), "{err}");
+        assert_eq!(left_in(&dir), before, "nothing forgotten");
+        assert!(boot_here(&scratch).is_ok());
+    }
+
+    #[test]
+    fn a_leave_cut_short_is_seen_and_the_next_boot_finishes_it() {
+        let (scratch, dir, _) = lost_folder();
+        // As if the power went after the mark and two files.
+        dir.write(key_lost::LEAVING, b"").unwrap();
+        assert!(dir.remove(rikuri_control::tls::CA_KEY).unwrap());
+        assert!(dir.remove(rikuri_control::household::FILE).unwrap());
+        let said = key_lost::problem(&dir).unwrap().expect("not whole yet");
+        assert!(said.contains("cut short"), "{said}");
+        assert!(said.contains("LEAVE"), "{said}");
+        let booted = boot_here(&scratch).expect("the boot finishes the leave");
+        assert!(booted.identity.ca_created);
+        assert!(booted.armed.is_some());
+        assert!(!dir.exists(key_lost::LEAVING));
+        // With no leave begun, finishing one forgets nothing.
+        let before = left_in(&dir);
+        assert!(!key_lost::finish_leave(&dir).unwrap());
+        assert_eq!(left_in(&dir), before);
+    }
+
+    #[test]
+    fn a_leave_that_fails_leaves_the_node_waiting() {
+        let (scratch, dir, _) = lost_folder();
+        std::fs::create_dir(scratch.0.join("in-the-way")).unwrap();
+        let err = key_lost::leave(&dir).unwrap_err();
+        assert!(err.to_string().contains("in-the-way"), "{err}");
+        assert!(key_lost::problem(&dir).unwrap().is_some(), "not whole");
+        assert!(
+            boot_here(&scratch).is_err(),
+            "no boot over a half-left folder"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_waiting_daemon_starts_over_once_the_screen_has_left() {
+        let (_scratch, dir, _) = lost_folder();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let waiting = tokio::spawn(key_lost::serve_until_whole(
+            dir.clone(),
+            Some(listener),
+            Duration::from_millis(50),
+            std::future::pending(),
+        ));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!waiting.is_finished());
+        key_lost::leave(&dir).unwrap();
+        let waited = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("the wait ends")
+            .unwrap()
+            .unwrap();
+        assert_eq!(waited, key_lost::Waited::Whole);
+        assert!(TcpListener::bind(addr).await.is_ok());
     }
 
     #[test]

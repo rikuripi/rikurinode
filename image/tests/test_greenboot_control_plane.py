@@ -353,10 +353,17 @@ class LostNodeKey(unittest.TestCase):
                 self.assertFalse(m.node_key_wrong(), "a key of the right shape")
                 os.remove(registry)
                 self.assertFalse(m.node_key_wrong())
+                # The owner's answer 2a (2026-12-11, taken as recommended): with
+                # no registry the daemon makes a new key for a damaged one, so a
+                # damaged key is wrong only beside a registry. This loop asked
+                # for wrong without one before.
                 for damaged in [b"", b"not a key", SHAPED_KEY[:-1], SHAPED_KEY + b"\0",
                                 b"\0" + SHAPED_KEY[1:], SHAPED_KEY[:83] + b"\0" + SHAPED_KEY[84:]]:
                     write(key, damaged)
+                    self.assertFalse(m.node_key_wrong(), damaged)
+                    write(registry, b"{}")
                     self.assertTrue(m.node_key_wrong(), damaged)
+                    os.remove(registry)
             finally:
                 m.NODE_KEY, m.REGISTRY = saved
 
