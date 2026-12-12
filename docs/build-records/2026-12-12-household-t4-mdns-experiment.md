@@ -96,4 +96,7 @@ Folder: [`evidence/2026-12-12-household-t4-mdns-experiment/`](evidence/2026-12-1
 
 ## Checks
 
-(Filled in as they run.)
+- **Local full gate, Pass:** `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at `be77a21` (the experiment commit), exit 0, ending `full-gate: all 11 steps passed` (step 11 warned, as it does without a token: "advisory audit: no token ... so the last run was not checked"). All eleven steps ran on this server, including the UI build and render tests in Docker (`727 passed`) and the Rust steps with the smoke run; nothing in this change is checked by the Rust or UI steps.
+- After that run only this "Checks" section and the Status line changed (this record, documentation only); `git diff --check`, `repo_hygiene.py` and `debt_ratchet.py --base origin/main` are rerun on the final commit (below), and CI's `Full gate (Ubuntu)` on the PR head is the reference run.
+- **Links:** the new links (`../build-records/2026-12-12-household-t4-mdns-experiment.md` from the plan, `evidence/2026-12-12-household-t4-mdns-experiment/` from this record) resolve to files in this commit; the cited GitHub sources were read at the tags named (systemd `v259`, Avahi `v0.8`).
+- **Independent check:** not run by the builder; the conductor runs the verifier on the PR head.
