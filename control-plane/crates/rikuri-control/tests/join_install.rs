@@ -144,6 +144,92 @@ mod tests {
         assert_eq!(t.dir.read(tls::CA_CERT).unwrap(), ca_before);
     }
 
+    // Verifier I1 (PR #220, round 1): the claim and a household's install
+    // both make the first owner. Each takes owner::LOCK and looks again under
+    // it, so whichever writes second sees the other's owner and writes
+    // nothing. The test holds the lock where the other path would.
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(400);
+
+    #[test]
+    fn an_install_waits_for_a_claim_under_way_and_then_takes_nothing() {
+        let t = two();
+        let ca_before = t.dir.read(tls::CA_CERT).unwrap();
+        let held = t.dir.lock(owner::LOCK).unwrap();
+        let (dir, uuid, key, household) = (
+            t.dir.clone(),
+            t.uuid.clone(),
+            t.key.clone(),
+            t.household.clone(),
+        );
+        let install =
+            std::thread::spawn(move || join_household::install(&dir, &uuid, &key, &household));
+        std::thread::sleep(WAIT);
+        assert!(
+            !install.is_finished(),
+            "the install did not wait for the claim's lock"
+        );
+        // The claim writes its owner while it holds the lock.
+        owner::set_password(&t.dir, "the claimant's password", MADE).unwrap();
+        drop(held);
+        match install.join().unwrap() {
+            Err(TransferError::Refused(why)) => {
+                assert!(why.contains("already has an owner"), "{why}")
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(owner::verify_password(&t.dir, "the claimant's password").unwrap());
+        assert_eq!(t.dir.read(tls::CA_CERT).unwrap(), ca_before);
+        assert!(!t.dir.exists(household::FILE));
+        assert!(!t.dir.exists(JOINING));
+    }
+
+    #[test]
+    fn a_claim_that_finds_the_household_installed_sets_no_owner() {
+        let t = two();
+        let held = t.dir.lock(owner::LOCK).unwrap();
+        let dir = t.dir.clone();
+        // Hashed here, not in the thread: the thread only writes, so a
+        // finished thread means it did not wait for the lock.
+        let claimant = OwnerFile {
+            password_hash: password::hash("the claimant's password").unwrap(),
+            set_unix: MADE + 1,
+        };
+        let claim = std::thread::spawn(move || owner::write_first(&dir, &claimant));
+        std::thread::sleep(WAIT);
+        assert!(
+            !claim.is_finished(),
+            "the claim's owner write did not wait for the install's lock"
+        );
+        // The install writes the household's owner while it holds the lock.
+        t.dir.write_json(owner::FILE, &t.household.owner).unwrap();
+        drop(held);
+        assert_eq!(claim.join().unwrap().unwrap(), owner::First::AlreadyOwned);
+        let owner = owner::load(&t.dir).unwrap().unwrap();
+        assert_eq!(owner.password_hash, t.household.owner.password_hash);
+        assert_eq!(owner.set_unix, MADE);
+        assert!(!owner::verify_password(&t.dir, "the claimant's password").unwrap());
+    }
+
+    #[test]
+    fn a_first_owner_is_set_once() {
+        let t = two();
+        assert_eq!(
+            owner::set_first(&t.dir, "the first password here", MADE).unwrap(),
+            owner::First::Set
+        );
+        assert!(owner::verify_password(&t.dir, "the first password here").unwrap());
+        assert_eq!(
+            owner::set_first(&t.dir, "a second password here", MADE + 1).unwrap(),
+            owner::First::AlreadyOwned
+        );
+        assert!(owner::verify_password(&t.dir, "the first password here").unwrap());
+        assert_eq!(owner::load(&t.dir).unwrap().unwrap().set_unix, MADE);
+        // The policy still applies before anything else.
+        let fresh = two();
+        assert!(owner::set_first(&fresh.dir, "short", MADE).is_err());
+        assert!(!owner::exists(&fresh.dir));
+    }
+
     /// Where an install is cut: the file whose write or removal fails.
     #[derive(Clone, Copy, Debug)]
     enum Cut {

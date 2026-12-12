@@ -77,6 +77,43 @@ pub fn set_password(dir: &StateDir, password: &str, now_unix: u64) -> Result<(),
     Ok(())
 }
 
+/// Held while a node gets its first owner: by the claim ([`set_first`]) and
+/// by a household's install (`join_household::install`), so exactly one of
+/// them makes the owner and the other sees it (verifier I1, PR #220).
+pub const LOCK: &str = "owner.lock";
+
+/// What [`set_first`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum First {
+    /// The password is the owner's now.
+    Set,
+    /// The node already had an owner (a household joined it meanwhile):
+    /// nothing written.
+    AlreadyOwned,
+}
+
+/// Sets the first owner's password, the claim's write: the policy and the
+/// slow hash first, then [`write_first`].
+pub fn set_first(dir: &StateDir, password: &str, now_unix: u64) -> Result<First, OwnerError> {
+    password::check_policy(password)?;
+    let password_hash = password::hash(password)?;
+    write_first(
+        dir,
+        &OwnerFile {
+            password_hash,
+            set_unix: now_unix,
+        },
+    )
+}
+
+/// Writes `owner` as the first owner: under [`LOCK`], and only if the node
+/// still has no owner.
+pub fn write_first(dir: &StateDir, owner: &OwnerFile) -> Result<First, OwnerError> {
+    // Red (verifier I1): neither locks nor looks; the fix replaces this.
+    dir.write_json(FILE, owner)?;
+    Ok(First::Set)
+}
+
 /// Whether `password` is the owner's. No owner, or an unreadable owner file,
 /// verifies nothing. Slow by design (argon2id): call it off the request
 /// thread.
