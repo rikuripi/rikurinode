@@ -322,6 +322,58 @@ mod tests {
         node.stop().await;
     }
 
+    /// While one host's transfer runs, a second host is refused as busy: the
+    /// guard covers the transfer, not only the code's proof (part 5c (a)).
+    #[tokio::test]
+    async fn a_second_host_during_a_transfer_is_refused_as_busy() {
+        use rikuri_control::hostname::NodeName;
+        use rikuri_control::state::StateDir;
+        use rikuri_control::{join_household, node_id, owner};
+
+        let host_scratch = super::common::Scratch::new();
+        let hb = super::common::boot_only(&host_scratch);
+        let host = StateDir::open(&host_scratch.0).unwrap();
+        owner::set_password(&host, "correct horse battery", 1_800_000_000).unwrap();
+        let host_uuid = node_id::ensure(&host, 1_800_000_000).unwrap();
+        let host_key = hb.node_key.public().to_vec();
+        drop(hb);
+
+        let node = Node::start().await;
+        let mut ticket = node.desk.arm().unwrap();
+        let code = code_of(&ticket.screen.recv().await.unwrap());
+        let mut first = connect(node.https).await.unwrap();
+        let key = host_join(&mut first, &code).await.unwrap();
+        assert!(matches!(next(&mut ticket).await, Some(Screen::Check(_))));
+        assert_eq!(next(&mut ticket).await, Some(Screen::Proven));
+        // The new node now waits for the household on `first`.
+        let mut second = connect(node.https).await.unwrap();
+        assert!(host_join(&mut second, &code).await.is_err());
+        match next(&mut ticket).await {
+            Some(Screen::Refused(why)) => {
+                assert!(why.contains("while a join was running"), "{why}")
+            }
+            other => panic!("expected the second host refused as busy, got {other:?}"),
+        }
+        // The first transfer still completes.
+        let added = join_household::host_transfer(
+            &mut first,
+            &key,
+            &host,
+            &host_uuid,
+            &host_key,
+            &NodeName::parse("kitchen").unwrap(),
+        )
+        .await
+        .unwrap();
+        match next(&mut ticket).await {
+            Some(Screen::Joined(name) | Screen::Unnamed(name, _)) => {
+                assert_eq!(name, added.as_str());
+            }
+            other => panic!("expected the join's end, got {other:?}"),
+        }
+        node.stop().await;
+    }
+
     /// A stop wins over a join, and nothing joined means the desk waits.
     #[tokio::test]
     async fn the_desk_says_joined_only_after_an_install_and_a_stop_wins() {

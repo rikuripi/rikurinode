@@ -761,3 +761,10 @@ Part 5c (a), third piece: the household name becomes the hostname (`67e8fa1`):
 | 97h | The reason not shown | Caught | the same |
 
 Test code changed after `67e8fa1`, with its reason: `the_name_not_taken_reaches_the_join_screen_with_its_reason` was added because 97e survived (the other tests build the outcome directly, not through `on_desk`); `--test console_join` → `ok. 15 passed`. No existing assertion was changed.
+
+Part 5c (a), fourth piece: the busy guard over the transfer, tested (closes the "Not mutated" note under 94g): `a_second_host_during_a_transfer_is_refused_as_busy` proves the code from a first host, then a second host connects while the new node waits for the household: its join fails, the screen says "another node tried to join while a join was running: it was refused", and the first host's transfer still completes (`--test join_serve` → `ok. 12 passed`).
+
+| # | Mutant of the busy guard (`busy-mutants.sh`; strict, `--test join_serve`) | Result | Test that kills it |
+|---|---|---|---|
+| 98a | The guard released once the code is proven (before the transfer) | Caught (also with the filter `a_second_host` alone) | `a_second_host_during_a_transfer_is_refused_as_busy` |
+| 98b | No busy check at all | Caught | the same and the protocol tests |
