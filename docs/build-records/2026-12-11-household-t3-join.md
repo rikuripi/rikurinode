@@ -768,3 +768,5 @@ Part 5c (a), fourth piece: the busy guard over the transfer, tested (closes the 
 |---|---|---|---|
 | 98a | The guard released once the code is proven (before the transfer) | Caught (also with the filter `a_second_host` alone) | `a_second_host_during_a_transfer_is_refused_as_busy` |
 | 98b | No busy check at all | Caught | the same and the protocol tests |
+
+- **Local full gate, seventh run** (at `bf6f792`, part 5c (a) complete on the new node's side and CI's 23 missed mutants answered, `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on this server): `full-gate: all 11 steps passed`, exit 0; Playwright `723 passed (2.5m)`; the library `389 passed`; the smoke run against the built daemon `smoke: RESULT PASS 30/30 checks` (the `RESULT FAIL 1/1` line above it is the smoke subcommand's own negative test); the advisory-audit warning is the no-token case. Log `~/.hermes/cache/scratch/t3-gate7.log`. CI's `Full gate (Ubuntu)` remains the reference run. After it, only a comment in `serve.rs` (it still called the start-again "still to come") and the plan's §8 status changed.

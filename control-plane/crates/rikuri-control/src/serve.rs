@@ -123,9 +123,8 @@ async fn join_connection(
         }
     };
     match desk.serve_and_join(&mut tls, channel).await {
-        // The node holds the household on disk; it serves it once it starts
-        // again under the household CA (part 5c (a), still to come in this
-        // task: the in-process re-boot).
+        // The node holds the household on disk; the daemon starts again
+        // under the household's CA (`join_desk::until_joined` in main.rs).
         Ok(name) => {
             info!(peer = %class, name = %name.as_str(), "join: this node installed the household")
         }
