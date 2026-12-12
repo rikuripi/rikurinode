@@ -218,4 +218,21 @@ mod tests {
         assert!(left.iter().all(|n| n.ends_with(".lock")), "left: {left:?}");
         assert!(!join_household::finish_join(&t.dir).unwrap());
     }
+
+    // Hand mutant 92n survived: the mark must be removed last, so a folder
+    // that cannot be forgotten whole keeps it and the next start tries again.
+    #[test]
+    fn a_forget_that_stops_part_way_keeps_the_mark() {
+        let t = two();
+        t.dir.write(JOINING, b"").unwrap();
+        // Named after the mark, so it is reached after the mark would be.
+        let blocker = t.dir.path("zz-not-a-file");
+        std::fs::create_dir(&blocker).unwrap();
+        std::fs::write(blocker.join("x"), b"x").unwrap();
+        assert!(join_household::finish_join(&t.dir).is_err());
+        assert!(t.dir.exists(JOINING), "the mark went before the folder");
+        std::fs::remove_dir_all(&blocker).unwrap();
+        assert!(join_household::finish_join(&t.dir).unwrap());
+        assert!(!t.dir.exists(JOINING));
+    }
 }
