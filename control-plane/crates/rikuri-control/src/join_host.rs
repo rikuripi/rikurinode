@@ -7,7 +7,7 @@
 //! Record: docs/build-records/2026-12-11-household-t3-join.md
 
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,6 +21,7 @@ use tracing::{info, warn};
 use crate::join::{Code, SessionKey};
 use crate::join_link::{self, CONFIRM_TIMEOUT};
 use crate::join_wire::{self, JOIN_ALPN};
+use crate::trust::{self, Trust};
 
 /// How long connecting and the TLS handshake may take.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -96,8 +97,29 @@ pub const JOIN_PORT: u16 = 443;
 /// addresses on the home network (private, link-local, loopback) are taken:
 /// the join is LAN only. Names are not taken yet: finding a node by name
 /// comes with the household's mDNS (task 4).
-pub fn parse_target(_text: &str) -> Result<SocketAddr, TargetError> {
-    Err(TargetError::NotAnAddress)
+pub fn parse_target(text: &str) -> Result<SocketAddr, TargetError> {
+    let text = text.trim();
+    let text = text
+        .strip_prefix("http://")
+        .or_else(|| text.strip_prefix("https://"))
+        .map_or(text, |rest| rest.strip_suffix('/').unwrap_or(rest));
+    let addr = if let Ok(addr) = text.parse::<SocketAddr>() {
+        addr
+    } else {
+        let bare = text
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+            .unwrap_or(text);
+        let ip: IpAddr = bare.parse().map_err(|_| TargetError::NotAnAddress)?;
+        SocketAddr::new(ip, JOIN_PORT)
+    };
+    if addr.port() == 0 || addr.ip().is_unspecified() {
+        return Err(TargetError::NotAnAddress);
+    }
+    if trust::classify(addr.ip()) == Trust::Public {
+        return Err(TargetError::NotHomeNetwork);
+    }
+    Ok(addr)
 }
 
 struct Attempt {
@@ -122,7 +144,11 @@ impl HostJoins {
 
     /// Where the latest attempt stands, or none since this node started.
     pub fn state(&self) -> Option<HostState> {
-        None
+        self.last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|rx| rx.borrow().clone())
     }
 
     /// Starts an attempt to `target` (`host:port`) with `code`; the receiver
@@ -142,6 +168,7 @@ impl HostJoins {
             answer: Mutex::new(None),
         });
         *slot = Some(attempt.clone());
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx.clone());
         drop(slot);
         info!(%target, "join: adding a node");
         tokio::spawn(run(self.clone(), attempt, target, code));

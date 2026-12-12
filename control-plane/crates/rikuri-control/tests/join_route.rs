@@ -214,7 +214,10 @@ mod tests {
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         let (mut ticket, code) = armed(&new).await;
-        assert_eq!(start(&host, &owner, &address(&new), &code).await.status, 202);
+        assert_eq!(
+            start(&host, &owner, &address(&new), &code).await.status,
+            202
+        );
         let shown = state_past(&host, &owner, &["connecting"]).await;
         assert_eq!(shown["state"], "check", "{shown}");
         assert!(matches!(ticket.screen.recv().await, Some(Screen::Check(_))));
@@ -225,7 +228,10 @@ mod tests {
         assert!(!end["why"].as_str().unwrap().is_empty(), "{end}");
         // The new node never saw a proof: its screen shows a refusal, not
         // `proven`.
-        assert!(matches!(ticket.screen.recv().await, Some(Screen::Refused(_))));
+        assert!(matches!(
+            ticket.screen.recv().await,
+            Some(Screen::Refused(_))
+        ));
         host.stop().await;
         new.stop().await;
     }
@@ -236,19 +242,25 @@ mod tests {
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         let (mut ticket, code) = armed(&new).await;
-        let wrong = if code.starts_with('0') {
-            format!("1{}", &code[1..])
-        } else {
-            format!("0{}", &code[1..])
-        };
-        assert_eq!(start(&host, &owner, &address(&new), &wrong).await.status, 202);
-        assert_eq!(state_past(&host, &owner, &["connecting"]).await["state"], "check");
+        let first = if code.starts_with('0') { '1' } else { '0' };
+        let wrong = format!("{first}{}", &code[1..]);
+        assert_eq!(
+            start(&host, &owner, &address(&new), &wrong).await.status,
+            202
+        );
+        assert_eq!(
+            state_past(&host, &owner, &["connecting"]).await["state"],
+            "check"
+        );
         assert!(matches!(ticket.screen.recv().await, Some(Screen::Check(_))));
         assert_eq!(answer(&host, &owner, true).await.status, 204);
         let end = state_past(&host, &owner, &["check", "confirmed"]).await;
         assert_eq!(end["state"], "refused", "{end}");
         assert!(!end["why"].as_str().unwrap().is_empty(), "{end}");
-        assert!(matches!(ticket.screen.recv().await, Some(Screen::Refused(_))));
+        assert!(matches!(
+            ticket.screen.recv().await,
+            Some(Screen::Refused(_))
+        ));
         host.stop().await;
         new.stop().await;
     }
@@ -269,7 +281,10 @@ mod tests {
         let new = Node::start().await;
         let owner = owner_of(&host).await;
         let (_ticket, code) = armed(&new).await;
-        assert_eq!(start(&host, &owner, &address(&new), &code).await.status, 202);
+        assert_eq!(
+            start(&host, &owner, &address(&new), &code).await.status,
+            202
+        );
         let second = start(&host, &owner, &address(&new), &code).await;
         assert_eq!(second.status, 409, "{}", second.body);
         assert_eq!(
@@ -314,7 +329,10 @@ mod tests {
         let end = state_past(&host, &owner, &["connecting"]).await;
         assert_eq!(end["state"], "refused", "{end}");
         assert!(
-            end["why"].as_str().unwrap().starts_with("could not reach 127.0.0.1:1"),
+            end["why"]
+                .as_str()
+                .unwrap()
+                .starts_with("could not reach 127.0.0.1:1"),
             "{end}"
         );
         host.stop().await;
@@ -340,7 +358,12 @@ mod tests {
         ] {
             assert_eq!(parse_target(typed), Ok(want), "{typed:?}");
         }
-        for typed in ["8.8.8.8", "1.1.1.1:443", "[2001:db8::1]", "http://93.184.216.34/"] {
+        for typed in [
+            "8.8.8.8",
+            "1.1.1.1:443",
+            "[2001:db8::1]",
+            "http://93.184.216.34/",
+        ] {
             assert_eq!(
                 parse_target(typed),
                 Err(TargetError::NotHomeNetwork),

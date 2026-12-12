@@ -40,7 +40,7 @@ use crate::clock::{Floor, Reading};
 use crate::hostname::{self, NodeName};
 use crate::hub;
 use crate::join::Code;
-use crate::join_host::{self, HostError, HostJoins, HostState};
+use crate::join_host::{self, HostJoins, HostState};
 use crate::limiter::{self, Gate, Limiter};
 use crate::node_id;
 use crate::owner;
@@ -1132,31 +1132,79 @@ enum JoinReport {
 }
 
 /// Starts adding the node at the typed address with the code its screen
-/// shows. Needs a step-up for this action (D31: the password confirmed).
+/// shows. Needs a step-up for this action (D31: the password confirmed),
+/// consumed only once the address and the code are read, so a typing
+/// mistake does not ask for the password again.
 async fn join_start(
-    State(_app): State<App>,
-    Extension(_auth): Extension<Authenticated>,
-    _headers: HeaderMap,
-    Json(_body): Json<JoinStart>,
+    State(app): State<App>,
+    Extension(auth): Extension<Authenticated>,
+    headers: HeaderMap,
+    Json(body): Json<JoinStart>,
 ) -> Result<Response, Refusal> {
-    Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not built"))
+    let target = join_host::parse_target(&body.address)
+        .map_err(|e| refuse(StatusCode::BAD_REQUEST, &e.to_string()))?;
+    let code = Code::parse(&body.code).ok_or_else(|| {
+        refuse(
+            StatusCode::BAD_REQUEST,
+            "type the 8-digit code the new node's screen shows",
+        )
+    })?;
+    let token = headers
+        .get(stepup::HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let action = Action::normalize("POST", "/api/household/join");
+    let granted = app
+        .0
+        .grants
+        .lock()
+        .map_err(|_| internal("step-up grants unavailable"))?
+        .consume(token, &action, &auth.record.id_sha256, Instant::now());
+    if !granted {
+        warn!("adding a node refused: no step-up for this action");
+        return Err(refuse(StatusCode::FORBIDDEN, "step-up required"));
+    }
+    match app.0.joins.start(target.to_string(), code) {
+        Ok(_) => Ok(StatusCode::ACCEPTED.into_response()),
+        Err(e) => {
+            warn!(error = %e, "adding a node refused");
+            Err(refuse(StatusCode::CONFLICT, &e.to_string()))
+        }
+    }
 }
 
-/// Where adding a node stands.
+/// Where adding a node stands: the latest attempt since this node started,
+/// running or ended, or `idle`.
 async fn join_state(
-    State(_app): State<App>,
+    State(app): State<App>,
     Extension(_auth): Extension<Authenticated>,
-) -> Result<Json<JoinReport>, Refusal> {
-    Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not built"))
+) -> Json<JoinReport> {
+    Json(match app.0.joins.state() {
+        None => JoinReport::Idle,
+        Some(HostState::Connecting) => JoinReport::Connecting,
+        Some(HostState::Check(check)) => JoinReport::Check { check },
+        Some(HostState::Confirmed) => JoinReport::Confirmed,
+        Some(HostState::Proven) => JoinReport::Proven,
+        Some(HostState::Refused(why)) => JoinReport::Refused { why },
+    })
 }
 
 /// The owner's answer to the check: the same digits on both screens, or not.
 async fn join_answer(
-    State(_app): State<App>,
+    State(app): State<App>,
     Extension(_auth): Extension<Authenticated>,
-    Json(_body): Json<JoinAnswer>,
+    Json(body): Json<JoinAnswer>,
 ) -> Result<StatusCode, Refusal> {
-    Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not built"))
+    match app.0.joins.confirm(body.same) {
+        Ok(()) => {
+            info!(same = body.same, "the owner answered the join's check");
+            Ok(StatusCode::NO_CONTENT)
+        }
+        Err(e) => {
+            warn!(error = %e, "an answer to the join's check refused");
+            Err(refuse(StatusCode::CONFLICT, &e.to_string()))
+        }
+    }
 }
 
 // ---- the plain router ----------------------------------------------------
