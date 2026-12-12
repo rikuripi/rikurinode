@@ -37,6 +37,10 @@ pub enum Shown {
     /// A new CA, just made by `NEW`: its fingerprint, to compare once the
     /// owner has installed it again.
     IdentityMade(String),
+    /// The node key is lost or damaged (household task 3, task 2's flagged
+    /// concern 2): what is wrong, as the daemon marked it. Nothing typed
+    /// here arms or makes anything.
+    NodeKeyLost(String),
     /// Joining a household (household task 3; owner's answer 1a): the code
     /// the daemon armed, and what the join desk reported since.
     Join(JoinView),
@@ -325,6 +329,12 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             }
             s.push_str("  The node starts again within a few seconds. Open its address in a\n");
             s.push_str("  browser and install it again on each device, as at setup.\n");
+        }
+        Shown::NodeKeyLost(wrong) => {
+            s.push_str("  This node's household key was lost or damaged, so it serves no pages.\n");
+            s.push_str("  It makes no new key by itself: your other nodes know this node by\n");
+            s.push_str("  its key. If you did not expect this, stop and report it.\n");
+            let _ = writeln!(s, "  What is wrong: {wrong}");
         }
         Shown::Problem(why) => {
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
@@ -744,6 +754,65 @@ mod tests {
         assert!(text.contains("new certificate"), "{text}");
         assert!(text.contains("00:11:22:33"), "{text}");
         assert!(text.contains("install it again"), "{text}");
+    }
+
+    // ---- household task 3: the node key lost or damaged --------------------
+
+    /// A node in a household whose node key is gone, as the daemon marks it.
+    fn key_gone(dir: &StateDir) {
+        dir.write(crate::household::FILE, b"{}").unwrap();
+        crate::key_lost::mark_lost(dir, "node-key.der is missing").unwrap();
+    }
+
+    #[test]
+    fn a_lost_node_key_is_the_first_thing_shown_and_nothing_typed_arms_anything() {
+        for owner in [false, true] {
+            let (_scratch, dir) = open();
+            if owner {
+                claimed(&dir);
+            }
+            key_gone(&dir);
+            let Shown::NodeKeyLost(wrong) = initial(&dir) else {
+                panic!("owner {owner}: not shown");
+            };
+            assert_eq!(Some(wrong), crate::key_lost::problem(&dir).unwrap());
+            for typed in ["", "NEW", "JOIN", "yes"] {
+                assert!(
+                    matches!(line(&dir, typed, NOW), Shown::NodeKeyLost(_)),
+                    "{typed:?} (owner {owner})"
+                );
+                assert!(!wants_join(&dir, typed), "{typed:?} (owner {owner})");
+            }
+            assert_eq!(claim::load(&dir).unwrap(), None, "no claim code armed");
+            assert_eq!(crate::pass::load(&dir).unwrap(), None, "no pass armed");
+            assert!(!dir.exists(crate::node_key::FILE), "no key made");
+        }
+    }
+
+    #[test]
+    fn the_key_mark_alone_shows_nothing_once_the_key_is_whole() {
+        let (_scratch, dir) = open();
+        crate::key_lost::mark_lost(&dir, "was damaged").unwrap();
+        crate::node_key::ensure(&dir).unwrap();
+        assert!(matches!(initial(&dir), Shown::Prompt));
+        assert!(wants_join(&dir, "JOIN"));
+    }
+
+    #[test]
+    fn the_lost_key_screen_says_what_happened_and_offers_nothing() {
+        let text = render(
+            Some(LAN),
+            &made(),
+            &Shown::NodeKeyLost("node-key.der is missing".to_owned()),
+        );
+        assert!(text.contains("household key was lost or damaged"), "{text}");
+        assert!(
+            text.contains("What is wrong: node-key.der is missing"),
+            "{text}"
+        );
+        assert!(!text.contains("Claim code:"), "{text}");
+        assert!(!text.contains("Press Enter"), "{text}");
+        assert!(!text.contains("JOIN"), "{text}");
     }
 
     // ---- household task 3: JOIN at the screen (owner's answer 1a) ---------
