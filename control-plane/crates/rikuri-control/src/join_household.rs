@@ -15,12 +15,17 @@ use std::fmt;
 
 use base64ct::{Base64, Encoding};
 use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::timeout;
 use tracing::warn;
 
 use crate::claim;
 use crate::hostname::NodeName;
-use crate::household::{self, Registry, RegistryFile};
-use crate::join_transfer::{Channel, SealError};
+use crate::household::{self, AddError, HouseholdError, Registry, RegistryFile};
+use crate::join::SessionKey;
+use crate::join_hello::{self, HelloError};
+use crate::join_link::STEP_TIMEOUT;
+use crate::join_transfer::{Channel, MAX_SEALED, Role, SealError};
 use crate::key_lost;
 use crate::owner::{self, OwnerFile};
 use crate::state::{StateDir, StateError};
@@ -283,45 +288,153 @@ pub enum MoveError {
     Closed,
     /// The other side sent nothing in time.
     Timeout,
-    /// A message longer than the cap, refused unread.
+    /// A message longer than [`MAX_SEALED`], refused unread.
     TooLarge,
-    Hello(crate::join_hello::HelloError),
+    Hello(HelloError),
     Transfer(TransferError),
     /// The host could not write the new node down.
-    Add(household::AddError),
+    Add(AddError),
     /// The host could not mark the new node joined.
-    Mark(household::HouseholdError),
+    Mark(HouseholdError),
     /// This node cannot add a node: why (no owner, no household CA).
     CannotHost(String),
 }
 
 impl fmt::Display for MoveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            MoveError::Io => f.write_str("the connection to the other node failed"),
+            MoveError::Closed => f.write_str("the other node closed the connection"),
+            MoveError::Timeout => f.write_str("the other node did not answer in time"),
+            MoveError::TooLarge => {
+                write!(
+                    f,
+                    "the other node sent a message longer than {MAX_SEALED} bytes"
+                )
+            }
+            MoveError::Hello(e) => write!(f, "{e}"),
+            MoveError::Transfer(e) => write!(f, "{e}"),
+            MoveError::Add(e) => write!(f, "{e}"),
+            MoveError::Mark(e) => write!(f, "this node could not mark the new node joined: {e}"),
+            MoveError::CannotHost(why) => write!(f, "this node cannot add a node: {why}"),
+        }
     }
 }
 
 impl std::error::Error for MoveError {}
 
-/// The host's side of the transfer. Not built yet: refuses.
-pub async fn host_transfer<S>(
-    _stream: &mut S,
-    _key: &crate::join::SessionKey,
-    _dir: &StateDir,
-    _me: &str,
-    _my_key: &[u8],
-    _my_name: &NodeName,
-) -> Result<NodeName, MoveError> {
-    Err(MoveError::CannotHost("not built yet".to_owned()))
+fn io_error(e: &std::io::Error) -> MoveError {
+    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+        MoveError::Closed
+    } else {
+        MoveError::Io
+    }
 }
 
-/// The new node's side of the transfer. Not built yet: refuses.
-pub async fn joiner_transfer<S>(
-    _stream: &mut S,
-    _key: &crate::join::SessionKey,
-    _dir: &StateDir,
-    _me: &str,
-    _my_key: &[u8],
+fn sealed(e: SealError) -> MoveError {
+    MoveError::Transfer(TransferError::Seal(e))
+}
+
+/// Sends one sealed message: its length (4 bytes, big-endian), then it.
+async fn send_frame<S: AsyncWrite + Unpin>(stream: &mut S, body: &[u8]) -> Result<(), MoveError> {
+    let len = u32::try_from(body.len()).map_err(|_| MoveError::TooLarge)?;
+    stream
+        .write_all(&len.to_be_bytes())
+        .await
+        .map_err(|e| io_error(&e))?;
+    stream.write_all(body).await.map_err(|e| io_error(&e))?;
+    stream.flush().await.map_err(|e| io_error(&e))
+}
+
+/// Reads one sealed message within [`STEP_TIMEOUT`]; a length over
+/// [`MAX_SEALED`] is refused before anything more is read.
+async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Vec<u8>, MoveError> {
+    let read = async {
+        let mut len = [0u8; 4];
+        stream
+            .read_exact(&mut len)
+            .await
+            .map_err(|e| io_error(&e))?;
+        let len = usize::try_from(u32::from_be_bytes(len)).map_err(|_| MoveError::TooLarge)?;
+        if len > MAX_SEALED {
+            return Err(MoveError::TooLarge);
+        }
+        let mut body = vec![0u8; len];
+        stream
+            .read_exact(&mut body)
+            .await
+            .map_err(|e| io_error(&e))?;
+        Ok(body)
+    };
+    timeout(STEP_TIMEOUT, read)
+        .await
+        .map_err(|_| MoveError::Timeout)?
+}
+
+/// The host's side of the transfer, after the code was proven (spec §0c
+/// items 2, 3, 4 and 6): reads the new node's hello; refuses to go on
+/// unless this node has an owner and a whole household CA (nothing is
+/// written then); writes the new node into its registry as pending; sends
+/// the household; and marks the new node joined once it says it installed
+/// it. Without `Installed` the new node stays pending. Returns its name.
+pub async fn host_transfer<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    key: &SessionKey,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+    my_name: &NodeName,
 ) -> Result<NodeName, MoveError> {
-    Err(MoveError::CannotHost("not built yet".to_owned()))
+    let mut channel = Channel::new(key, Role::Host).map_err(sealed)?;
+    let joiner = join_hello::open_hello(&mut channel, &read_frame(stream).await?)
+        .map_err(MoveError::Hello)?;
+    let cannot = MoveError::CannotHost;
+    let owner = owner::load(dir)
+        .map_err(|e| cannot(e.to_string()))?
+        .ok_or_else(|| cannot("it has no owner".to_owned()))?;
+    let read = |file: &str| {
+        dir.read(file)
+            .map_err(|e| cannot(e.to_string()))?
+            .ok_or_else(|| cannot(format!("{file} is missing from its state folder")))
+    };
+    let (ca_key, ca_cert) = (read(tls::CA_KEY)?, read(tls::CA_CERT)?);
+    if let Some(why) = tls::household_ca_problem(&ca_key, &ca_cert) {
+        return Err(cannot(why));
+    }
+    let admitted =
+        household::add_pending(dir, me, my_key, my_name, &joiner).map_err(MoveError::Add)?;
+    let household = Household {
+        ca_cert,
+        ca_key,
+        owner,
+        registry: admitted.for_joiner,
+        name: admitted.name.clone(),
+    };
+    let message = seal_household(&mut channel, &household).map_err(MoveError::Transfer)?;
+    send_frame(stream, &message).await?;
+    open_installed(&mut channel, &read_frame(stream).await?).map_err(MoveError::Transfer)?;
+    household::mark_joined(dir, me, my_key, &joiner.uuid).map_err(MoveError::Mark)?;
+    Ok(admitted.name)
+}
+
+/// The new node's side of the transfer, after it accepted the host's proof
+/// (spec §0c items 2, 4 and 5): sends its hello, reads the household,
+/// installs it ([`install`]: checked first, then written under the mark)
+/// and says `Installed`. Returns the name it was given.
+pub async fn joiner_transfer<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    key: &SessionKey,
+    dir: &StateDir,
+    me: &str,
+    my_key: &[u8],
+) -> Result<NodeName, MoveError> {
+    let mut channel = Channel::new(key, Role::Joiner).map_err(sealed)?;
+    let hello = join_hello::seal_hello(&mut channel, me, my_key).map_err(MoveError::Hello)?;
+    send_frame(stream, &hello).await?;
+    let household =
+        open_household(&mut channel, &read_frame(stream).await?).map_err(MoveError::Transfer)?;
+    install(dir, me, my_key, &household).map_err(MoveError::Transfer)?;
+    let installed = seal_installed(&mut channel).map_err(MoveError::Transfer)?;
+    send_frame(stream, &installed).await?;
+    Ok(household.name)
 }
