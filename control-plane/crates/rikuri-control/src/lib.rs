@@ -27,6 +27,7 @@ pub mod join;
 pub mod join_desk;
 pub mod join_hello;
 pub mod join_host;
+pub mod join_household;
 pub mod join_link;
 pub mod join_transfer;
 pub mod join_wire;
