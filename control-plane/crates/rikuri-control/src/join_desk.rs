@@ -43,6 +43,8 @@ pub enum Screen {
     Refused(String),
     /// The host proved the code: the transfer follows.
     Proven,
+    /// The node installed the household under this name.
+    Joined(String),
 }
 
 impl Screen {
@@ -53,6 +55,7 @@ impl Screen {
             Screen::Check(check) => format!("check {check}"),
             Screen::Refused(why) => format!("refused {why}"),
             Screen::Proven => "proven".to_owned(),
+            Screen::Joined(name) => format!("joined {name}"),
         }
     }
 
@@ -67,6 +70,7 @@ impl Screen {
             "code" => Some(Screen::Code(rest.to_owned())),
             "check" => Some(Screen::Check(rest.to_owned())),
             "refused" => Some(Screen::Refused(rest.to_owned())),
+            "joined" => Some(Screen::Joined(rest.to_owned())),
             _ => None,
         }
     }

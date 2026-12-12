@@ -166,4 +166,110 @@ mod tests {
         }
         node.stop().await;
     }
+
+    /// Part 5c (a): after the host proved the code, the new node receives
+    /// the household on the same connection, installs it and says so on its
+    /// screen; the host marks it joined.
+    #[tokio::test]
+    async fn the_new_node_receives_the_household_on_the_join_connection() {
+        use rikuri_control::hostname::NodeName;
+        use rikuri_control::state::StateDir;
+        use rikuri_control::{household, join_household, node_id, owner, tls};
+
+        let host_scratch = super::common::Scratch::new();
+        let hb = super::common::boot_only(&host_scratch);
+        let host = StateDir::open(&host_scratch.0).unwrap();
+        owner::set_password(&host, "correct horse battery", 1_800_000_000).unwrap();
+        let host_uuid = node_id::ensure(&host, 1_800_000_000).unwrap();
+        let host_key = hb.node_key.public().to_vec();
+        drop(hb);
+
+        let node = Node::start().await;
+        let dir = StateDir::open(&node.scratch.0).unwrap();
+        let uuid = node_id::load(&dir).unwrap().unwrap();
+        let mut ticket = node.desk.arm().unwrap();
+        let code = code_of(&ticket.screen.recv().await.unwrap());
+        let mut tls_stream = connect(node.https).await.unwrap();
+        let key = host_join(&mut tls_stream, &code).await.unwrap();
+        let my_name = NodeName::parse("kitchen").unwrap();
+        let added = join_household::host_transfer(
+            &mut tls_stream,
+            &key,
+            &host,
+            &host_uuid,
+            &host_key,
+            &my_name,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(ticket.screen.recv().await, Some(Screen::Check(_))));
+        assert_eq!(ticket.screen.recv().await, Some(Screen::Proven));
+        assert_eq!(
+            ticket.screen.recv().await,
+            Some(Screen::Joined(added.as_str().to_owned()))
+        );
+        // Installed on the new node: the host's CA, owner and registry.
+        assert_eq!(
+            dir.read(tls::CA_CERT).unwrap(),
+            host.read(tls::CA_CERT).unwrap()
+        );
+        assert!(owner::verify_password(&dir, "correct horse battery").unwrap());
+        let on_host = household::load(&host, &host_uuid, &host_key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            on_host.peer_key(&uuid).unwrap(),
+            node.booted.node_key.public()
+        );
+        node.stop().await;
+    }
+
+    /// A new node whose install is refused tells its screen why, and the
+    /// host's transfer fails: no `Joined` line ever appears.
+    #[tokio::test]
+    async fn a_refused_transfer_is_shown_on_the_screen() {
+        use rikuri_control::hostname::NodeName;
+        use rikuri_control::join_household;
+        use rikuri_control::state::StateDir;
+
+        // A host with no owner cannot send a household.
+        let host_scratch = super::common::Scratch::new();
+        let hb = super::common::boot_only(&host_scratch);
+        let host = StateDir::open(&host_scratch.0).unwrap();
+        let host_uuid = rikuri_control::node_id::ensure(&host, 1_800_000_000).unwrap();
+        let host_key = hb.node_key.public().to_vec();
+        drop(hb);
+
+        let node = Node::start().await;
+        let mut ticket = node.desk.arm().unwrap();
+        let code = code_of(&ticket.screen.recv().await.unwrap());
+        let mut tls_stream = connect(node.https).await.unwrap();
+        let key = host_join(&mut tls_stream, &code).await.unwrap();
+        let my_name = NodeName::parse("kitchen").unwrap();
+        let host_result = join_household::host_transfer(
+            &mut tls_stream,
+            &key,
+            &host,
+            &host_uuid,
+            &host_key,
+            &my_name,
+        )
+        .await;
+        assert!(host_result.is_err());
+        drop(tls_stream);
+        assert!(matches!(ticket.screen.recv().await, Some(Screen::Check(_))));
+        assert_eq!(ticket.screen.recv().await, Some(Screen::Proven));
+        match tokio::time::timeout(std::time::Duration::from_secs(10), ticket.screen.recv())
+            .await
+            .ok()
+            .flatten()
+        {
+            Some(Screen::Refused(why)) => assert!(!why.is_empty()),
+            other => panic!("expected a refusal on the screen, got {other:?}"),
+        }
+        assert!(!rikuri_control::owner::exists(
+            &StateDir::open(&node.scratch.0).unwrap()
+        ));
+        node.stop().await;
+    }
 }
