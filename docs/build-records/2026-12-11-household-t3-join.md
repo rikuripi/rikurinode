@@ -49,7 +49,7 @@ Written 2026-12-12 for the session that builds it; builder-level choices, each t
 
 1. **When:** only after both code proofs passed, on the same TLS connection, both sides holding the 32-byte session key `K`. Each message is sealed with AES-256-GCM (ring `aead`) under a key per direction from HKDF-SHA-384 over `K` (labels `rikuri-join-transfer-v1 host` / `... joiner`), a 96-bit counter nonce per direction, the message kind as additional data; size-capped JSON with `deny_unknown_fields`, as `join_wire.rs`. A message that does not open, or comes out of order, ends the join on both sides with words.
 2. **Joiner → host, `Hello`:** its node id (`node-uuid.json`, `node_id.rs`, the registry's `uuid`) and its node key's public point.
-3. **Host:** refuses a node id or key already in its registry (not removed); picks the next free name (`rikuriNN`, the lowest number no member uses); writes its registry first, the new member marked pending (a new field in task 2's registry format: a versioned format change, with `household::check`'s tests) (a host with no registry yet first writes itself as member 1); a write failure ends the join, said on the page. (Built 2026-12-12, the checks only: a removed member's id or key is refused too, see part 5c's second piece in the evidence log; the write is not built yet.)
+3. **Host:** refuses a node id or key already in its registry (not removed); picks the next free name (`rikuriNN`, the lowest number no member uses); writes its registry first, the new member marked pending (a new field in task 2's registry format: a versioned format change, with `household::check`'s tests) (a host with no registry yet first writes itself as member 1); a write failure ends the join, said on the page. (Built 2026-12-12, the checks only: a removed member's id or key is refused too, see part 5c's second piece in the evidence log. The write built 2026-12-12 as `household::add_pending`, with the format change to version 2; see part 5c's third piece.)
 4. **Host → joiner, `Household`:** the household CA certificate and key, `owner.json` (the password hash only, never the password), the registry, the name given.
 5. **Joiner, before writing anything:** refuses if it now has an owner (5a, looked at again here), if the CA's key does not match its certificate, is not P-384 or not name-constrained, or if the registry does not pass `household::check` with this node's id and key; then replaces `ca.key.der`/`ca.crt.der`, deletes `server.crt.der`, `server.key.der` and `server.json` (re-issued under the new CA: a new key invalidates what the old one signed), writes `owner.json` and `household.json` last, deletes `claim.json`, sets its name, and sends `Installed`. A cut before `household.json` leaves a node that boots under the household CA without a registry: it is still unclaimed only if `owner.json` was not written, so the order and its crash cases need their own tests and a run on the real binary.
 6. **Host, on `Installed`:** marks the member joined (no longer pending) and the page says the node was added, with its new name and address; without `Installed` the page says it was not added and the pending member stays visible until "Remove a lost node" (task 6) or a later join of the same node replaces it.
@@ -71,7 +71,7 @@ Tests to write first: an honest transfer between two nodes over loopback TLS (th
 5. **The transfer** under the session key: the household CA, the owner's password hash, the registry (its first write: the lost-node-key boot refusal of task 2 must become a visible degraded answer first, task 2's flagged concern 2), the joiner's node key back; the joiner re-issues its certificate from the household CA and takes the next free name.
    - 5a. **A node with an owner joins nothing**, refused by the daemon itself: done (red `57c7c5f`, green `ef61c50`).
    - 5b. **A lost or damaged node key is answered, never a stop** (the common core: the plain port's `503` with `x-rikuri-node-key`, the screen, the greenboot check, the boot once the key is whole): done (red `675b97f`, `90b0ed0`, `eddd3a6`; green `1874eca`, `c2808ea`, `ce00b17`). The recovery at the screen, asked in the handoff of 2026-12-12 and answered (below): done (red `b678da6`, green `95cf6a2`).
-   - 5c. **The transfer itself** (spec §0c): its sealed channel done (red `468b047`, green `6d60481`, known answer `719234c`); the new node's `Hello` and the host's admission done (`join_hello.rs`, red `5a4ca55`, green `ad0e1a4`); the host's registry write, the `Household` and `Installed` messages, the joiner's checks and writes, the re-issue and the name not started.
+   - 5c. **The transfer itself** (spec §0c): its sealed channel done (red `468b047`, green `6d60481`, known answer `719234c`); the new node's `Hello` and the host's admission done (`join_hello.rs`, red `5a4ca55`, green `ad0e1a4`); the registry's format 2 (pending members) and the host's registry write and mark done (`household::add_pending`/`mark_joined`, red `9b48fa2`, green `717c865`, not yet called by the join); the `Household` and `Installed` messages, the joiner's checks and writes, the re-issue and the name not started.
 6. Help text, the recorded run of two real daemons, the full gate, the PR.
 
 ## Open owner questions (asked 2026-12-12, after part 5b)
@@ -569,3 +569,37 @@ Part 5c, second piece: the new node's `Hello` and the host's admission (`join_he
 | 89j | Always the first name | Caught | the same |
 | 89k | The member's name not said (id) | Caught | `a_node_or_key_already_listed_...` |
 | 89l | The member's name not said (key) | Caught | the same |
+
+Part 5c, third piece: the registry's format 2 and the host's write (`household.rs`, spec §0c items 3's write and 6's mark; red `9b48fa2`, green `717c865`):
+
+- **What it is:** `Member` gains `pending` and the format becomes version 2. Format 1 is refused with words (`household.json: version 1 is not 2`), never upgraded: no code ever wrote a registry (the first write is this piece's), so no node holds one. A pending member is no peer (`NotAPeer::Pending`; `message.rs` refuses its messages as `PendingSender`, "the sender has not finished joining this household"), and a registry listing this node itself as pending is refused. `add_pending(dir, me, my_key, my_name, joiner)` takes `household.lock`, reads and checks the registry (a broken or inconsistent one ends the join with its words and is left as it was), or, when there is none, starts it with this node as member 1 under its current name; drops a pending entry of the same node id (a join that never got to `Installed`, spec §0c item 6: "a later join of the same node replaces it"); admits with `join_hello::admit` (id, key, the lowest free name); gives join number one past the highest (removed members included); checks the result again (so the 64-node limit holds) and writes it. It returns the name, the join number and the copy the new node will receive. `mark_joined` (on `Installed`) turns exactly one pending member into a joined one; no registry, an unknown id, a joined member or this node is `not waiting to join`, and the file is left as it was. Nothing calls either yet: no behaviour of the node changed.
+- **Builder's choice (spec §0c left it open), listed in the PR under "please confirm":** the registry sent to the new node lists it as **joined**, while the host's own copy keeps it **pending** until `Installed`. Reason: the new node's own `household::check` refuses a registry that lists itself as pending, and once it has installed the household it is a member; the host, which cannot know whether the install finished until `Installed` arrives, does not accept the new node's messages until then. After `Installed` the two copies are byte-for-byte the same registry (`installed_marks_the_pending_member_joined_once` asserts it). Undoing it: send the host's copy unchanged and let the new node's check accept itself pending.
+- **Red** (`9b48fa2`: `VERSION` still 1, no pending check, `add_pending`/`mark_joined` refusing everything): `safe-run.sh cargo test --locked -p rikuri-control --lib household::` → `FAILED. 5 passed; 11 failed`; `--lib message::` → `FAILED. 15 passed; 1 failed` (`the_sender_must_be_a_registered_peer_that_is_not_removed`). Clippy `--all-targets -D warnings` clean on the red commit.
+- **Green** (`717c865`): `safe-run.sh cargo test --locked -p rikuri-control --lib` → `ok. 387 passed; 0 failed`; clippy `--all-targets -D warnings` clean; `cargo fmt` applied.
+
+| # | Mutant of part 5c's registry write (`registry-mutants.sh`, strict, `--lib household::` / `--lib message::`) | Result | Test that kills it |
+|---|---|---|---|
+| 90a | Format 1 still read | Caught | `each_inconsistency_is_refused_and_named` |
+| 90b | A pending peer is a peer | Caught | `a_pending_node_is_no_peer` |
+| 90c | This node pending accepted | Caught | `each_inconsistency_...` |
+| 90d | No lock around the write | Caught | `two_joins_at_once_get_two_names_and_two_join_numbers` |
+| 90e | An existing registry not checked first | Survived, then Caught | `each_check_around_the_write_refuses_and_leaves_the_file_as_it_was` (added after) |
+| 90f | The host first written pending | Caught | `a_host_with_no_registry_writes_itself_first_...` |
+| 90g | The host first written as number 0 | Caught | the same |
+| 90h | The host's name not used | Caught | the same |
+| 90i | A pending entry of the same node not replaced | Caught | `a_later_join_of_a_pending_node_replaces_its_entry` |
+| 90j | A joined entry of the same node replaced too | Caught | the same |
+| 90k | Every pending entry dropped | Caught | `two_joins_at_once_...` |
+| 90l | Join number two past the highest | Caught | `a_host_with_a_registry_gives_...` |
+| 90m | Join number past the lowest | Caught | the same |
+| 90n | The new node written joined | Caught | `a_host_with_no_registry_...` |
+| 90o | The result not checked before the write | Survived, then Caught | `each_check_around_the_write_...` (a 65th node) |
+| 90p | The new node's copy left pending | Caught | `a_host_with_no_registry_...` |
+| 90q | `mark_joined` with no registry is fine | Caught | `installed_marks_the_pending_member_joined_once` |
+| 90r | `mark_joined` does not check first | Survived, then Caught | `each_check_around_the_write_...` |
+| 90s | A joined member marked again | Caught | `installed_marks_...` |
+| 90t | The mark not written | Caught | the same |
+| 90u | The mark leaves it pending | Caught | the same |
+| 90v | A pending sender's message called removed | Caught | `the_sender_must_be_a_registered_peer_that_is_not_removed` |
+
+Test code changed after the green commit, with its reason: `each_check_around_the_write_refuses_and_leaves_the_file_as_it_was` was added because 90e, 90o and 90r survived (each check around the write refuses a registry the other lets through: the same node listed twice as pending, which the write would drop and so repair silently; a 65th node; a mark in a registry listing this node under another key). Re-run (`registry-mutants2.sh`): all three Caught; `--lib household::` → `ok. 17 passed`. No existing assertion was changed.

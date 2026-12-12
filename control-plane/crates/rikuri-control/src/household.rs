@@ -789,6 +789,55 @@ mod tests {
         assert!(!dir.exists(FILE));
     }
 
+    // Hand mutants 90e, 90o and 90r survived: the checks before and after
+    // the change each refuse a registry the other lets through.
+    #[test]
+    fn each_check_around_the_write_refuses_and_leaves_the_file_as_it_was() {
+        let t = two();
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        // Before (90e): a broken entry of the same node, which the write
+        // would otherwise drop and so repair without a word.
+        let mut f = file(&t);
+        let mut stale = member(NEW, "rikuri03", &fresh_key(), 3);
+        stale.pending = true;
+        f.nodes.push(stale.clone());
+        stale.joined = 4;
+        f.nodes.push(stale);
+        dir.write_json(FILE, &f).unwrap();
+        let before = dir.read(FILE).unwrap();
+        let err = add_pending(&dir, ME, t.me.public(), &name("x"), &joiner(NEW)).unwrap_err();
+        assert!(err.to_string().contains("listed twice"), "{err}");
+        assert_eq!(dir.read(FILE).unwrap(), before);
+        // After (90o): a household at its limit takes no 65th node.
+        let mut f = file(&t);
+        for n in 3..=64u32 {
+            let uuid = format!("{n:08x}-2222-4222-8222-222222222222");
+            f.nodes.push(member(&uuid, "rikuri02", &fresh_key(), n));
+        }
+        dir.write_json(FILE, &f).unwrap();
+        let before = dir.read(FILE).unwrap();
+        let err = add_pending(&dir, ME, t.me.public(), &name("x"), &joiner(NEW)).unwrap_err();
+        assert!(
+            matches!(err, AddError::Household(HouseholdError::Invalid(_))),
+            "{err}"
+        );
+        assert!(err.to_string().contains("more than 64 nodes"), "{err}");
+        assert_eq!(dir.read(FILE).unwrap(), before);
+        // Mark (90r): a pending node in a registry that lists this node
+        // under another key is not marked.
+        let mut f = file(&t);
+        let mut waiting = member(NEW, "rikuri03", &fresh_key(), 3);
+        waiting.pending = true;
+        f.nodes.push(waiting);
+        f.nodes[0].key = Base64::encode_string(&fresh_key());
+        dir.write_json(FILE, &f).unwrap();
+        let before = dir.read(FILE).unwrap();
+        let err = mark_joined(&dir, ME, t.me.public(), NEW).unwrap_err();
+        assert!(err.to_string().contains("another key"), "{err}");
+        assert_eq!(dir.read(FILE).unwrap(), before);
+    }
+
     #[test]
     fn installed_marks_the_pending_member_joined_once() {
         let t = two();
