@@ -71,6 +71,8 @@ pub struct JoinView {
 pub enum JoinOutcome {
     Refused(String),
     Proven,
+    /// The node installed the household under this name.
+    Joined(String),
 }
 
 /// Whether a typed line asks to join a household: `JOIN` (any case, spaces
@@ -105,6 +107,10 @@ pub fn on_desk(shown: Shown, line: join_desk::Screen) -> Shown {
         }
         (Shown::Join(mut view), Screen::Proven) => {
             view.outcome = Some(JoinOutcome::Proven);
+            Shown::Join(view)
+        }
+        (Shown::Join(mut view), Screen::Joined(name)) => {
+            view.outcome = Some(JoinOutcome::Joined(name));
             Shown::Join(view)
         }
         (_, Screen::Refused(why)) => Shown::JoinProblem(why),
@@ -306,6 +312,12 @@ fn render_join(s: &mut String, view: &JoinView) {
         }
         Some(JoinOutcome::Proven) => {
             s.push_str("\n  The other node proved the code.\n");
+        }
+        Some(JoinOutcome::Joined(name)) => {
+            let _ = writeln!(
+                s,
+                "\n  This node installed the household; its name there is {name}."
+            );
         }
     }
     s.push_str("\n  Press Enter to stop joining; the code then stops working.\n");
@@ -1119,6 +1131,22 @@ mod tests {
             view(&shown),
             view(&joining(Some("999999"), Some(JoinOutcome::Proven)))
         );
+        let joined = on_desk(shown, Screen::Joined("rikuri02".to_owned()));
+        assert_eq!(
+            view(&joined),
+            view(&joining(
+                Some("999999"),
+                Some(JoinOutcome::Joined("rikuri02".to_owned()))
+            ))
+        );
+        assert_eq!(
+            Screen::parse("joined rikuri02\n"),
+            Some(Screen::Joined("rikuri02".to_owned()))
+        );
+        assert_eq!(
+            Screen::Joined("rikuri02".to_owned()).line(),
+            "joined rikuri02"
+        );
         // A refusal before any code (the desk could not arm one) is a problem.
         assert_eq!(
             problem(&on_desk(
@@ -1177,6 +1205,20 @@ mod tests {
         let text = render(
             Some(LAN),
             &made(),
+            &joining(
+                Some("012345"),
+                Some(JoinOutcome::Joined("rikuri02".to_owned())),
+            ),
+        );
+        assert!(
+            text.contains("installed the household; its name there is rikuri02."),
+            "{text}"
+        );
+        assert!(!text.contains("proved the code"), "{text}");
+
+        let text = render(
+            Some(LAN),
+            &made(),
             &Shown::JoinProblem("no daemon".to_owned()),
         );
         assert!(text.contains("could not start joining"), "{text}");
@@ -1190,6 +1232,10 @@ mod tests {
             joining(None, None),
             joining(Some("012345"), None),
             joining(Some("012345"), Some(JoinOutcome::Proven)),
+            joining(
+                Some("012345"),
+                Some(JoinOutcome::Joined("rikuri99".to_owned())),
+            ),
             joining(Some("012345"), Some(JoinOutcome::Refused("x".to_owned()))),
             Shown::JoinProblem("x".to_owned()),
         ] {

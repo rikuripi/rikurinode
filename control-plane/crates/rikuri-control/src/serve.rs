@@ -122,13 +122,13 @@ async fn join_connection(
             return;
         }
     };
-    match desk.serve(&mut tls, channel).await {
-        // The transfer of the household under this key is part 5 of task 3:
-        // until it exists, no node joins, and the log says so.
-        Ok(_key) => warn!(
-            peer = %class,
-            "join: the host proved the code, but this build does not receive a household: the node did not join"
-        ),
+    match desk.serve_and_join(&mut tls, channel).await {
+        // The node holds the household on disk; it serves it once it starts
+        // again under the household CA (part 5c (a), still to come in this
+        // task: the in-process re-boot).
+        Ok(name) => {
+            info!(peer = %class, name = %name.as_str(), "join: this node installed the household")
+        }
         Err(e) => warn!(peer = %class, error = %e, "join refused"),
     }
 }

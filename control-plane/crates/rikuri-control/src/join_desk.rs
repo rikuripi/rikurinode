@@ -21,10 +21,13 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
+use crate::hostname::NodeName;
 use crate::join::{CodeGate, SessionKey};
+use crate::join_household::{self, MoveError, TransferError};
 use crate::join_link::{self, LinkError};
 use crate::join_wire::CHANNEL_LEN;
 use crate::state::StateDir;
+use crate::{node_id, node_key};
 
 /// The screen's socket, in the state folder (both units share it).
 pub const SOCKET: &str = "join.sock";
@@ -76,7 +79,7 @@ impl Screen {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeskError {
     /// No code is shown on the node's screen.
     NotArmed,
@@ -89,6 +92,10 @@ pub enum DeskError {
     /// The system's random source failed.
     Random,
     Link(LinkError),
+    /// A desk with no state folder (a test desk) installs no household.
+    NoState,
+    /// The household was not received or installed: why, in words.
+    Transfer(String),
 }
 
 impl fmt::Display for DeskError {
@@ -102,6 +109,8 @@ impl fmt::Display for DeskError {
             DeskError::Clock => f.write_str("this node's clock could not be read"),
             DeskError::Random => f.write_str("the system's random source failed"),
             DeskError::Link(e) => write!(f, "{e}"),
+            DeskError::NoState => f.write_str("this desk has no state folder to install into"),
+            DeskError::Transfer(why) => f.write_str(why),
         }
     }
 }
@@ -142,11 +151,12 @@ impl Drop for Ticket {
     }
 }
 
-struct Running<'a>(&'a AtomicBool);
+/// Holds the armed code's join as running; dropping it lets the next join in.
+struct Running(Arc<Armed>);
 
-impl Drop for Running<'_> {
+impl Drop for Running {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.busy.store(false, Ordering::SeqCst);
     }
 }
 
@@ -209,12 +219,84 @@ impl JoinDesk {
     }
 
     /// Runs the new node's side of one join on `stream`, whose TLS exporter
+    /// value is `channel`, and then, on the node's desk, receives and
+    /// installs the household on the same stream (part 5c). The screen sees
+    /// the check and each outcome; every failure is sent to it in words. An
+    /// install cut part way is forgotten at once ([`join_household::finish_join`]),
+    /// so the node holds no half of a household.
+    pub async fn serve_and_join<S>(
+        &self,
+        stream: &mut S,
+        channel: [u8; CHANNEL_LEN],
+    ) -> Result<NodeName, DeskError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        let Some(dir) = self.state.as_ref() else {
+            return Err(DeskError::NoState);
+        };
+        let (key, running) = self.link(stream, channel).await?;
+        // `running` keeps the join busy until the transfer ends.
+        let armed = &running.0;
+        let refuse = |why: String| {
+            let _ = armed.screen.send(Screen::Refused(why.clone()));
+            warn!(why = %why, "join: the household was not received");
+            Err(DeskError::Transfer(why))
+        };
+        let now = match (self.now)() {
+            Some(now) => now,
+            None => return refuse(DeskError::Clock.to_string()),
+        };
+        let me = match node_id::ensure(dir, now) {
+            Ok(me) => me,
+            Err(e) => return refuse(format!("this node's id could not be read or made: {e}")),
+        };
+        let my_key = match node_key::load(dir) {
+            Ok(Some(key)) => key.public().to_vec(),
+            Ok(None) => return refuse("this node's key is missing".to_owned()),
+            Err(e) => return refuse(format!("this node's key could not be read: {e}")),
+        };
+        match join_household::joiner_transfer(stream, &key, dir, &me, &my_key).await {
+            Ok(name) => {
+                let _ = armed.screen.send(Screen::Joined(name.as_str().to_owned()));
+                info!(name = %name.as_str(), "join: this node installed the household");
+                Ok(name)
+            }
+            Err(e) => {
+                if matches!(e, MoveError::Transfer(TransferError::Install(_))) {
+                    match join_household::finish_join(dir) {
+                        Ok(_) => {}
+                        Err(f) => {
+                            return refuse(format!(
+                                "{e}; forgetting the half-written household also failed ({f}): \
+                                 the node finishes it at its next start"
+                            ));
+                        }
+                    }
+                }
+                refuse(e.to_string())
+            }
+        }
+    }
+
+    /// Runs the new node's side of one join on `stream`, whose TLS exporter
     /// value is `channel`. The screen sees the check and the outcome.
     pub async fn serve<S>(
         &self,
         stream: &mut S,
         channel: [u8; CHANNEL_LEN],
     ) -> Result<SessionKey, DeskError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        self.link(stream, channel).await.map(|(key, _)| key)
+    }
+
+    async fn link<S>(
+        &self,
+        stream: &mut S,
+        channel: [u8; CHANNEL_LEN],
+    ) -> Result<(SessionKey, Running), DeskError>
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
@@ -238,7 +320,7 @@ impl JoinDesk {
             ));
             return Err(DeskError::Busy);
         }
-        let _running = Running(&armed.busy);
+        let running = Running(armed.clone());
         let now = self.now;
         let screen = armed.screen.clone();
         // An unreadable clock reads as 0, before the code was made: the gate
@@ -257,7 +339,7 @@ impl JoinDesk {
             Ok(key) => {
                 let _ = armed.screen.send(Screen::Proven);
                 info!("join: the host proved the code");
-                Ok(key)
+                Ok((key, running))
             }
             Err(e) => {
                 let _ = armed.screen.send(Screen::Refused(e.to_string()));

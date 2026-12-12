@@ -186,7 +186,6 @@ mod tests {
 
         let node = Node::start().await;
         let dir = StateDir::open(&node.scratch.0).unwrap();
-        let uuid = node_id::load(&dir).unwrap().unwrap();
         let mut ticket = node.desk.arm().unwrap();
         let code = code_of(&ticket.screen.recv().await.unwrap());
         let mut tls_stream = connect(node.https).await.unwrap();
@@ -214,6 +213,8 @@ mod tests {
             host.read(tls::CA_CERT).unwrap()
         );
         assert!(owner::verify_password(&dir, "correct horse battery").unwrap());
+        // The desk made the node's id when it sent its hello.
+        let uuid = node_id::load(&dir).unwrap().unwrap();
         let on_host = household::load(&host, &host_uuid, &host_key)
             .unwrap()
             .unwrap();
