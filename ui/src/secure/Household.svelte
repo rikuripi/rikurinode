@@ -3,6 +3,9 @@
      /signin), then GET /api/household every few seconds: each node in join
      order, what this node last heard from it, which one hosts rikuri.local,
      and a link to each node's own page; "Add a node" leads to /add-node.
+     While this node hosts rikuri.local, another node's "Open" asks it for a
+     one-time sign-in ticket and goes to that node's /ticket with it, which
+     signs the owner in there (P3, §10 question 7).
      "Add a phone or computer" and "Remove a lost node" (tasks 5 and 6) are
      not offered here.
      When the address stops leading to a node that serves this page (421,
