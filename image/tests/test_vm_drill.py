@@ -3302,6 +3302,11 @@ class RenameDrill(d.Drill):
         self.resolved_out = over.pop("resolved_out", "active\n")
         self.front_log_out = over.pop("front_log_out",
                                       "rikuri.local: this node now answers the name address=10.0.2.15\n")
+        self.ask_fails = over.pop("ask_fails", False)
+        # The VM has no default route at this step (CI run 49163818510): the
+        # daemon finds no LAN address and answers rikuri.local only while the
+        # drill's temporary route is in place.
+        self.route = False
         assert not over, over
         self.vm_commands, self.requests, self.passwords = [], [], []
 
@@ -3309,7 +3314,17 @@ class RenameDrill(d.Drill):
         self.vm_commands.append(command)
         if command == d.GUEST_ADDRESS:
             return self.guest_out
+        if command == d.PROBE_ROUTE_ADD:
+            self.route = True
+            return ""
+        if command == d.PROBE_ROUTE_DEL:
+            self.route = False
+            return ""
         if command == d.MDNS_ASK:
+            if self.ask_fails:
+                raise RuntimeError("the VM stopped answering")
+            if not self.route:
+                return "no answer for rikuri.local\n"
             # A claimed node is a household of one and answers the name with
             # its own address, after `mdns_late` asks.
             if self.mdns_late:
@@ -3446,6 +3461,36 @@ class RenameSteps(unittest.TestCase):
         self.assertEqual(drill.vm_commands.count(d.MDNS_ASK), 3)
         self.assertLess(drill.vm_commands.index(d.RESTART_CP), drill.vm_commands.index(d.MDNS_ASK))
         self.assertIn(d.RESOLVED_ACTIVE, drill.vm_commands)
+
+    def test_rikuri_local_is_asked_under_the_temporary_route_then_removed(self):
+        # CI run 49163818510 (record §12, owner 2026-12-13 option 1): the VM
+        # has no default route at this step, so the node finds no LAN address
+        # and rightly does not host. The drill adds the same temporary route
+        # the address case adds, asks, then removes it; the node's code is
+        # unchanged.
+        drill, results = self.results(mdns_late=2)
+        self.assertTrue(results[self.FRONT])
+        c = drill.vm_commands
+        asks = [i for i, x in enumerate(c) if x == d.MDNS_ASK]
+        self.assertEqual(c.count(d.PROBE_ROUTE_ADD), 1)
+        self.assertEqual(c.count(d.PROBE_ROUTE_DEL), 1)
+        self.assertLess(c.index(d.RESTART_CP), c.index(d.PROBE_ROUTE_ADD))
+        self.assertLess(c.index(d.PROBE_ROUTE_ADD), asks[0])
+        self.assertGreater(c.index(d.PROBE_ROUTE_DEL), asks[-1])
+        self.assertFalse(drill.route)
+
+    def test_the_route_is_removed_when_the_ask_fails(self):
+        drill = RenameDrill(self.artifacts, ask_fails=True)
+        with self.assertRaises(RuntimeError):
+            drill.rename()
+        self.assertEqual(drill.vm_commands.count(d.PROBE_ROUTE_DEL), 1)
+        self.assertFalse(drill.route)
+
+    def test_the_asks_wait_past_a_tick_and_the_probe(self):
+        # The loop looks for an address every TICK (5 s) and then probes the
+        # name (about 1 s); the asks span at least a minute.
+        real = d.Drill("localhost/rikuri-os:test", self.artifacts, self.artifacts)
+        self.assertGreaterEqual((d.FRONT_DOOR_TRIES - 1) * real.rename_pause, 60)
 
     def test_rikuri_local_unanswered_another_address_or_resolved_stopped_fails(self):
         for why, over in [
