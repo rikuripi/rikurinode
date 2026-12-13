@@ -6,25 +6,34 @@
 //! refused, and records what it accepted for the election.
 //!
 //! A heartbeat is accepted only when its sealed sender is the node the TLS
-//! handshake proved: a node cannot pass on another node's beat.
+//! handshake proved: a node cannot pass on another node's beat. The clock
+//! is read before anything else on both sides, and an unreadable clock
+//! takes and sends nothing (fail closed).
 //!
-//! RED STUB: refuses everything; the tests in `tests/peer_link.rs` fail.
+//! The 30-second loop that calls [`send`] for each peer, and the election
+//! that reads [`PeerDesk::beats`], come with the election loop.
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::collections::HashMap;
 use std::fmt;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustls::ServerConfig;
-use tokio::io::{AsyncRead, AsyncWrite};
+use rustls_pki_types::ServerName;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+use tokio_rustls::TlsConnector;
 
 use crate::election::Beat;
-use crate::household::{HouseholdError, Registry};
+use crate::household::{self, HouseholdError, Registry};
 use crate::message;
 use crate::node_key::NodeKey;
-use crate::peer_beat::BeatError;
+use crate::peer_beat::{self, BeatError};
+use crate::peer_tls;
 use crate::state::StateDir;
 
 /// The largest frame read: a sealed message's own cap.
@@ -80,6 +89,17 @@ impl fmt::Display for PeerError {
 
 impl std::error::Error for PeerError {}
 
+fn io(e: std::io::Error) -> PeerError {
+    PeerError::Io(e.to_string())
+}
+
+/// One step within [`STEP_TIMEOUT`].
+async fn step<T>(f: impl Future<Output = T>) -> Result<T, PeerError> {
+    timeout(STEP_TIMEOUT, f)
+        .await
+        .map_err(|_| PeerError::Timeout)
+}
+
 /// This node's side of the heartbeats: its state folder, UUID and node key,
 /// its clock, and what it has heard.
 pub struct PeerDesk {
@@ -112,39 +132,115 @@ impl PeerDesk {
         self.beats.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    fn now(&self) -> Result<u64, PeerError> {
+        (self.now)().ok_or(PeerError::Clock)
+    }
+
     /// The registry as it is on disk now.
     pub fn registry(&self) -> Result<Registry, PeerError> {
-        let _ = (&self.dir, &self.key, self.now);
-        Err(PeerError::NoHousehold)
+        household::load(&self.dir, &self.me, self.key.public())
+            .map_err(PeerError::Household)?
+            .ok_or(PeerError::NoHousehold)
     }
 
     /// The listener's TLS configuration for a peer's connection, made from
     /// the registry as it is now.
-    pub fn server_config(&self, _registry: Registry) -> Result<Arc<ServerConfig>, PeerError> {
-        Err(PeerError::NoHousehold)
+    pub fn server_config(&self, registry: Registry) -> Result<Arc<ServerConfig>, PeerError> {
+        peer_tls::server_config(&self.key, Arc::new(registry))
+            .map_err(|e| PeerError::Tls(e.to_string()))
     }
 }
 
 /// The listener's side, after the handshake proved `proved`: reads one
-/// frame, opens the heartbeat, records it, answers.
+/// frame, opens the heartbeat, records it, answers [`ACCEPTED`] or
+/// [`REFUSED`]. The result says why it refused, for the log.
 pub async fn receive<S>(
-    _desk: &PeerDesk,
-    _registry: &Registry,
-    _stream: &mut S,
-    _proved: &str,
+    desk: &PeerDesk,
+    registry: &Registry,
+    stream: &mut S,
+    proved: &str,
 ) -> Result<String, PeerError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    Err(PeerError::NoHousehold)
+    let result = take(desk, registry, stream, proved).await;
+    let answer = if result.is_ok() { ACCEPTED } else { REFUSED };
+    // The beat is recorded or refused whatever happens to the answer; a
+    // caller that does not hear it reports the error on its side.
+    let _ = step(async {
+        stream.write_all(&[answer]).await?;
+        stream.shutdown().await
+    })
+    .await;
+    result
 }
 
-/// Sends this node's heartbeat to the node `to`, listening at `addr`.
+async fn take<S>(
+    desk: &PeerDesk,
+    registry: &Registry,
+    stream: &mut S,
+    proved: &str,
+) -> Result<String, PeerError>
+where
+    S: AsyncRead + Unpin,
+{
+    let now = desk.now()?;
+    let mut len = [0u8; 4];
+    step(stream.read_exact(&mut len)).await?.map_err(io)?;
+    let len = usize::try_from(u32::from_be_bytes(len)).map_err(|_| PeerError::TooLarge)?;
+    if len > MAX_FRAME {
+        return Err(PeerError::TooLarge);
+    }
+    let mut body = vec![0u8; len];
+    step(stream.read_exact(&mut body)).await?.map_err(io)?;
+    let (from, beat) = peer_beat::read(&desk.dir, registry, &body, now).map_err(PeerError::Beat)?;
+    if from != proved {
+        return Err(PeerError::NotTheSender);
+    }
+    desk.beats
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(from.clone(), beat);
+    Ok(from)
+}
+
+/// Sends this node's heartbeat to the node `to`, listening at `addr`, and
+/// waits for its answer: `Ok` only when it accepted the beat.
 pub async fn send(
-    _desk: &PeerDesk,
-    _addr: SocketAddr,
-    _to: &str,
-    _hosting: bool,
+    desk: &PeerDesk,
+    addr: SocketAddr,
+    to: &str,
+    hosting: bool,
 ) -> Result<(), PeerError> {
-    Err(PeerError::NoHousehold)
+    let now = desk.now()?;
+    let registry = desk.registry()?;
+    let point = registry
+        .peer_key(to)
+        .map_err(|_| PeerError::NotAPeer)?
+        .to_vec();
+    let envelope =
+        peer_beat::make(&desk.key, &desk.me, to, now, hosting).map_err(PeerError::Beat)?;
+    let config =
+        peer_tls::client_config(&desk.key, &point).map_err(|e| PeerError::Tls(e.to_string()))?;
+    let tcp = step(TcpStream::connect(addr)).await?.map_err(io)?;
+    // Raw public keys: the name takes no part in the check.
+    let name = ServerName::IpAddress(addr.ip().into());
+    let mut tls = step(TlsConnector::from(config).connect(name, tcp))
+        .await?
+        .map_err(|e| PeerError::Tls(e.to_string()))?;
+    let len = u32::try_from(envelope.len()).map_err(|_| PeerError::TooLarge)?;
+    step(async {
+        tls.write_all(&len.to_be_bytes()).await?;
+        tls.write_all(&envelope).await?;
+        tls.flush().await
+    })
+    .await?
+    .map_err(io)?;
+    let mut answer = [0u8; 1];
+    step(tls.read_exact(&mut answer)).await?.map_err(io)?;
+    if answer[0] == ACCEPTED {
+        Ok(())
+    } else {
+        Err(PeerError::RefusedThere)
+    }
 }

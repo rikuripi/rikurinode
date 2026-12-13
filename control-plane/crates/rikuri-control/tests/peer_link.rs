@@ -355,6 +355,15 @@ mod tests {
         .expect("the listener waited for the body");
         assert_eq!(answer, Some(REFUSED));
         assert!(h[0].desk.beats().is_empty());
+        // A frame of exactly the cap is not refused unread: the listener
+        // waits for its body.
+        let len = (MAX_FRAME as u32).to_be_bytes();
+        let waited = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            raw(&key, &h[0].point, addr, &len),
+        )
+        .await;
+        assert!(waited.is_err(), "answered {waited:?} without the body");
     }
 
     #[tokio::test]

@@ -18,15 +18,18 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::{GracefulShutdown, Watcher};
 use rustls::ServerConfig;
+use rustls::server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
-use tokio_rustls::TlsAcceptor;
+use tokio::time::{Instant, timeout_at};
+use tokio_rustls::{LazyConfigAcceptor, StartHandshake};
 use tower::ServiceExt;
 use tracing::{debug, info, warn};
 
 use crate::http::Peer;
 use crate::join_desk::JoinDesk;
 use crate::join_wire::{self, JOIN_ALPN};
-use crate::peer_link::PeerDesk;
+use crate::peer_link::{self, PeerDesk};
+use crate::peer_tls::{self, PEER_ALPN};
 use crate::trust;
 
 /// A TLS handshake that takes longer than this is dropped.
@@ -43,7 +46,7 @@ pub async fn serve_tls(
     router: Router,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    serve_tls_inner(listener, tls, router, None, shutdown).await
+    serve_tls_inner(listener, tls, router, None, None, shutdown).await
 }
 
 /// As [`serve_tls`], and a connection that negotiated the join's ALPN
@@ -55,7 +58,7 @@ pub async fn serve_tls_with_join(
     desk: Arc<JoinDesk>,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    serve_tls_inner(listener, tls, router, Some(desk), shutdown).await
+    serve_tls_inner(listener, tls, router, Some(desk), None, shutdown).await
 }
 
 /// As [`serve_tls_with_join`], and a connection that offers the
@@ -69,8 +72,7 @@ pub async fn serve_tls_household(
     peers: Arc<PeerDesk>,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    let _ = peers;
-    serve_tls_inner(listener, tls, router, Some(desk), shutdown).await
+    serve_tls_inner(listener, tls, router, Some(desk), Some(peers), shutdown).await
 }
 
 /// As [`serve_tls`], with the heartbeats and no join: for tests of the
@@ -82,8 +84,7 @@ pub async fn serve_tls_with_peers(
     peers: Arc<PeerDesk>,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    let _ = peers;
-    serve_tls_inner(listener, tls, router, None, shutdown).await
+    serve_tls_inner(listener, tls, router, None, Some(peers), shutdown).await
 }
 
 /// Whether a join may come from `peer`: the household is one LAN, so this
@@ -97,15 +98,43 @@ async fn serve_tls_inner(
     tls: Arc<ServerConfig>,
     router: Router,
     desk: Option<Arc<JoinDesk>>,
+    peers: Option<Arc<PeerDesk>>,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    let acceptor = TlsAcceptor::from(tls);
     accept_loop(listener, shutdown, move |stream, peer, watcher| {
-        let acceptor = acceptor.clone();
+        let tls = tls.clone();
         let router = router.clone();
         let desk = desk.clone();
+        let peers = peers.clone();
         async move {
-            let tls = match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
+            // One deadline for the whole handshake, whichever configuration
+            // the client's hello picks.
+            let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
+            let start = match timeout_at(
+                deadline,
+                LazyConfigAcceptor::new(Acceptor::default(), stream),
+            )
+            .await
+            {
+                Ok(Ok(start)) => start,
+                Ok(Err(e)) => {
+                    debug!(peer = %trust::classify(peer.ip()), error = %e, "TLS handshake failed");
+                    return;
+                }
+                Err(_) => {
+                    debug!(peer = %trust::classify(peer.ip()), "TLS handshake timed out");
+                    return;
+                }
+            };
+            let offers_peer = start
+                .client_hello()
+                .alpn()
+                .is_some_and(|mut offered| offered.any(|p| p == PEER_ALPN));
+            if offers_peer {
+                peer_connection(start, peer, peers, deadline).await;
+                return;
+            }
+            let tls = match timeout_at(deadline, start.into_stream(tls)).await {
                 Ok(Ok(tls)) => tls,
                 Ok(Err(e)) => {
                     debug!(peer = %trust::classify(peer.ip()), error = %e, "TLS handshake failed");
@@ -124,6 +153,57 @@ async fn serve_tls_inner(
         }
     })
     .await
+}
+
+/// A connection that offers the node-to-node protocol (household plan P5):
+/// never read as a page request. Refused (closed, and logged) without the
+/// heartbeats, from outside the LAN, without a household, or when the
+/// handshake does not prove a current node; otherwise one heartbeat is read
+/// and answered.
+async fn peer_connection(
+    start: StartHandshake<TcpStream>,
+    peer: SocketAddr,
+    peers: Option<Arc<PeerDesk>>,
+    deadline: Instant,
+) {
+    let class = trust::classify(peer.ip());
+    let Some(desk) = peers else {
+        warn!(peer = %class, "node-to-node connection refused: this listener takes none");
+        return;
+    };
+    if !join_allowed(peer.ip()) {
+        warn!(peer = %class, "node-to-node connection refused: it came from outside the home network");
+        return;
+    }
+    let made = desk
+        .registry()
+        .and_then(|registry| Ok((desk.server_config(registry.clone())?, registry)));
+    let (config, registry) = match made {
+        Ok(made) => made,
+        Err(e) => {
+            warn!(peer = %class, error = %e, "node-to-node connection refused");
+            return;
+        }
+    };
+    let mut tls = match timeout_at(deadline, start.into_stream(config)).await {
+        Ok(Ok(tls)) => tls,
+        Ok(Err(e)) => {
+            warn!(peer = %class, error = %e, "node-to-node connection refused: the handshake failed");
+            return;
+        }
+        Err(_) => {
+            warn!(peer = %class, "node-to-node connection refused: the handshake timed out");
+            return;
+        }
+    };
+    let Some(proved) = peer_tls::peer_of(tls.get_ref().1, &registry) else {
+        warn!(peer = %class, "node-to-node connection refused: no current node proved");
+        return;
+    };
+    match peer_link::receive(&desk, &registry, &mut tls, &proved).await {
+        Ok(from) => debug!(peer = %class, from = %from, "heartbeat heard"),
+        Err(e) => warn!(peer = %class, from = %proved, error = %e, "heartbeat refused"),
+    }
 }
 
 /// A connection that negotiated the join's protocol: never read as a page
