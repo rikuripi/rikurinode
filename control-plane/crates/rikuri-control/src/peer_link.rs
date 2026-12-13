@@ -11,8 +11,9 @@
 //! takes and sends nothing (fail closed).
 //!
 //! `host_loop.rs` calls [`send`] for each peer and reads
-//! [`PeerDesk::beats`] through `hosting.rs`; the daemon (`main.rs`) does not
-//! serve the heartbeats or start that loop yet.
+//! [`PeerDesk::beats`] through `hosting.rs`; the daemon (`main.rs`) serves
+//! the heartbeats on its HTTPS listener (`serve_tls_household`), starts that
+//! loop and hands the desk to the household's page (`front_page.rs`).
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::collections::HashMap;

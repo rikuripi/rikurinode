@@ -15,8 +15,9 @@
 //!   socket error ending a run.
 //! - Stopped: each run sends its goodbye if it had announced.
 //!
-//! The daemon (`main.rs`) does not start this loop yet: it comes with the
-//! page the host serves at `rikuri.local`.
+//! The daemon (`main.rs`) starts this loop on every start, with the node's
+//! LAN address, `/sys/class/net`'s allowed links and RFC 6762's timing, and
+//! hands its flag to the front door (`App::open_front_door`).
 //!
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 

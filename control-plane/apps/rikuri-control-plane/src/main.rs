@@ -14,18 +14,22 @@
 
 use std::error::Error;
 use std::io::Write;
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
 use std::process::ExitCode;
 
 use rikuri_control::config::{Config, ConfigError};
+use rikuri_control::peer_link::PeerDesk;
+use rikuri_control::responder::{self, Link, Timing};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, identity, join_desk, key_lost, node_key,
-    owner, plain_router, serve_plain, serve_tls_with_join, smoke,
+    address, api_router, boot, claim, console, heartbeat, host_loop, hosting, identity, join_desk,
+    key_lost, node_key, owner, peer_beat, plain_router, serve_plain, serve_tls_household, smoke,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
@@ -230,11 +234,44 @@ fn run() -> Result<(), Box<dyn Error>> {
                 ended
             }
         });
-        let api = serve_tls_with_join(
+        // Household task 4 (P3, P5, P8): the heartbeats on the HTTPS port by
+        // their ALPN protocol, the loop that decides whether this node
+        // answers rikuri.local and answers it, and the household's page.
+        // A node with no ID yet (neither claimed nor joined) takes, sends
+        // and hosts nothing until the claim or the join makes one.
+        let peers = PeerDesk::for_node(
+            StateDir::open(&config.state_dir)?,
+            booted.node_key,
+            status::unix_now,
+        );
+        booted.app.serve_household(peers.clone());
+        let (hosting, front_door) = tokio::sync::watch::channel(false);
+        booted.app.open_front_door(front_door);
+        let started = status::unix_now().unwrap_or_else(|| {
+            warn!("the clock cannot be read at start: the election does not wait for a host first");
+            0
+        });
+        tokio::spawn(host_loop::run(
+            host_loop::Setup {
+                desk: peers.clone(),
+                started,
+                peer_port: https_bound.port(),
+                host_of: hosting::local_name,
+                own: lan_ipv4,
+                links: system_links,
+                timing: Timing::RFC,
+                tick: host_loop::TICK,
+                beat_every: peer_beat::EVERY,
+            },
+            hosting,
+            wait(halted.clone()),
+        ));
+        let api = serve_tls_household(
             https,
             booted.identity.config.clone(),
             api_router(booted.app.clone()),
             desk,
+            peers,
             wait(halted.clone()),
         );
         match plain {
@@ -260,6 +297,20 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     })?;
     Ok(())
+}
+
+/// This node's IPv4 address on the LAN, as the claim screen shows it: the
+/// one rikuri.local is answered with (IPv6 is not answered, P8).
+fn lan_ipv4() -> Option<Ipv4Addr> {
+    match console::lan_address() {
+        Some(IpAddr::V4(a)) => Some(a),
+        _ => None,
+    }
+}
+
+/// The links rikuri.local is answered on: `mdns-links`'s rule.
+fn system_links() -> std::io::Result<Vec<Link>> {
+    responder::allowed_links(Path::new("/sys/class/net"))
 }
 
 /// The console subcommand: arms a new claim code on an unclaimed node and

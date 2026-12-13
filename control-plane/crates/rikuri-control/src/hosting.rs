@@ -12,8 +12,7 @@
 //!   first, and an unreadable clock or registry decides nothing (an error:
 //!   the caller does not host, and says why).
 //!
-//! `host_loop.rs` runs these; the daemon (`main.rs`) does not start that
-//! loop yet.
+//! `host_loop.rs` runs these; the daemon (`main.rs`) starts that loop.
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::net::SocketAddr;

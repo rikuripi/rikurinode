@@ -11,8 +11,8 @@
 //! whose clock runs ahead cannot keep itself alive longer.
 //!
 //! The beats travel over `peer_link.rs` (one sealed beat per connection on
-//! the HTTPS port) and are sent by `host_loop.rs`; the daemon (`main.rs`)
-//! does not start that loop yet.
+//! the HTTPS port) and are sent by `host_loop.rs`, which the daemon
+//! (`main.rs`) starts on every node.
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::fmt;
