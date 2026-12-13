@@ -4,6 +4,8 @@
 // of the module's own encoder, and two are pinned as literal bytes.
 // Record: docs/build-records/2026-12-13-household-t4b-election.md
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::net::Ipv4Addr;
 
 use rikuri_control::mdns::{
@@ -614,12 +616,20 @@ fn a_simultaneous_probe_is_a_tie_break_while_probing() {
     // The class's top bit is not part of the comparison.
     let flushed = record("rikuri.local", 1, 0x8001, 120, &[192, 168, 1, 4]);
     assert_eq!(heard(&probe_with(&[flushed]), PORT, true), Heard::Nothing);
-    // Our record plus one more: theirs is the longer set, and wins.
+    // Our record plus one more that sorts after it: theirs is the longer set
+    // after an equal first record, and wins. (Both sets are sorted first:
+    // §8.2.)
     let more = probe_with(&[
+        a("rikuri.local", 120, OWN),
+        a("rikuri.local", 120, Ipv4Addr::new(192, 168, 1, 200)),
+    ]);
+    assert_eq!(heard(&more, PORT, true), Heard::LostTie);
+    // One that sorts before ours decides on its own, and loses.
+    let before = probe_with(&[
         a("rikuri.local", 120, OWN),
         a("rikuri.local", 120, Ipv4Addr::new(1, 1, 1, 1)),
     ]);
-    assert_eq!(heard(&more, PORT, true), Heard::LostTie);
+    assert_eq!(heard(&before, PORT, true), Heard::Nothing);
     // Records for other names in their authority section are not compared.
     let others = probe_with(&[a("x.local", 120, Ipv4Addr::new(255, 0, 0, 0))]);
     assert_eq!(heard(&others, PORT, true), Heard::Nothing);
@@ -644,4 +654,50 @@ fn once_published_a_rival_probe_is_answered_not_yielded_to() {
 #[test]
 fn the_module_names_rikuri_local() {
     assert_eq!(mdns::NAME, rikuri_control::tls::HOUSEHOLD_NAME);
+}
+
+#[test]
+fn our_address_under_another_type_or_class_is_still_a_conflict() {
+    // Only an A record of class IN with our address is ours.
+    for probing in [true, false] {
+        let chaos = packet(
+            0,
+            RESPONSE,
+            &[],
+            &[record("rikuri.local", 1, 3, 120, &OWN.octets())],
+            &[],
+            &[],
+        );
+        assert_eq!(heard(&chaos, PORT, probing), Heard::Conflict);
+        let txt = packet(
+            0,
+            RESPONSE,
+            &[],
+            &[record("rikuri.local", 16, 1, 120, &OWN.octets())],
+            &[],
+            &[],
+        );
+        assert_eq!(heard(&txt, PORT, probing), Heard::Conflict);
+    }
+}
+
+#[test]
+fn after_a_chain_of_pointers_the_next_entry_is_read_where_the_name_ended() {
+    // Question 1 spells "rikuri.local"; question 2 is "a" then a pointer to
+    // question 1; question 3 is "b" then a pointer to question 2, whose own
+    // pointer is followed too. Then one answer, read after question 3's
+    // first pointer, not after the last one followed.
+    let mut bytes = packet(0, RESPONSE, &[], &[], &[], &[]);
+    bytes[5] = 3;
+    bytes[7] = 1;
+    bytes.extend_from_slice(&name("rikuri.local"));
+    bytes.extend_from_slice(&[0, 1, 0, 1]);
+    let second = bytes.len();
+    bytes.extend_from_slice(&[1, b'a', 0xC0, 12, 0, 1, 0, 1]);
+    bytes.extend_from_slice(&[1, b'b', 0xC0, u8::try_from(second).unwrap(), 0, 1, 0, 1]);
+    bytes.extend_from_slice(&a("x.local", 77, Ipv4Addr::new(10, 1, 2, 3)));
+    let p = parse(&bytes).unwrap();
+    assert_eq!(p.questions[2].name.0.len(), 4);
+    assert_eq!(p.answers[0].ttl, 77);
+    assert_eq!(p.answers[0].data, vec![10, 1, 2, 3]);
 }
