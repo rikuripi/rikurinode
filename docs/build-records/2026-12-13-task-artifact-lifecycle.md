@@ -22,7 +22,7 @@
 ## 1. Plan
 - Add a short lifecycle section after the hard limits; require task-close inventory, task-owned scratch cleanup, scoped removal of replaced code, and safe worktree removal after a process/status check. Other tasks' artifacts are reported, not deleted.
 - Risk: a broad cleanup instruction could destroy active or uncommitted work. Reject blanket age-based deletion and broad `git clean`.
-- Verification: inspect exact diff and referenced headings, Markdown links/anchors, `git diff --check`; PR CI and independent verifier before owner merge.
+- Verification: inspect exact diff and referenced headings, Markdown links/anchors, `git diff --check`; PR CI and independent verifier before owner merge. I will know this works when the policy unambiguously limits process cleanup to this task, preserves other tasks' files/processes and retained evidence, and all documentation checks and exact-head CI pass.
 
 ## 2. Build
 - Documentation-only; no executable code or tests changed.
@@ -41,4 +41,4 @@
 - Historical worktree cleanup: outside this task; owner decides separately.
 
 ## Evidence log
-- Local checks and PR/CI/review receipts to be recorded here.
+- PR #224 first head `21be90a`: exact-head Full gate passed; independent review round 1 FAIL (Important: disposable-process deletion lacked task ownership). Revised rule limits process cleanup to processes started by this task. Follow-up CI/review required on the repaired head.
