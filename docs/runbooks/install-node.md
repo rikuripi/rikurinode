@@ -194,6 +194,10 @@ A second node joins the first one's household: it gets the same certificate auth
     - Sign in to the second node with the same password: open it as `https://rikuri02.local` (its name), or by its address. If its screen said it **could not take that name and keeps its present one**, use its address.
     - If the page says **The node was not added**, it says why (a wrong or used code, a check not confirmed, an address where no node answers). Nothing was handed over: at the second node, type `JOIN` again for a new code if needed, and start again.
     - If the page says your household **was sent to the new node, but it never said it installed it**, look at the second node's screen: if it says it joined, it is in your household. The first node keeps it listed as still joining under the name the page shows. If the second node's screen says it did not join, type `JOIN` there again and add it again: the new try replaces that entry.
+6. Open your household at one address: `https://rikuri.local`, on any phone or computer that trusts your household's certificate. One running node answers it: the one added first, so at first the node you claimed. Sign in there with your password, then tap **See your household**: it lists each node, when it was last heard, and which one **Answers at rikuri.local**; **Add a node** is there too.
+    - **Open rikuri02** (or its name) opens that node's own page and signs you in there at once, with a sign-in link that works once, for a minute. If the page says it **couldn't sign you in at rikuri02 from here**, tap **Open rikuri02 and sign in there** and sign in with your password.
+    - If the node that answers `rikuri.local` stops (powered off or unplugged), another running node answers it within about two minutes. A household page left open at `rikuri.local` says the address now leads to another node, and reloads by itself once that node answers; sign in there once more if it asks. When the first node comes back, it does not take the name back.
+    - A node answers `rikuri.local` only once it has an owner or has joined a household; a node still waiting to be claimed answers only its own name.
 
 ## When it stops
 
