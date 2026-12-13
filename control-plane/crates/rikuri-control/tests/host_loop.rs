@@ -314,6 +314,9 @@ mod tests {
         let b = start(h[1].desk.clone(), T - SILENT_AFTER, port, second, group_b);
         assert!(becomes(&a, true, Duration::from_secs(3)).await);
         assert!(becomes(&b, true, Duration::from_secs(3)).await);
+        // B has announced the name on its side (a node stopped while still
+        // probing sends no goodbye, rightly).
+        assert!(announced(&watcher_b, [127, 0, 0, 2], Duration::from_secs(3)).await);
         // The split heals: the beats get through, and the later joined
         // yields, saying goodbye on its side.
         let (_, _s) = listen_at(&h, port).await;
