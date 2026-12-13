@@ -1,0 +1,85 @@
+
+=== 18:43:02  start both daemons, unclaimed
+a: CA fetched
+b: CA fetched
+
+=== 18:43:12  unclaimed: nobody answers rikuri.local (asked from B's side)
+no answer for rikuri.local
+
+=== 18:43:14  claim both (rearm-claim prints a fresh code; POST /api/claim)
+a claim: HTTP 201
+b claim: HTTP 201
+
+=== 18:43:26  two households of one: what each serves at rikuri.local, and who answers the name
+answer from 10.9.0.2: rikuri.local A 10.9.0.2
+answer from 10.9.0.2: rikuri.local A 10.9.0.2
+a:
+ [HTTP 421]
+b:
+ [HTTP 200]
+
+=== 18:43:30  one household: both registries list A (joined 1) and B (joined 2), with each node key
+
+=== 18:44:16  after the beats: rikuri.local answered by
+answer from 10.9.0.2: rikuri.local A 10.9.0.2
+rikuri.local served by a:
+ [HTTP 421]
+rikuri.local served by b:
+ [HTTP 200]
+
+=== 18:44:18  A's household page (signed in at rikuri01.local)
+{"household":true,"hosting":false,"nodes":[{"name":"rikuri01","joined":1,"state":"here","heard_ago":null,"hosting":false,"page":"https://rikuri01.local/"},{"name":"rikuri02","joined":2,"state":"running","heard_ago":6,"hosting":true,"page":"https://rikuri02.local/"}]} [HTTP 200]
+
+=== 18:44:18  B's household page (signed in at rikuri02.local)
+{"household":true,"hosting":true,"nodes":[{"name":"rikuri01","joined":1,"state":"running","heard_ago":16,"hosting":false,"page":"https://rikuri01.local/"},{"name":"rikuri02","joined":2,"state":"here","heard_ago":null,"hosting":true,"page":"https://rikuri02.local/"}]} [HTTP 200]
+
+=== 18:44:20  stop the host, b (SIGTERM): its goodbye, then a takes the name over
+no answer for rikuri.local
+a answers rikuri.local 87 s after b stopped
+ [HTTP 200]
+
+=== 18:45:47  a's household page now
+{"household":true,"hosting":true,"nodes":[{"name":"rikuri01","joined":1,"state":"here","heard_ago":null,"hosting":true,"page":"https://rikuri01.local/"},{"name":"rikuri02","joined":2,"state":"silent","heard_ago":95,"hosting":false,"page":"https://rikuri02.local/"}]} [HTTP 200]
+
+=== 18:45:47  start b again: no take-back
+answer from 10.9.0.1: rikuri.local A 10.9.0.1
+rikuri.local served by a:
+ [HTTP 200]
+rikuri.local served by b:
+ [HTTP 421]
+
+=== 18:47:39  b's household page after its restart (sessions are on disk, so its cookie still works)
+{"household":true,"hosting":false,"nodes":[{"name":"rikuri01","joined":1,"state":"running","heard_ago":22,"hosting":true,"page":"https://rikuri01.local/"},{"name":"rikuri02","joined":2,"state":"here","heard_ago":null,"hosting":false,"page":"https://rikuri02.local/"}]} [HTTP 200]
+
+=== 18:47:39  names unchanged (no rename): rikuri01 rikuri02
+
+=== 18:47:39  stop both
+
+=== 18:47:43  A's log (rikuri.local, heartbeat, household lines)
+2026-12-13T18:43:02.531637Z  INFO rikuri_control_plane: node identity: compare the fingerprint with the one the browser shows instance=59d5b41bbe6f600f55f99741837c9ea3fefb880f9292e5f36578f6b70894f495 ca_fingerprint_sha25
+2026-12-13T18:43:02.533406Z  WARN rikuri_control::host_loop: rikuri.local problem=this node does not answer the name: this node has no owner and no household yet (no node ID)
+2026-12-13T18:43:17.534650Z  INFO rikuri_control::host_loop: rikuri.local: this node now answers the name address=10.9.0.1
+2026-12-13T18:43:17.534711Z  INFO rikuri_control::host_loop: rikuri.local: the problem above is over
+2026-12-13T18:43:22.534102Z  WARN rikuri_control::host_loop: rikuri.local: another node claimed the name at the same moment and won; this node withdrew
+2026-12-13T18:43:37.533642Z  INFO rikuri_control::host_loop: heartbeat: the peer hears this node peer=91197aa4-2896-4a72-9e95-ffc21524cd5d
+2026-12-13T18:44:42.534205Z  WARN rikuri_control::host_loop: heartbeat: the peer did not take this node's beat peer=91197aa4-2896-4a72-9e95-ffc21524cd5d error=node-to-node connection: Connection refused (os error 111)
+2026-12-13T18:45:42.536353Z  INFO rikuri_control::host_loop: rikuri.local: this node now answers the name address=10.9.0.1
+2026-12-13T18:46:17.533435Z  INFO rikuri_control::host_loop: heartbeat: the peer hears this node peer=91197aa4-2896-4a72-9e95-ffc21524cd5d
+2026-12-13T18:47:39.378238Z  INFO rikuri_control_plane: SIGTERM received: stopping
+2026-12-13T18:47:39.379076Z  INFO rikuri_control::host_loop: rikuri.local: stopped; this node said goodbye to the name
+2026-12-13T18:47:39.379864Z  INFO rikuri_control_plane: control plane stopped
+
+=== 18:47:43  B's log
+2026-12-13T18:43:02.534393Z  INFO rikuri_control_plane: node identity: compare the fingerprint with the one the browser shows instance=95ad24ee009a6526ee3285c09274e410a343c9081c2a2d089182312499910674 ca_fingerprint_sha25
+2026-12-13T18:43:02.535937Z  WARN rikuri_control::host_loop: rikuri.local problem=this node does not answer the name: this node has no owner and no household yet (no node ID)
+2026-12-13T18:43:17.536543Z  INFO rikuri_control::host_loop: rikuri.local: this node now answers the name address=10.9.0.2
+2026-12-13T18:43:17.536588Z  INFO rikuri_control::host_loop: rikuri.local: the problem above is over
+2026-12-13T18:43:42.535637Z  INFO rikuri_control::host_loop: heartbeat: the peer hears this node peer=c11a0675-0e31-4dbf-8823-94848315e000
+2026-12-13T18:44:20.352713Z  INFO rikuri_control_plane: SIGTERM received: stopping
+2026-12-13T18:44:20.353313Z  INFO rikuri_control::host_loop: rikuri.local: stopped; this node said goodbye to the name
+2026-12-13T18:44:20.353752Z  INFO rikuri_control_plane: control plane stopped
+2026-12-13T18:45:47.176238Z  INFO rikuri_control_plane: node identity: compare the fingerprint with the one the browser shows instance=95ad24ee009a6526ee3285c09274e410a343c9081c2a2d089182312499910674 ca_fingerprint_sha25
+2026-12-13T18:45:52.178194Z  INFO rikuri_control::host_loop: heartbeat: the peer hears this node peer=c11a0675-0e31-4dbf-8823-94848315e000
+2026-12-13T18:47:39.379329Z  INFO rikuri_control_plane: SIGTERM received: stopping
+2026-12-13T18:47:39.383102Z  INFO rikuri_control_plane: control plane stopped
+EXIT 0
