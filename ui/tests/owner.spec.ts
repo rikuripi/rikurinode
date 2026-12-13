@@ -1287,10 +1287,17 @@ test.describe('the household', () => {
     await expect(row(page, 'rikuri01')).toBeVisible();
     await page.clock.runFor(5000);
     await expect(page.getByRole('alert')).toHaveText(t('household.moved'));
-    await page.clock.runFor(5000);
+    // The alert already says so: wait for the second try itself, then for
+    // the one after it, advancing the clock a second at a time.
+    const until = (n: number) =>
+      expect.poll(async () => {
+        await page.clock.runFor(1000);
+        return reads(seen, '/api/household').length;
+      }).toBeGreaterThanOrEqual(n);
+    await until(3);
     await expect(page.getByRole('alert')).toHaveText(t('household.moved'));
     expect(reads(seen, '/api/session')).toHaveLength(1);
-    await page.clock.runFor(5000);
+    await until(4);
     // Reloaded: the session is read again, from whichever node answers now.
     await expect.poll(() => reads(seen, '/api/session').length).toBe(2);
     await expect(row(page, 'rikuri01')).toBeVisible();
