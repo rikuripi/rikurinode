@@ -2,8 +2,6 @@
 // each case and each boundary of the 90-second silence window.
 // Record: docs/build-records/2026-12-13-household-t4b-election.md
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::collections::HashMap;
 
 use rikuri_control::election::{Beat, Choice, SILENT_AFTER, View, choose};
