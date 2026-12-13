@@ -48,6 +48,7 @@ use crate::hub;
 use crate::join::Code;
 use crate::join_host::{self, HostJoins, HostState};
 use crate::limiter::{self, Gate, Limiter};
+use crate::message::Refused;
 use crate::names;
 use crate::node_id;
 use crate::owner;
@@ -59,6 +60,7 @@ use crate::session::{self, Record, Store};
 use crate::state::StateDir;
 use crate::status::{self, Started};
 use crate::stepup::{self, Action, Grants};
+use crate::ticket::{self, TicketError};
 use crate::trust;
 use crate::ui;
 
@@ -265,6 +267,8 @@ fn api_routes() -> Router<App> {
         .route("/api/household/join", post(join_start).get(join_state))
         .route("/api/household/join/answer", post(join_answer))
         .route("/api/household", get(household_handler))
+        .route("/api/household/ticket", post(ticket_issue))
+        .route("/api/session/ticket", post(sign_in_with_ticket))
 }
 
 /// `routes` behind the API's checks, then the secure page: what
@@ -1198,6 +1202,133 @@ async fn household_handler(
         app.hosts_front_door(),
         now,
     )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TicketAsk {
+    node: String,
+}
+
+#[derive(Serialize)]
+struct TicketIssued {
+    url: String,
+}
+
+/// Household task 4 (P3, §10 question 7): a one-time ticket that signs the
+/// owner in at `node`'s own pages. Issued only while this node hosts the
+/// front door, and only for another current node of the household.
+async fn ticket_issue(
+    State(app): State<App>,
+    Extension(_owner): Extension<Authenticated>,
+    Json(body): Json<TicketAsk>,
+) -> Result<(StatusCode, Json<TicketIssued>), Refusal> {
+    let Some(desk) = app.0.peers.get() else {
+        return Err(refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this node does not serve the household",
+        ));
+    };
+    let now = now_unix(&app)?;
+    if !app.hosts_front_door() {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "this node does not answer rikuri.local now",
+        ));
+    }
+    let registry = match desk.registry() {
+        Ok(registry) => registry,
+        Err(PeerError::NoHousehold) => {
+            return Err(refuse(
+                StatusCode::CONFLICT,
+                "this node is not in a household",
+            ));
+        }
+        Err(e) => {
+            warn!(error = %e, "no sign-in ticket: the registry cannot be read");
+            return Err(internal(e));
+        }
+    };
+    let me = registry.me().to_owned();
+    let Some(target) = registry
+        .members()
+        .into_iter()
+        .find(|m| m.name == body.node && m.uuid != me && !m.removed && !m.pending)
+    else {
+        return Err(refuse(
+            StatusCode::NOT_FOUND,
+            "no such node in this household",
+        ));
+    };
+    let ticket = ticket::make(desk.key(), &me, &target.uuid, now).map_err(|e| {
+        warn!(error = %e, "no sign-in ticket: it could not be made");
+        internal(e)
+    })?;
+    info!(node = %target.name, "a sign-in ticket was issued");
+    Ok((
+        StatusCode::CREATED,
+        Json(TicketIssued {
+            url: format!("https://{}.local/ticket#{ticket}", target.name),
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TicketExchange {
+    ticket: String,
+}
+
+/// Household task 4: a ticket from another current node of the household,
+/// naming this node, within 60 s and never seen before, opens this node's
+/// own session. Every refused ticket is logged with its reason and answered
+/// as a wrong password is; it counts nowhere, since anyone can send one.
+async fn sign_in_with_ticket(
+    State(app): State<App>,
+    peer: Option<Extension<Peer>>,
+    Json(body): Json<TicketExchange>,
+) -> Result<Response, Refusal> {
+    let peer = peer.map_or_else(
+        || "unknown".to_owned(),
+        |Extension(Peer(a))| trust::classify(a.ip()).to_string(),
+    );
+    let now = now_unix(&app)?;
+    let Some(desk) = app.0.peers.get() else {
+        return Err(refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this node does not serve the household",
+        ));
+    };
+    let registry = match desk.registry() {
+        Ok(registry) => registry,
+        Err(e @ (PeerError::NoHousehold | PeerError::NoNodeId)) => {
+            warn!(%peer, reason = %e, "sign-in refused: a ticket, but this node is in no household");
+            return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
+        }
+        Err(e) => {
+            warn!(%peer, error = %e, "sign-in refused: a ticket, and the registry cannot be read");
+            return Err(internal(e));
+        }
+    };
+    let dir = app.0.dir.clone();
+    let read =
+        tokio::task::spawn_blocking(move || ticket::read(&dir, &registry, &body.ticket, now))
+            .await
+            .map_err(internal)?;
+    match read {
+        Ok(from) => {
+            info!(%peer, %from, "owner signed in with a ticket from the household's front door");
+            open_session(&app, now)
+        }
+        Err(TicketError::Refused(Refused::State(e))) => {
+            warn!(%peer, error = %e, "sign-in refused: a ticket, and the seen messages cannot be read");
+            Err(internal(e))
+        }
+        Err(e) => {
+            warn!(%peer, reason = %e, "sign-in refused: not a live ticket");
+            Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"))
+        }
+    }
 }
 
 // ---- handlers: adding a node (household task 3) --------------------------
