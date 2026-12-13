@@ -290,14 +290,17 @@ fn put_a(out: &mut Vec<u8>, class: u16, ttl: u32, own: Ipv4Addr) {
     out.extend_from_slice(&own.octets());
 }
 
-/// The probe for `own` (§8.1): a query for `rikuri.local`, type ANY, with
-/// the unicast-response bit, and the record we intend to publish in its
-/// authority section, for simultaneous probers to compare (§8.2).
+/// The probe for `own` (§8.1): a query for `rikuri.local`, type ANY, and the
+/// record we intend to publish in its authority section, for simultaneous
+/// probers to compare (§8.2). Without the unicast-response bit, which §8.1
+/// makes a SHOULD: the responder's socket is bound to the group's address
+/// (beside resolved, which takes the unicast on 5353), so a defender's
+/// unicast answer would never reach it and the conflict would go unseen.
 pub fn probe(own: Ipv4Addr) -> Vec<u8> {
     let mut out = header(0, 0, [1, 0, 1, 0]);
     put_household_name(&mut out);
     out.extend_from_slice(&TYPE_ANY.to_be_bytes());
-    out.extend_from_slice(&(CLASS_IN | TOP_BIT).to_be_bytes());
+    out.extend_from_slice(&CLASS_IN.to_be_bytes());
     out.extend_from_slice(&POINTER_TO_FIRST_NAME);
     put_a(&mut out, CLASS_IN, TTL, own);
     out
