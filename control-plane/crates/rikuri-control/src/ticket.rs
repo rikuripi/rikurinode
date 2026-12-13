@@ -13,6 +13,8 @@
 
 use std::fmt;
 
+use base64ct::{Base64UrlUnpadded, Encoding};
+
 use crate::household::Registry;
 use crate::message::{self, Refused, SealError};
 use crate::node_key::NodeKey;
@@ -21,9 +23,10 @@ use crate::state::StateDir;
 
 /// The message kind.
 pub const KIND: &str = "sign-in-ticket";
-/// A longer ticket is refused before it is decoded: the base64url length
-/// of the largest envelope the message layer reads.
-pub const MAX_TEXT: usize = message::MAX_BYTES.div_ceil(3) * 4;
+/// A longer ticket is refused before it is decoded (a ticket the issuer
+/// makes fits, which the tests check); the API's body limit (16 KiB)
+/// bounds every request anyway.
+pub const MAX_TEXT: usize = 2048;
 
 /// Why a ticket could not be made or was refused.
 #[derive(Debug)]
@@ -67,19 +70,30 @@ impl From<RandomError> for TicketError {
 }
 
 /// A ticket from this node (`from`) for the node `to`, dated `now_unix`.
-pub fn make(_key: &NodeKey, _from: &str, _to: &str, _now_unix: u64) -> Result<String, TicketError> {
-    // Red stub: refuses everything until the ticket is built.
-    Err(TicketError::WrongKind)
+pub fn make(key: &NodeKey, from: &str, to: &str, now_unix: u64) -> Result<String, TicketError> {
+    let m = message::new(from, to, now_unix, KIND, serde_json::json!({}))?;
+    let sealed = message::seal(key, &m).map_err(TicketError::Seal)?;
+    Ok(Base64UrlUnpadded::encode_string(&sealed))
 }
 
 /// The issuer of `ticket` received at `now_unix`, if it is a live ticket
 /// for this node; its nonce is then recorded, so it is refused from now on.
 pub fn read(
-    _dir: &StateDir,
-    _registry: &Registry,
-    _ticket: &str,
-    _now_unix: u64,
+    dir: &StateDir,
+    registry: &Registry,
+    ticket: &str,
+    now_unix: u64,
 ) -> Result<String, TicketError> {
-    // Red stub: refuses everything until the ticket is built.
-    Err(TicketError::BadPayload)
+    if ticket.len() > MAX_TEXT {
+        return Err(TicketError::TooLong);
+    }
+    let envelope = Base64UrlUnpadded::decode_vec(ticket).map_err(|_| TicketError::NotBase64)?;
+    let m = message::open(dir, registry, &envelope, now_unix).map_err(TicketError::Refused)?;
+    if m.kind != KIND {
+        return Err(TicketError::WrongKind);
+    }
+    if !m.payload.as_object().is_some_and(serde_json::Map::is_empty) {
+        return Err(TicketError::BadPayload);
+    }
+    Ok(m.from)
 }

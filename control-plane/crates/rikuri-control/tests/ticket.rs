@@ -391,4 +391,56 @@ mod tests {
         a.node.stop().await;
         b.node.stop().await;
     }
+
+    /// Each refusal is the one its log line names (the page's reply is the
+    /// same for all of them).
+    #[tokio::test]
+    async fn the_reader_names_each_refusal() {
+        use ticket::TicketError as T;
+        let a = claimed(Node::start().await).await;
+        let b = claimed(Node::start().await).await;
+        household_of(&a, &b, false);
+        let registry = household::load(&b.dir, &b.uuid, b.key.public())
+            .unwrap()
+            .unwrap();
+        let now = unix_now().unwrap();
+        let read = |t: &str| ticket::read(&b.dir, &registry, t, now);
+        // The cap, at its boundary: one over is refused unread; at the cap
+        // it is decoded (and is no message).
+        assert!(matches!(
+            read(&"A".repeat(ticket::MAX_TEXT + 1)),
+            Err(T::TooLong)
+        ));
+        assert!(matches!(
+            read(&"A".repeat(ticket::MAX_TEXT)),
+            Err(T::Refused(message::Refused::Malformed))
+        ));
+        assert!(matches!(read("e30="), Err(T::NotBase64)));
+        let beat = Base64UrlUnpadded::encode_string(
+            &peer_beat::make(&a.key, &a.uuid, &b.uuid, now, true).unwrap(),
+        );
+        assert!(matches!(read(&beat), Err(T::WrongKind)));
+        for payload in [
+            serde_json::json!({"x": 1}),
+            serde_json::json!([]),
+            serde_json::json!(null),
+            serde_json::json!("{}"),
+        ] {
+            let t = forged(&a.key, &a.uuid, &b.uuid, now, ticket::KIND, payload.clone());
+            assert!(matches!(read(&t), Err(T::BadPayload)), "{payload}");
+        }
+        let to_a = ticket::make(&a.key, &a.uuid, &a.uuid, now).unwrap();
+        assert!(matches!(
+            read(&to_a),
+            Err(T::Refused(message::Refused::NotForThisNode))
+        ));
+        let good = ticket::make(&a.key, &a.uuid, &b.uuid, now).unwrap();
+        assert_eq!(read(&good).unwrap(), a.uuid);
+        assert!(matches!(
+            read(&good),
+            Err(T::Refused(message::Refused::Replayed))
+        ));
+        a.node.stop().await;
+        b.node.stop().await;
+    }
 }
