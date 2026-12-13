@@ -49,6 +49,12 @@ Never, unless the owner says so for this task:
   - Run it, or any installer or script it recommends, only in a disposable experiment: no secrets, least-privilege file access, and network denied unless a named destination is authorized. Check that the isolation actually holds rather than trusting its configuration.
   - Never run an experiment against the live node.
 
+### Task artifact lifecycle
+- Before closing a task, inventory the files and worktree **this task created**. Remove temporary test inputs, one-off test scripts, scratch files, generated build outputs and disposable processes when no longer needed; keep reusable regression tests, reviewed tools, Build Record evidence and recovery data. Prefer temporary directories with cleanup on exit so failures do not leave debris.
+- When this task replaces code, remove the superseded implementation and its obsolete callers/tests **within the approved scope**, after checking references and verifying the replacement. Keep tests that still protect behavior; age alone is never a reason to delete code.
+- If this task created a Git worktree, record its path and remove it with `git worktree remove` only after confirming the task's changes are committed or intentionally discarded, required evidence is retained, and no process, review, PR repair or follow-up needs the checkout. Preserve the branch until its PR is resolved; never force-remove a dirty or locked worktree.
+- Never run blanket `git clean` or sweep another task's artifacts, worktree, branch, stash or user data. Report older cleanup candidates to the owner for a separate decision; this rule grants no authority to delete them.
+
 ## 3. Every task starts with a Task Contract
 
 Write it at the top of the change's Build Record, made from [BUILD-CHECKLIST-TEMPLATE.md](.agents/workflows/BUILD-CHECKLIST-TEMPLATE.md) at `docs/build-records/YYYY-MM-DD-<slug>.md`, before editing. Five short entries:
