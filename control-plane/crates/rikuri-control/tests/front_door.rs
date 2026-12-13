@@ -135,6 +135,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_misdirected_request_closes_its_connection() {
+        // A browser keeps its connection to the node it first reached; after
+        // the name moves, the old host's 421 must end that connection, so
+        // the page's next try resolves rikuri.local afresh (P3, P8).
+        let node = Node::start().await;
+        let mut roots = RootCertStore::empty();
+        roots.add(CertificateDer::from(node.ca_der())).unwrap();
+        let config = ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let tcp = TcpStream::connect(node.https).await.unwrap();
+        let name = ServerName::try_from("rikuri.local").unwrap();
+        let mut tls = TlsConnector::from(Arc::new(config))
+            .connect(name, tcp)
+            .await
+            .unwrap();
+        // Kept alive on our side: no Connection header.
+        tls.write_all(b"GET /api/setup HTTP/1.1\r\nHost: rikuri.local\r\n\r\n")
+            .await
+            .unwrap();
+        let mut reply = Vec::new();
+        let read = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            tls.read_to_end(&mut reply),
+        )
+        .await;
+        assert!(
+            read.is_ok(),
+            "the node kept the connection open after a 421"
+        );
+        let (status, text) = parse(&reply);
+        assert_eq!(status, 421, "{text}");
+        assert!(
+            text.to_ascii_lowercase()
+                .contains("\r\nconnection: close\r\n"),
+            "{text}"
+        );
+    }
+
+    #[tokio::test]
     async fn the_host_admits_it_while_it_hosts_and_only_then() {
         let node = Node::start().await;
         let (hosting, rx) = watch::channel(false);
