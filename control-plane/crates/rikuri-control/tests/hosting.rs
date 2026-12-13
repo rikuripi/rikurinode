@@ -125,6 +125,39 @@ mod tests {
     }
 
     #[test]
+    fn a_node_without_an_owner_hosts_nothing_until_its_id_is_made() {
+        let scratch = Scratch::new();
+        std::fs::create_dir_all(&scratch.0).unwrap();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let key = node_key::ensure(&dir).unwrap().0;
+        let desk = PeerDesk::for_node(dir.clone(), key, at_t);
+        // Unclaimed and not joined: no ID, no household of one, no name.
+        assert!(matches!(desk.me(), Err(PeerError::NoNodeId)));
+        assert!(matches!(decide(&desk, 0, false), Err(PeerError::NoNodeId)));
+        assert!(matches!(desk.registry(), Err(PeerError::NoNodeId)));
+        // The claim (or the join) makes it: from then on the same desk
+        // knows it, without a restart, and a node alone hosts (P10).
+        let made = rikuri_control::node_id::ensure(&dir, T).unwrap();
+        assert_eq!(desk.me().unwrap(), made);
+        assert_eq!(decide(&desk, 0, false).unwrap(), Choice::Host);
+        // Kept once read: a file lost afterwards changes nothing.
+        std::fs::remove_file(scratch.0.join(rikuri_control::node_id::FILE)).unwrap();
+        assert_eq!(desk.me().unwrap(), made);
+        // An ID file that cannot be read is said, not taken as none.
+        let scratch = Scratch::new();
+        std::fs::create_dir_all(&scratch.0).unwrap();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        std::fs::write(scratch.0.join(rikuri_control::node_id::FILE), b"{broken").unwrap();
+        let key = node_key::ensure(&dir).unwrap().0;
+        let desk = PeerDesk::for_node(dir, key, at_t);
+        assert!(
+            matches!(desk.me(), Err(PeerError::NodeId(_))),
+            "{:?}",
+            desk.me()
+        );
+    }
+
+    #[test]
     fn a_peer_is_found_at_its_local_name() {
         let m = Member {
             uuid: UUIDS[0].to_owned(),

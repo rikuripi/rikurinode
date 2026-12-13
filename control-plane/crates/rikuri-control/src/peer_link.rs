@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rustls::ServerConfig;
@@ -57,6 +57,11 @@ pub enum PeerError {
     NotAPeer,
     /// This node's clock could not be read.
     Clock,
+    /// This node has no UUID yet (neither claimed nor joined): it takes,
+    /// sends and hosts nothing.
+    NoNodeId,
+    /// This node's UUID file could not be read.
+    NodeId(String),
     Tls(String),
     Io(String),
     Timeout,
@@ -77,6 +82,10 @@ impl fmt::Display for PeerError {
             PeerError::Household(e) => write!(f, "the household registry: {e}"),
             PeerError::NotAPeer => f.write_str("not a current node of this household"),
             PeerError::Clock => f.write_str("this node's clock could not be read"),
+            PeerError::NoNodeId => {
+                f.write_str("this node has no owner and no household yet (no node ID)")
+            }
+            PeerError::NodeId(e) => write!(f, "this node's ID could not be read: {e}"),
             PeerError::Tls(e) => write!(f, "node-to-node TLS: {e}"),
             PeerError::Io(e) => write!(f, "node-to-node connection: {e}"),
             PeerError::Timeout => f.write_str("node-to-node connection timed out"),
@@ -107,10 +116,12 @@ async fn step<T>(f: impl Future<Output = T>) -> Result<T, PeerError> {
 }
 
 /// This node's side of the heartbeats: its state folder, UUID and node key,
-/// its clock, and what it has heard.
+/// its clock, and what it has heard. The daemon's desk learns its UUID
+/// from the state folder when the node first has one (the claim or the
+/// join makes it): until then it takes, sends and hosts nothing.
 pub struct PeerDesk {
     dir: StateDir,
-    me: String,
+    me: OnceLock<String>,
     key: NodeKey,
     now: fn() -> Option<u64>,
     beats: Mutex<Beats>,
@@ -118,15 +129,25 @@ pub struct PeerDesk {
 
 impl fmt::Debug for PeerDesk {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PeerDesk").field("me", &self.me).finish()
+        f.debug_struct("PeerDesk")
+            .field("me", &self.me.get())
+            .finish()
     }
 }
 
 impl PeerDesk {
     pub fn new(dir: StateDir, me: &str, key: NodeKey, now: fn() -> Option<u64>) -> Arc<Self> {
+        let desk = PeerDesk::for_node(dir, key, now);
+        let _ = desk.me.set(me.to_owned());
+        desk
+    }
+
+    /// The daemon's desk: its UUID is read from the state folder
+    /// (`node_id.rs`) when first needed, and kept once read.
+    pub fn for_node(dir: StateDir, key: NodeKey, now: fn() -> Option<u64>) -> Arc<Self> {
         Arc::new(PeerDesk {
             dir,
-            me: me.to_owned(),
+            me: OnceLock::new(),
             key,
             now,
             beats: Mutex::new(Beats::new()),
@@ -147,14 +168,18 @@ impl PeerDesk {
         self.now()
     }
 
-    /// This node's UUID.
-    pub fn me(&self) -> &str {
-        &self.me
+    /// This node's UUID; [`PeerError::NoNodeId`] while it has none yet.
+    pub fn me(&self) -> Result<&str, PeerError> {
+        if let Some(me) = self.me.get() {
+            return Ok(me);
+        }
+        // Red stub: never learns the UUID.
+        Err(PeerError::NoNodeId)
     }
 
     /// The registry as it is on disk now.
     pub fn registry(&self) -> Result<Registry, PeerError> {
-        household::load(&self.dir, &self.me, self.key.public())
+        household::load(&self.dir, self.me()?, self.key.public())
             .map_err(PeerError::Household)?
             .ok_or(PeerError::NoHousehold)
     }
@@ -235,7 +260,7 @@ pub async fn send(
         .map_err(|_| PeerError::NotAPeer)?
         .to_vec();
     let envelope =
-        peer_beat::make(&desk.key, &desk.me, to, now, hosting).map_err(PeerError::Beat)?;
+        peer_beat::make(&desk.key, desk.me()?, to, now, hosting).map_err(PeerError::Beat)?;
     let config =
         peer_tls::client_config(&desk.key, &point).map_err(|e| PeerError::Tls(e.to_string()))?;
     let tcp = step(TcpStream::connect(addr)).await?.map_err(io)?;

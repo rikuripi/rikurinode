@@ -1179,6 +1179,10 @@ async fn household_handler(
             "the node's clock cannot be read",
         )
     })?;
+    let me = desk.me().map_err(|e| {
+        warn!(error = %e, "the household page was refused: this node's ID cannot be read");
+        internal(e)
+    })?;
     let members = match desk.registry() {
         Ok(registry) => Some(registry.members()),
         Err(PeerError::NoHousehold) => None,
@@ -1188,7 +1192,7 @@ async fn household_handler(
         }
     };
     Ok(Json(front_page::report(
-        desk.me(),
+        me,
         members.as_deref(),
         &desk.beats(),
         app.hosts_front_door(),

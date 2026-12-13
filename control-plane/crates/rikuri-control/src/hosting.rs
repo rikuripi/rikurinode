@@ -55,9 +55,10 @@ pub async fn beat_round(
 ) -> Result<Round, PeerError> {
     desk.clock()?;
     let registry = desk.registry()?;
+    let me = desk.me()?;
     let mut sends = JoinSet::new();
     for member in registry.members() {
-        if member.uuid == desk.me() || member.removed || member.pending {
+        if member.uuid == me || member.removed || member.pending {
             continue;
         }
         let desk = desk.clone();
@@ -81,9 +82,11 @@ pub async fn beat_round(
 
 /// The election's choice now, from the registry as it is on disk and the
 /// beats heard. An unreadable clock or registry is an error: the caller
-/// does not host and says why.
+/// does not host and says why. So is a node with no UUID yet (neither
+/// claimed nor joined): only a node with an owner is a household of one.
 pub fn decide(desk: &PeerDesk, started: u64, hosting: bool) -> Result<Choice, PeerError> {
     let now = desk.clock()?;
+    let me = desk.me()?;
     let members = match desk.registry() {
         Ok(registry) => Some(registry.members()),
         Err(PeerError::NoHousehold) => None,
@@ -91,7 +94,7 @@ pub fn decide(desk: &PeerDesk, started: u64, hosting: bool) -> Result<Choice, Pe
     };
     let beats = desk.beats();
     Ok(election::choose(&View {
-        me: desk.me(),
+        me,
         members: members.as_deref(),
         beats: &beats,
         hosting,
