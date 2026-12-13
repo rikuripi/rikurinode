@@ -270,6 +270,23 @@ async fn the_household_page_is_the_secure_app_over_tls_only() {
     node.stop().await;
 }
 
+/// Household task 4: the page a sign-in ticket's link opens is the secure
+/// app too, over TLS only (the ticket rides in the fragment, which the
+/// browser never sends). Record: docs/build-records/2026-12-13-household-t4b-election.md
+#[tokio::test]
+async fn the_ticket_page_is_the_secure_app_over_tls_only() {
+    let node = Node::start().await;
+    let port = node.https.port();
+    assert_page(&https(&node, Req::get("/ticket")).await.unwrap(), "secure");
+    let clear = plain(&node, Req::get("/ticket")).await;
+    assert_eq!(clear.status, 308, "{}", clear.body);
+    assert_eq!(
+        clear.header("location"),
+        Some(format!("https://localhost:{port}/ticket").as_str())
+    );
+    node.stop().await;
+}
+
 /// 5c.4b-2: the naming page is the secure app too, like the owner's pages.
 /// Record: docs/build-records/2026-11-13-5c4b2-naming-page.md
 #[tokio::test]
