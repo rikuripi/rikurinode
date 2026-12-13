@@ -386,7 +386,15 @@ async fn host_check(State(app): State<App>, req: Request, next: Next) -> Respons
     });
     if !allowed {
         warn!(peer = %peer_class(&req), "request for a host that is not this node refused");
-        return refuse(StatusCode::MISDIRECTED_REQUEST, "host is not this node").into_response();
+        // Household task 4: the connection ends with the refusal, so a
+        // browser that kept it after `rikuri.local` moved asks the name
+        // afresh on its next try, rather than this node again (P3, P8).
+        let mut refused =
+            refuse(StatusCode::MISDIRECTED_REQUEST, "host is not this node").into_response();
+        refused
+            .headers_mut()
+            .insert(header::CONNECTION, HeaderValue::from_static("close"));
+        return refused;
     }
     next.run(req).await
 }
