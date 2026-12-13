@@ -17,6 +17,7 @@ pub mod claim;
 pub mod clock;
 pub mod config;
 pub mod console;
+pub mod election;
 pub mod heartbeat;
 pub mod hostname;
 pub mod household;

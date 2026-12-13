@@ -1,0 +1,65 @@
+//! Who hosts `rikuri.local` (household HTTPS plan P8, D30): every node runs
+//! the same pure rule over the registry and the signed heartbeats it has
+//! heard, so no voting protocol is needed.
+//!
+//! - A node that hosts keeps the name while it is heard (no flapping).
+//! - When no running node hosts, the running node with the lowest join
+//!   number takes it; a node that comes back does not take it back.
+//! - A node silent for 90 seconds is not running (P5).
+//! - A node that has just started waits one silence window before taking
+//!   the name, so that it hears whether someone else already hosts.
+//! - Two hosts heard at once (a network that was split): the lower join
+//!   number keeps the name, the other yields.
+//! - A node with no registry is a household of one and hosts (P10).
+//!
+//! Pure: the clock, the heartbeats and the registry are passed in.
+//! Record: docs/build-records/2026-12-13-household-t4b-election.md
+
+use std::collections::HashMap;
+
+use crate::household::Member;
+
+/// A node not heard for this long is not running (P5: 90 seconds).
+pub const SILENT_AFTER: u64 = 90;
+
+/// The last signed heartbeat heard from a node: when, and whether it said
+/// it hosts `rikuri.local`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Beat {
+    pub at: u64,
+    pub hosting: bool,
+}
+
+/// What this node knows when it decides.
+#[derive(Clone, Copy, Debug)]
+pub struct View<'a> {
+    /// This node's UUID.
+    pub me: &'a str,
+    /// The registry's nodes, or `None` when this node has no registry (a
+    /// household of one).
+    pub members: Option<&'a [Member]>,
+    /// The last heartbeat heard from each other node, by UUID.
+    pub beats: &'a HashMap<String, Beat>,
+    /// Whether this node hosts the name now.
+    pub hosting: bool,
+    /// When this daemon started, and now (Unix seconds).
+    pub started: u64,
+    pub now: u64,
+}
+
+/// The decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// Host `rikuri.local` (or keep hosting it).
+    Host,
+    /// Do not host it: another node does, or should.
+    Yield,
+    /// Do not host it yet: just started, still listening for a host.
+    Wait,
+}
+
+/// Decides whether this node hosts `rikuri.local`.
+pub fn choose(view: &View<'_>) -> Choice {
+    let _ = (view, SILENT_AFTER);
+    Choice::Yield
+}
