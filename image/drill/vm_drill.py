@@ -920,7 +920,8 @@ except socket.timeout:
 if not got:
     print("no answer for rikuri.local")
 '''
-MDNS_ASK = "echo %s | base64 -d | python3 -" % base64.b64encode(MDNS_ASK_PY.encode()).decode()
+MDNS_ASK = ("echo %s | base64 -d | python3 -I - 2>&1; echo \"exit=$?\""
+            % base64.b64encode(MDNS_ASK_PY.encode()).decode())
 RESOLVED_ACTIVE = "systemctl is-active systemd-resolved.service"
 # The service's own lines about the name, for the case's detail (this boot).
 FRONT_DOOR_LOG = ("journalctl -b -u rikuri-control-plane.service --no-pager -o cat"
@@ -2046,8 +2047,10 @@ class Drill:
             if mdns_answers(asked):
                 break
         resolved = self.vm(RESOLVED_ACTIVE, check=False) or ""
-        detail = "asked rikuri.local A from the node: %r; the node's address %s; systemd-resolved %r" % (
-            " ".join(asked.split())[:200], guest, resolved.strip())
+        logged = self.vm(FRONT_DOOR_LOG, check=False) or ""
+        detail = ("asked rikuri.local A from the node: %r; the node's address %s; systemd-resolved %r;"
+                  " the service logged: %r") % (
+            " ".join(asked.split())[:400], guest, resolved.strip(), " | ".join(logged.splitlines())[:600])
         self.check("the claimed node answers rikuri.local beside systemd-resolved",
                    front_door_answered(mdns_answers(asked), guest, resolved), detail)
         lines.append(detail)
