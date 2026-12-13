@@ -3485,6 +3485,18 @@ class RenameSteps(unittest.TestCase):
         self.assertIn("-u rikuri-control-plane.service", d.FRONT_DOOR_LOG)
         self.assertIn("rikuri.local", d.FRONT_DOOR_LOG)
 
+    def test_the_ask_leaves_by_the_nodes_own_address(self):
+        # CI run 49160562887: with no default route at that step, sendto the
+        # group failed with ENETUNREACH. The ask names the node's global
+        # address (GUEST_ADDRESS's) as its multicast interface, so it needs
+        # no route; reproduced and fixed in a netns with no default route
+        # (record §12).
+        self.assertTrue(d.MDNS_ASK.startswith('A=$(%s); ' % d.GUEST_ADDRESS))
+        self.assertIn('python3 -I - "${A%/*}" 2>&1', d.MDNS_ASK)
+        self.assertIn("IP_MULTICAST_IF, socket.inet_aton(sys.argv[1])", d.MDNS_ASK_PY)
+        # Only the service's own lines about the name, not its identity line.
+        self.assertIn("grep -E 'rikuri\\.local(: | problem=)'", d.FRONT_DOOR_LOG)
+
     def test_the_ask_parses_only_its_own_lines(self):
         self.assertEqual(d.mdns_answers("answer from 10.0.2.15: rikuri.local A 10.0.2.15\n"), ["10.0.2.15"])
         self.assertEqual(d.mdns_answers("no answer for rikuri.local\n"), [])
