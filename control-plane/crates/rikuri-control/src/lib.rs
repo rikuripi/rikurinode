@@ -46,6 +46,7 @@ pub mod password;
 #[cfg(test)]
 mod prop;
 pub mod random;
+pub mod responder;
 pub mod restart;
 pub mod serve;
 pub mod session;
