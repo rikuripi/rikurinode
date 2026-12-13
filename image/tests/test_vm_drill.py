@@ -3300,6 +3300,8 @@ class RenameDrill(d.Drill):
         self.mdns_out = over.pop("mdns_out", None)
         self.mdns_late = over.pop("mdns_late", 0)
         self.resolved_out = over.pop("resolved_out", "active\n")
+        self.front_log_out = over.pop("front_log_out",
+                                      "rikuri.local: this node now answers the name address=10.0.2.15\n")
         assert not over, over
         self.vm_commands, self.requests, self.passwords = [], [], []
 
@@ -3320,6 +3322,8 @@ class RenameDrill(d.Drill):
             return "no answer for rikuri.local\n"
         if command == d.RESOLVED_ACTIVE:
             return self.resolved_out
+        if command == d.FRONT_DOOR_LOG:
+            return self.front_log_out
         if command == d.SHOW_CP_RUN:
             return "MainPID=%d\nNRestarts=0\n" % self.pid
         if command == d.RENAME_AS_OTHER:
@@ -3457,6 +3461,29 @@ class RenameSteps(unittest.TestCase):
             with self.subTest(why):
                 _, results = self.results(**over)
                 self.assertFalse(results[self.FRONT], why)
+
+    def test_a_failed_ask_says_why_and_what_the_service_logged(self):
+        # CI run 49155961939: the ask exited non-zero and the case said only
+        # ''. The ask's own error and the service's rikuri.local lines must be
+        # in the case's detail, so a failure can be read from the drill alone.
+        drill = RenameDrill(self.artifacts,
+                            mdns_out="OSError: [Errno 101] Network is unreachable\nexit=1\n",
+                            front_log_out="rikuri.local problem=this node should answer the name but cannot\n")
+        drill.rename()
+        detail = {name: (ok, why) for name, ok, why in drill.results}[self.FRONT]
+        self.assertFalse(detail[0])
+        self.assertIn("Errno 101", detail[1])
+        self.assertIn("exit=1", detail[1])
+        self.assertIn("should answer the name but cannot", detail[1])
+        self.assertLess(drill.vm_commands.index(d.MDNS_ASK), drill.vm_commands.index(d.FRONT_DOOR_LOG))
+
+    def test_the_ask_reports_its_errors_and_status(self):
+        # The ask runs isolated, keeps its error output and always prints its
+        # status, so the drill reads an output, never a bare failure.
+        self.assertIn("python3 -I - 2>&1", d.MDNS_ASK)
+        self.assertTrue(d.MDNS_ASK.endswith('; echo "exit=$?"'))
+        self.assertIn("-u rikuri-control-plane.service", d.FRONT_DOOR_LOG)
+        self.assertIn("rikuri.local", d.FRONT_DOOR_LOG)
 
     def test_the_ask_parses_only_its_own_lines(self):
         self.assertEqual(d.mdns_answers("answer from 10.0.2.15: rikuri.local A 10.0.2.15\n"), ["10.0.2.15"])

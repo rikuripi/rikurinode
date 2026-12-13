@@ -922,6 +922,9 @@ if not got:
 '''
 MDNS_ASK = "echo %s | base64 -d | python3 -" % base64.b64encode(MDNS_ASK_PY.encode()).decode()
 RESOLVED_ACTIVE = "systemctl is-active systemd-resolved.service"
+# The service's own lines about the name, for the case's detail (this boot).
+FRONT_DOOR_LOG = ("journalctl -b -u rikuri-control-plane.service --no-pager -o cat"
+                  " | grep -F rikuri.local | tail -n 5")
 FRONT_DOOR_TRIES = 6
 
 
