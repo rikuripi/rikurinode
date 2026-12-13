@@ -43,6 +43,7 @@ pub mod node_key;
 pub mod owner;
 pub mod pass;
 pub mod password;
+pub mod peer_tls;
 #[cfg(test)]
 mod prop;
 pub mod random;
