@@ -41,6 +41,11 @@ mod tests {
     static ALONE: AtomicU64 = AtomicU64::new(T);
     static NOWHERE: AtomicU64 = AtomicU64::new(T);
     static CLAIMED: AtomicU64 = AtomicU64::new(T);
+    static HEALED: AtomicU64 = AtomicU64::new(T);
+
+    fn healed() -> Option<u64> {
+        Some(HEALED.load(Ordering::SeqCst))
+    }
 
     fn two() -> Option<u64> {
         Some(TWO.load(Ordering::SeqCst))
@@ -126,7 +131,10 @@ mod tests {
 
     /// Each node's HTTPS listener, node i at 127.0.0.(i + 1), one port.
     async fn listen(h: &[Node]) -> (u16, Vec<Scratch>) {
-        let mut port = 0;
+        listen_at(h, 0).await
+    }
+
+    async fn listen_at(h: &[Node], mut port: u16) -> (u16, Vec<Scratch>) {
         let mut kept = Vec::new();
         for (i, node) in h.iter().enumerate() {
             let ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, (i + 1) as u8));
@@ -198,12 +206,30 @@ mod tests {
         }
     }
 
-    async fn stop(r: Running) {
+    /// Stops the loop; whether it still said it hosts afterwards.
+    async fn stop(r: Running) -> bool {
         r.stop.send(true).unwrap();
         timeout(Duration::from_secs(5), r.task)
             .await
             .unwrap()
             .unwrap();
+        *r.hosting.borrow()
+    }
+
+    /// Whether the group hears a goodbye for `rikuri.local` at `addr` (a
+    /// response whose record has TTL 0) within `within`.
+    async fn goodbye(socket: &UdpSocket, addr: [u8; 4], within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        let mut buf = vec![0u8; 9000];
+        while let Ok(Ok((n, _))) =
+            timeout(deadline - Instant::now(), socket.recv_from(&mut buf)).await
+        {
+            let p = &buf[..n];
+            if n > 16 && p[2] & 0x80 != 0 && p.ends_with(&addr) && p[n - 10..n - 6] == [0; 4] {
+                return true;
+            }
+        }
+        false
     }
 
     async fn becomes(r: &Running, value: bool, within: Duration) -> bool {
@@ -250,9 +276,10 @@ mod tests {
         sleep(Duration::from_millis(500)).await;
         assert!(!*b.hosting.borrow());
         assert!(h[1].desk.beats()[UUIDS[0]].hosting);
-        // The host stops; once it has been silent for the window, the
-        // next one takes the name.
-        stop(a).await;
+        // The host stops, saying goodbye; once it has been silent for the
+        // window, the next one takes the name.
+        assert!(!stop(a).await, "still hosting after it stopped");
+        assert!(goodbye(&watcher, [127, 0, 0, 1], Duration::from_secs(3)).await);
         sleep(Duration::from_millis(300)).await;
         assert!(!*b.hosting.borrow());
         TWO.store(T + 15 + SILENT_AFTER + 1, Ordering::SeqCst);
@@ -269,6 +296,32 @@ mod tests {
             assert!(!*a.hosting.borrow(), "took the name back at step {step}");
             assert!(*b.hosting.borrow());
         }
+        stop(a).await;
+        stop(b).await;
+    }
+
+    #[tokio::test]
+    async fn two_hosts_that_hear_each_other_leave_the_name_to_the_earlier_joined() {
+        // A network that was split: each node hosts on its own side (two
+        // groups), and neither hears the other's beats (no listener yet).
+        let h = house(2, true, healed);
+        let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = reserved.local_addr().unwrap().port();
+        drop(reserved);
+        let (group_a, _wa) = group_port();
+        let (group_b, watcher_b) = group_port();
+        let a = start(h[0].desk.clone(), T - SILENT_AFTER, port, first, group_a);
+        let b = start(h[1].desk.clone(), T - SILENT_AFTER, port, second, group_b);
+        assert!(becomes(&a, true, Duration::from_secs(3)).await);
+        assert!(becomes(&b, true, Duration::from_secs(3)).await);
+        // The split heals: the beats get through, and the later joined
+        // yields, saying goodbye on its side.
+        let (_, _s) = listen_at(&h, port).await;
+        assert!(becomes(&b, false, Duration::from_secs(3)).await);
+        assert!(goodbye(&watcher_b, [127, 0, 0, 2], Duration::from_secs(3)).await);
+        sleep(Duration::from_millis(300)).await;
+        assert!(*a.hosting.borrow());
+        assert!(!*b.hosting.borrow());
         stop(a).await;
         stop(b).await;
     }
