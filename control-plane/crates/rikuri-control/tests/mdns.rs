@@ -324,11 +324,15 @@ mod tests {
     fn the_probe_is_these_bytes() {
         let mut want = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0];
         want.extend_from_slice(b"\x06rikuri\x05local\x00");
-        want.extend_from_slice(&[0, 255, 0x80, 1]);
+        // Class IN without the unicast-response bit: the responder's socket,
+        // bound to the group's address, never receives unicast, so a
+        // defender must answer the probe to the group (record, part (b)).
+        want.extend_from_slice(&[0, 255, 0, 1]);
         want.extend_from_slice(&[0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 120, 0, 4, 192, 168, 1, 5]);
         assert_eq!(probe(OWN), want);
         let p = parse(&probe(OWN)).unwrap();
         assert!(p.questions[0].name.is_household());
+        assert!(!p.questions[0].unicast);
         assert!(p.authority[0].name.is_household());
     }
 
