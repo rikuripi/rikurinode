@@ -63,6 +63,8 @@ pub enum PeerError {
     Beat(BeatError),
     /// The beat's sealed sender is not the node the handshake proved.
     NotTheSender,
+    /// The other node's name could not be found on the network.
+    Unresolved,
     /// The other node answered that it refused the beat.
     RefusedThere,
 }
@@ -81,6 +83,9 @@ impl fmt::Display for PeerError {
             PeerError::Beat(e) => write!(f, "{e}"),
             PeerError::NotTheSender => {
                 f.write_str("a heartbeat passed on by another node than its sender")
+            }
+            PeerError::Unresolved => {
+                f.write_str("the other node's name was not found on the network")
             }
             PeerError::RefusedThere => f.write_str("the other node refused the heartbeat"),
         }
@@ -134,6 +139,16 @@ impl PeerDesk {
 
     fn now(&self) -> Result<u64, PeerError> {
         (self.now)().ok_or(PeerError::Clock)
+    }
+
+    /// This node's clock, as the heartbeats read it.
+    pub fn clock(&self) -> Result<u64, PeerError> {
+        self.now()
+    }
+
+    /// This node's UUID.
+    pub fn me(&self) -> &str {
+        &self.me
     }
 
     /// The registry as it is on disk now.

@@ -19,6 +19,7 @@ pub mod config;
 pub mod console;
 pub mod election;
 pub mod heartbeat;
+pub mod hosting;
 pub mod hostname;
 pub mod household;
 pub mod http;
