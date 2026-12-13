@@ -71,10 +71,46 @@ pub fn report(
     hosting: bool,
     now: u64,
 ) -> HouseholdReport {
-    let _ = (me, members, beats, now, SILENT_AFTER);
+    let Some(members) = members else {
+        return HouseholdReport {
+            household: false,
+            hosting,
+            nodes: Vec::new(),
+        };
+    };
+    let mut listed: Vec<&Member> = members.iter().filter(|m| !m.removed).collect();
+    listed.sort_by_key(|m| m.joined);
+    let nodes = listed
+        .into_iter()
+        .map(|m| {
+            let beat = beats.get(&m.uuid);
+            let heard_ago = beat.map(|b| now.saturating_sub(b.at));
+            let (state, heard_ago, node_hosting) = if m.uuid == me {
+                (NodeState::Here, None, hosting)
+            } else if m.pending {
+                (NodeState::Pending, None, false)
+            } else {
+                match (beat, heard_ago) {
+                    (Some(b), Some(ago)) if ago < SILENT_AFTER => {
+                        (NodeState::Running, Some(ago), b.hosting)
+                    }
+                    (Some(_), Some(ago)) => (NodeState::Silent, Some(ago), false),
+                    _ => (NodeState::Unheard, None, false),
+                }
+            };
+            HouseholdNode {
+                name: m.name.clone(),
+                joined: m.joined,
+                state,
+                heard_ago,
+                hosting: node_hosting,
+                page: format!("https://{}.local/", m.name),
+            }
+        })
+        .collect();
     HouseholdReport {
-        household: false,
+        household: true,
         hosting,
-        nodes: Vec::new(),
+        nodes,
     }
 }
