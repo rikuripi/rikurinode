@@ -18,6 +18,7 @@ pub mod clock;
 pub mod config;
 pub mod console;
 pub mod election;
+pub mod front_page;
 pub mod heartbeat;
 pub mod host_loop;
 pub mod hosting;

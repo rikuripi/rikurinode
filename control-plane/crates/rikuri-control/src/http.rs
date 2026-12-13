@@ -42,6 +42,7 @@ use crate::access::{self, Access, Lookup};
 use crate::address::Follower;
 use crate::claim::{self, Attempt, ClaimState};
 use crate::clock::{Floor, Reading};
+use crate::front_page::{self, HouseholdReport};
 use crate::hostname::{self, NodeName};
 use crate::hub;
 use crate::join::Code;
@@ -52,6 +53,7 @@ use crate::node_id;
 use crate::owner;
 use crate::pass;
 use crate::password::{self, PolicyError};
+use crate::peer_link::{PeerDesk, PeerError};
 use crate::restart;
 use crate::session::{self, Record, Store};
 use crate::state::StateDir;
@@ -111,6 +113,9 @@ pub struct Inner {
     /// Household task 4: whether this node hosts `rikuri.local`, given by
     /// the loop that hosts it (`host_loop.rs`); unset, it never does.
     front_door: OnceLock<watch::Receiver<bool>>,
+    /// Household task 4: what this node heard from the household's other
+    /// nodes, for the front door's page (P3); unset, that page is refused.
+    peers: OnceLock<Arc<PeerDesk>>,
 }
 
 #[derive(Clone)]
@@ -161,6 +166,7 @@ impl App {
             grants: Mutex::new(Grants::default()),
             joins,
             front_door: OnceLock::new(),
+            peers: OnceLock::new(),
         }))
     }
 
@@ -169,6 +175,13 @@ impl App {
     /// Given once; a second call changes nothing and returns false.
     pub fn open_front_door(&self, hosting: watch::Receiver<bool>) -> bool {
         self.0.front_door.set(hosting).is_ok()
+    }
+
+    /// From now on `GET /api/household` answers from `desk`: the registry
+    /// on disk and the heartbeats its listener records (P3). Given once; a
+    /// second call changes nothing and returns false.
+    pub fn serve_household(&self, desk: Arc<PeerDesk>) -> bool {
+        self.0.peers.set(desk).is_ok()
     }
 
     /// Whether this node hosts `rikuri.local` now.
@@ -251,6 +264,7 @@ fn api_routes() -> Router<App> {
         .route("/api/node/name/suggestion", get(suggestion))
         .route("/api/household/join", post(join_start).get(join_state))
         .route("/api/household/join/answer", post(join_answer))
+        .route("/api/household", get(household_handler))
 }
 
 /// `routes` behind the API's checks, then the secure page: what
@@ -1137,6 +1151,43 @@ async fn hub_handler(
     )))
 }
 
+/// Household task 4 (P3): the household's nodes and what this node heard
+/// from each. Refused, never guessed, when this node does not serve the
+/// household, its clock cannot be read or its registry is damaged.
+async fn household_handler(
+    State(app): State<App>,
+    Extension(_owner): Extension<Authenticated>,
+) -> Result<Json<HouseholdReport>, Refusal> {
+    let Some(desk) = app.0.peers.get() else {
+        return Err(refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this node does not serve the household",
+        ));
+    };
+    let now = desk.clock().map_err(|_| {
+        warn!("the household page was refused: the clock cannot be read");
+        refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the node's clock cannot be read",
+        )
+    })?;
+    let members = match desk.registry() {
+        Ok(registry) => Some(registry.members()),
+        Err(PeerError::NoHousehold) => None,
+        Err(e) => {
+            warn!(error = %e, "the household page was refused: the registry cannot be read");
+            return Err(internal(e));
+        }
+    };
+    Ok(Json(front_page::report(
+        desk.me(),
+        members.as_deref(),
+        &desk.beats(),
+        app.hosts_front_door(),
+        now,
+    )))
+}
+
 // ---- handlers: adding a node (household task 3) --------------------------
 
 #[derive(Deserialize)]
@@ -1369,6 +1420,19 @@ mod tests {
             ("JoinStart.ts", JoinStart::export_to_string(&cfg).unwrap()),
             ("JoinAnswer.ts", JoinAnswer::export_to_string(&cfg).unwrap()),
             ("JoinReport.ts", JoinReport::export_to_string(&cfg).unwrap()),
+            // Household task 4: the front door's page.
+            (
+                "NodeState.ts",
+                crate::front_page::NodeState::export_to_string(&cfg).unwrap(),
+            ),
+            (
+                "HouseholdNode.ts",
+                crate::front_page::HouseholdNode::export_to_string(&cfg).unwrap(),
+            ),
+            (
+                "HouseholdReport.ts",
+                crate::front_page::HouseholdReport::export_to_string(&cfg).unwrap(),
+            ),
         ] {
             let committed = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
             assert_eq!(
