@@ -64,9 +64,8 @@ pub fn choose(view: &View<'_>) -> Choice {
         return Choice::Host;
     };
     let eligible = |m: &&Member| !m.removed && !m.pending;
-    let Some(me) = members.iter().filter(eligible).find(|m| m.uuid == view.me) else {
-        return Choice::Yield;
-    };
+    // A removed, pending or unlisted node is never among the eligible
+    // nodes below, so it never hosts.
     let running = |m: &&Member| {
         m.uuid == view.me
             || view
@@ -81,7 +80,7 @@ pub fn choose(view: &View<'_>) -> Choice {
             view.beats.get(&m.uuid).is_some_and(|b| b.hosting)
         }
     };
-    let is_me = |m: Option<&Member>| m.is_some_and(|m| m.uuid == me.uuid);
+    let is_me = |m: Option<&Member>| m.is_some_and(|m| m.uuid == view.me);
     // A host heard now keeps the name: the lowest join number if two are.
     let host = members
         .iter()
@@ -97,7 +96,7 @@ pub fn choose(view: &View<'_>) -> Choice {
         };
     }
     // Nobody hosts. Just started among other nodes: listen one window first.
-    let company = members.iter().filter(eligible).any(|m| m.uuid != me.uuid);
+    let company = members.iter().filter(eligible).any(|m| m.uuid != view.me);
     if company && view.now.saturating_sub(view.started) < SILENT_AFTER {
         return Choice::Wait;
     }
