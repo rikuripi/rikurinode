@@ -13,6 +13,10 @@
 //!   error (an unreadable clock or registry: this node then does not host),
 //!   no address on the LAN or no link to answer on (it does not host), a
 //!   socket error ending a run.
+//! - The front door's flag (`hosting`) opens only once every link's run has
+//!   announced the name, and is shut by the run itself the moment it stops
+//!   owning the name (a conflict, a lost tie, a stop), before any goodbye;
+//!   never at the next tick (verifier r1 I1 of #223).
 //! - Stopped: each run sends its goodbye if it had announced.
 //!
 //! The daemon (`main.rs`) starts this loop on every start, with the node's
@@ -26,7 +30,7 @@ use std::future::Future;
 use std::io;
 use std::net::Ipv4Addr;
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
@@ -39,7 +43,7 @@ use crate::election::{Choice, SILENT_AFTER};
 use crate::hosting::{self, Round};
 use crate::household::Member;
 use crate::peer_link::{PeerDesk, PeerError};
-use crate::responder::{self, Ended, Link, Timing};
+use crate::responder::{self, Ended, Link, Owned, Timing};
 
 /// The daemon's ticks: the choice every 5 seconds.
 pub const TICK: Duration = Duration::from_secs(5);
@@ -64,7 +68,45 @@ pub struct Setup {
     pub beat_every: Duration,
 }
 
-/// The responder's runs, one per link, under one stop signal.
+/// The front door's flag for one start of the runs: open only once every
+/// link's run has announced the name, and shut, for good, the moment any
+/// run stops owning it, from inside that run, not at the next tick.
+struct Door {
+    hosting: watch::Sender<bool>,
+    links: usize,
+    state: Mutex<DoorState>,
+}
+
+#[derive(Default)]
+struct DoorState {
+    announced: usize,
+    shut: bool,
+}
+
+impl Door {
+    fn owned(&self, yes: bool) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.shut {
+            return;
+        }
+        if yes {
+            state.announced += 1;
+            if state.announced == self.links {
+                self.hosting.send_replace(true);
+                info!(
+                    "rikuri.local: announced; this node now answers the name and opens the front door"
+                );
+            }
+        } else {
+            state.shut = true;
+            self.hosting.send_replace(false);
+            info!("rikuri.local: the front door is shut");
+        }
+    }
+}
+
+/// The responder's runs, one per link, under one stop signal. Each run
+/// shuts the door itself before its goodbye.
 struct Runs {
     stop: watch::Sender<bool>,
     tasks: JoinSet<io::Result<Ended>>,
@@ -88,8 +130,9 @@ impl Runs {
     }
 }
 
-/// Opens every link's socket and starts its run, or says why not.
-fn start(setup: &Setup) -> Result<(Runs, Ipv4Addr), String> {
+/// Opens every link's socket and starts its run, or says why not. The runs
+/// open and shut `hosting` themselves (`Door`).
+fn start(setup: &Setup, hosting: &watch::Sender<bool>) -> Result<(Runs, Ipv4Addr), String> {
     let own = (setup.own)().ok_or("this node has no address on the home network")?;
     let links = (setup.links)().map_err(|e| format!("no link to answer on: {e}"))?;
     let sockets = links
@@ -98,12 +141,20 @@ fn start(setup: &Setup) -> Result<(Runs, Ipv4Addr), String> {
             responder::open(link, setup.timing.port).map_err(|e| format!("link {}: {e}", link.name))
         })
         .collect::<Result<Vec<UdpSocket>, String>>()?;
+    let door = Arc::new(Door {
+        hosting: hosting.clone(),
+        links: sockets.len(),
+        state: Mutex::new(DoorState::default()),
+    });
     let (stop, stopped) = watch::channel(false);
     let mut tasks = JoinSet::new();
     for socket in sockets {
         let mut stopped = stopped.clone();
         let timing = setup.timing;
-        tasks.spawn(async move { responder::run(&socket, own, timing, &mut stopped).await });
+        let to_door = Arc::clone(&door);
+        let owned: Owned = Arc::new(move |yes| to_door.owned(yes));
+        tasks
+            .spawn(async move { responder::run(&socket, own, timing, &mut stopped, &owned).await });
     }
     Ok((Runs { stop, tasks }, own))
 }
@@ -214,11 +265,10 @@ pub async fn run(setup: Setup, hosting: watch::Sender<bool>, stop: impl Future<O
             Ok(_) => None,
         };
         if wants && runs.is_none() {
-            match start(&setup) {
+            match start(&setup, &hosting) {
                 Ok((started, own)) => {
-                    info!(address = %own, "rikuri.local: this node now answers the name");
+                    info!(address = %own, "rikuri.local: this node now claims the name; the front door opens once it is announced");
                     runs = Some(started);
-                    hosting.send_replace(true);
                 }
                 Err(e) => why = Some(format!("this node should answer the name but cannot: {e}")),
             }
@@ -236,5 +286,44 @@ pub async fn run(setup: Setup, hosting: watch::Sender<bool>, stop: impl Future<O
     }
     if let Some(round) = beating.take() {
         round.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn door(links: usize) -> (Door, watch::Receiver<bool>) {
+        let (hosting, open) = watch::channel(false);
+        let door = Door {
+            hosting,
+            links,
+            state: Mutex::new(DoorState::default()),
+        };
+        (door, open)
+    }
+
+    #[test]
+    fn the_door_opens_when_every_link_announced_and_never_again_once_shut() {
+        let (door, open) = door(2);
+        door.owned(true);
+        assert!(!*open.borrow(), "open with one link of two announced");
+        door.owned(true);
+        assert!(*open.borrow());
+        door.owned(false);
+        assert!(!*open.borrow());
+        // A late announcement on another link does not reopen it.
+        door.owned(true);
+        door.owned(true);
+        assert!(!*open.borrow(), "reopened after it was shut");
+    }
+
+    #[test]
+    fn a_link_that_withdraws_before_the_others_announce_keeps_it_shut() {
+        let (door, open) = door(2);
+        door.owned(false);
+        door.owned(true);
+        door.owned(true);
+        assert!(!*open.borrow());
     }
 }

@@ -15,6 +15,9 @@
 //!   answers until it is stopped (a goodbye, §10.1, if it had announced) or
 //!   withdrawn (a conflict or a lost tie: no goodbye, never a rename, P8).
 //!   Malformed packets are LAN noise and change nothing.
+//! - A run tells its caller when the name becomes its own (after the first
+//!   announcement) and when it stops being so (before a goodbye, at once on
+//!   a conflict or a lost tie): the front door opens and shuts on that.
 //!
 //! Errors from the sockets end the run and go to the caller, which logs them;
 //! nothing here retries quietly.
@@ -24,6 +27,7 @@ use std::fs;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use socket2::{Domain, InterfaceIndexOrAddress, Protocol, Socket, Type};
@@ -133,12 +137,33 @@ enum Phase {
     Published,
 }
 
-/// Probes, announces and answers for `own`, until stopped or withdrawn.
+/// Told by a run, before it does anything else, when the name becomes its
+/// own (`true`: the probes met no claim and the first announcement went
+/// out) and when it stops being so (`false`: a conflict, a lost tie, a
+/// stop, or a socket error), so the front door follows the name exactly
+/// (verifier r1 I1 of #223).
+pub type Owned = Arc<dyn Fn(bool) + Send + Sync>;
+
+/// Probes, announces and answers for `own`, until stopped or withdrawn,
+/// telling `owned` when the name is and stops being this run's.
 pub async fn run(
     socket: &UdpSocket,
     own: Ipv4Addr,
     timing: Timing,
     stop: &mut watch::Receiver<bool>,
+    owned: &Owned,
+) -> io::Result<Ended> {
+    let ended = answer(socket, own, timing, stop, owned).await;
+    owned(false);
+    ended
+}
+
+async fn answer(
+    socket: &UdpSocket,
+    own: Ipv4Addr,
+    timing: Timing,
+    stop: &mut watch::Receiver<bool>,
+    owned: &Owned,
 ) -> io::Result<Ended> {
     let to_group = SocketAddr::V4(SocketAddrV4::new(GROUP, timing.port));
     let [roll] = crate::random::bytes::<1>()
@@ -150,6 +175,7 @@ pub async fn run(
         tokio::select! {
             changed = async { stop.wait_for(|s| *s).await.map(|_| ()) } => {
                 changed.map_err(|_| io::Error::other("the responder's stop signal was dropped"))?;
+                owned(false);
                 if !matches!(phase, Phase::Probing(_)) {
                     socket.send_to(&mdns::announce(own, 0), to_group).await?;
                 }
@@ -182,6 +208,7 @@ pub async fn run(
                     }
                     Phase::Probing(_) => {
                         socket.send_to(&mdns::announce(own, TTL), to_group).await?;
+                        owned(true);
                         next += timing.announce_gap;
                         Phase::Announcing(1)
                     }

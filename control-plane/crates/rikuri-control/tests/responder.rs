@@ -11,11 +11,12 @@ mod tests {
     use std::fs;
     use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
     use std::path::Path;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use rikuri_control::mdns::{self, GROUP, TTL};
     use rikuri_control::responder::{
-        ANNOUNCEMENTS, Ended, Link, PROBES, Timing, allowed_links, open, run,
+        ANNOUNCEMENTS, Ended, Link, Owned, PROBES, Timing, allowed_links, open, run,
     };
     use tokio::net::UdpSocket;
     use tokio::sync::watch;
@@ -70,7 +71,10 @@ mod tests {
     fn start(port: u16, t: Timing) -> Running {
         let socket = open(&lo(), port).unwrap();
         let (stop, mut stopped) = watch::channel(false);
-        let task = tokio::spawn(async move { run(&socket, OWN, t, &mut stopped).await });
+        let task = tokio::spawn(async move {
+            let owned: Owned = Arc::new(|_| {});
+            run(&socket, OWN, t, &mut stopped, &owned).await
+        });
         Running { stop, task }
     }
 
@@ -238,6 +242,52 @@ mod tests {
         assert_eq!(ended(r).await, Ended::Stopped);
         let tail: Vec<Vec<u8>> = tail.into_iter().map(|(p, _)| p).collect();
         assert_eq!(tail, vec![mdns::announce(OWN, 0)]);
+    }
+
+    /// What the run said about the name, each time with the packets the
+    /// group had heard since the last time.
+    type Said = Arc<Mutex<Vec<(bool, Vec<Vec<u8>>)>>>;
+
+    #[tokio::test]
+    async fn the_run_owns_the_name_after_its_probes_and_gives_it_up_before_its_goodbye() {
+        // Verifier r1 I1 of #223: the front door follows what the run says.
+        let port = 35380;
+        let ear = Arc::new(listener(port));
+        let said: Said = Arc::new(Mutex::new(Vec::new()));
+        let owned: Owned = {
+            let (ear, said) = (Arc::clone(&ear), Arc::clone(&said));
+            Arc::new(move |yes| {
+                let mut heard = Vec::new();
+                let mut buf = vec![0u8; 9000];
+                while let Ok((n, _)) = ear.try_recv_from(&mut buf) {
+                    heard.push(buf[..n].to_vec());
+                }
+                said.lock().unwrap().push((yes, heard));
+            })
+        };
+        let socket = open(&lo(), port).unwrap();
+        let (stop, mut stopped) = watch::channel(false);
+        let t = timing(port);
+        let task = tokio::spawn(async move { run(&socket, OWN, t, &mut stopped, &owned).await });
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        stop.send(true).unwrap();
+        let done = timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.unwrap(), Ended::Stopped);
+        let said = said.lock().unwrap().clone();
+        let goodbye = mdns::announce(OWN, 0);
+        assert_eq!(said.len(), 3, "{said:?}");
+        // Owned only once all three probes went out.
+        assert!(said[0].0);
+        let probes = said[0].1.iter().filter(|p| **p == mdns::probe(OWN)).count();
+        assert_eq!(probes, PROBES);
+        // Given up at the stop, before the goodbye was sent; and again when
+        // the run returns.
+        assert!(!said[1].0);
+        assert!(!said[1].1.contains(&goodbye), "the goodbye went out first");
+        assert!(!said[2].0);
     }
 
     #[tokio::test]
