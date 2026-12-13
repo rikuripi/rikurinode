@@ -23,7 +23,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::extract::{DefaultBodyLimit, Extension, MatchedPath, Request, State};
@@ -35,6 +35,7 @@ use axum::{Json, Router};
 use secrecy::{ExposeSecret, SecretBox};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
+use tokio::sync::watch;
 use tracing::{error, info, warn};
 
 use crate::access::{self, Access, Lookup};
@@ -46,6 +47,7 @@ use crate::hub;
 use crate::join::Code;
 use crate::join_host::{self, HostJoins, HostState};
 use crate::limiter::{self, Gate, Limiter};
+use crate::names;
 use crate::node_id;
 use crate::owner;
 use crate::pass;
@@ -106,6 +108,9 @@ pub struct Inner {
     /// Household task 3: adding a node from this node's page, one attempt
     /// at a time.
     joins: Arc<HostJoins>,
+    /// Household task 4: whether this node hosts `rikuri.local`, given by
+    /// the loop that hosts it (`host_loop.rs`); unset, it never does.
+    front_door: OnceLock<watch::Receiver<bool>>,
 }
 
 #[derive(Clone)]
@@ -155,7 +160,23 @@ impl App {
             )),
             grants: Mutex::new(Grants::default()),
             joins,
+            front_door: OnceLock::new(),
         }))
+    }
+
+    /// From now on this node admits the household's front door,
+    /// `rikuri.local`, while `hosting` says it hosts the name (P3, P8).
+    /// Given once; a second call changes nothing and returns false.
+    pub fn open_front_door(&self, hosting: watch::Receiver<bool>) -> bool {
+        self.0.front_door.set(hosting).is_ok()
+    }
+
+    /// Whether this node hosts `rikuri.local` now.
+    fn hosts_front_door(&self) -> bool {
+        self.0
+            .front_door
+            .get()
+            .is_some_and(|hosting| *hosting.borrow())
     }
 
     /// The time, read through the floor (#186 H6), or none when the clock
@@ -345,8 +366,10 @@ fn peer_class(req: &Request) -> String {
 }
 
 async fn host_check(State(app): State<App>, req: Request, next: Next) -> Response {
-    let allowed = header_str(req.headers(), header::HOST)
-        .is_some_and(|h| app.0.follower.names().host_allowed(h));
+    let allowed = header_str(req.headers(), header::HOST).is_some_and(|h| {
+        app.0.follower.names().host_allowed(h)
+            || (names::is_front_door(h) && app.hosts_front_door())
+    });
     if !allowed {
         warn!(peer = %peer_class(&req), "request for a host that is not this node refused");
         return refuse(StatusCode::MISDIRECTED_REQUEST, "host is not this node").into_response();
@@ -356,8 +379,10 @@ async fn host_check(State(app): State<App>, req: Request, next: Next) -> Respons
 
 async fn origin_check(State(app): State<App>, req: Request, next: Next) -> Response {
     if is_mutation(req.method()) {
-        let allowed = header_str(req.headers(), header::ORIGIN)
-            .is_some_and(|o| app.0.follower.names().origin_allowed(o));
+        let allowed = header_str(req.headers(), header::ORIGIN).is_some_and(|o| {
+            app.0.follower.names().origin_allowed(o)
+                || (names::origin_is_front_door(o) && app.hosts_front_door())
+        });
         if !allowed {
             warn!(peer = %peer_class(&req), "mutation from an origin that is not this node refused");
             return refuse(StatusCode::FORBIDDEN, "origin is not this node").into_response();

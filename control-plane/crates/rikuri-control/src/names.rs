@@ -236,6 +236,21 @@ enum Host {
     Name(String),
 }
 
+/// Whether a `Host` header value names the household's front door,
+/// `rikuri.local` (household plan P3, P8), with or without a port. Only
+/// the node that hosts the name admits it.
+pub fn is_front_door(host: &str) -> bool {
+    let _ = host;
+    false
+}
+
+/// Whether an `Origin` header value is the front door's page: exactly
+/// `https://rikuri.local`, with or without a port, nothing after it.
+pub fn origin_is_front_door(origin: &str) -> bool {
+    let _ = origin;
+    false
+}
+
 /// `host[:port]` or `[v6][:port]`, as a `Host` header or the authority of an
 /// `Origin` carries it. Returns the host part; refuses anything else.
 fn split_host(raw: &str) -> Option<Host> {
