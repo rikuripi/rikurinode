@@ -3480,10 +3480,10 @@ class RenameSteps(unittest.TestCase):
     def test_the_ask_reports_its_errors_and_status(self):
         # The ask runs isolated, keeps its error output and always prints its
         # status, so the drill reads an output, never a bare failure.
-        self.assertIn("python3 -I - 2>&1", d.MDNS_ASK)
+        self.assertIn('python3 -I - "${A%/*}" 2>&1', d.MDNS_ASK)
         self.assertTrue(d.MDNS_ASK.endswith('; echo "exit=$?"'))
         self.assertIn("-u rikuri-control-plane.service", d.FRONT_DOOR_LOG)
-        self.assertIn("rikuri.local", d.FRONT_DOOR_LOG)
+        self.assertIn("rikuri\\.local", d.FRONT_DOOR_LOG)
 
     def test_the_ask_leaves_by_the_nodes_own_address(self):
         # CI run 49160562887: with no default route at that step, sendto the

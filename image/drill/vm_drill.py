@@ -899,13 +899,15 @@ ALREADY_NAMED = "the node already has a name"
 # query, RFC 6762 §6.7): the responder answers it by unicast, so the answer
 # does not depend on resolved taking a response from its own machine.
 MDNS_ASK_PY = r'''
-import socket, struct
+import socket, struct, sys
 q = struct.pack(">HHHHHH", 0x1234, 0, 1, 0, 0, 0)
 for label in ("rikuri", "local"):
     q += bytes([len(label)]) + label.encode()
 q += b"\x00" + struct.pack(">HH", 1, 1)
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+# Out by the node's own address: the VM has no default route at this step.
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(sys.argv[1]))
 s.settimeout(3.0)
 s.sendto(q, ("224.0.0.251", 5353))
 got = False
@@ -920,12 +922,12 @@ except socket.timeout:
 if not got:
     print("no answer for rikuri.local")
 '''
-MDNS_ASK = ("echo %s | base64 -d | python3 -I - 2>&1; echo \"exit=$?\""
-            % base64.b64encode(MDNS_ASK_PY.encode()).decode())
+MDNS_ASK = ("A=$(%s); echo %s | base64 -d | python3 -I - \"${A%%/*}\" 2>&1; echo \"exit=$?\""
+            % (GUEST_ADDRESS, base64.b64encode(MDNS_ASK_PY.encode()).decode()))
 RESOLVED_ACTIVE = "systemctl is-active systemd-resolved.service"
 # The service's own lines about the name, for the case's detail (this boot).
 FRONT_DOOR_LOG = ("journalctl -b -u rikuri-control-plane.service --no-pager -o cat"
-                  " | grep -F rikuri.local | tail -n 5")
+                  " | grep -E 'rikuri\\.local(: | problem=)' | tail -n 5")
 FRONT_DOOR_TRIES = 6
 
 
@@ -2050,7 +2052,7 @@ class Drill:
         logged = self.vm(FRONT_DOOR_LOG, check=False) or ""
         detail = ("asked rikuri.local A from the node: %r; the node's address %s; systemd-resolved %r;"
                   " the service logged: %r") % (
-            " ".join(asked.split())[:400], guest, resolved.strip(), " | ".join(logged.splitlines())[:600])
+            " ".join(asked.split())[:400], guest, resolved.strip(), " | ".join(logged.splitlines())[:1200])
         self.check("the claimed node answers rikuri.local beside systemd-resolved",
                    front_door_answered(mdns_answers(asked), guest, resolved), detail)
         lines.append(detail)
