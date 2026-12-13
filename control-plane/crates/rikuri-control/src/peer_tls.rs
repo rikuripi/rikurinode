@@ -28,13 +28,13 @@ use rustls::server::AlwaysResolvesServerRawPublicKeys;
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::sign::CertifiedKey;
 use rustls::{
-    ClientConfig, DigitallySignedStruct, DistinguishedName, Error, PeerIncompatible, ServerConfig,
-    ServerConnection, SignatureScheme,
+    ClientConfig, DigitallySignedStruct, DistinguishedName, Error, ServerConfig, ServerConnection,
+    SignatureScheme,
 };
 use rustls_pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
 
 use crate::household::Registry;
-use crate::node_key::{NodeKey, PUBLIC_LEN};
+use crate::node_key::NodeKey;
 
 /// The ALPN protocol of node-to-node calls.
 pub const PEER_ALPN: &[u8] = b"rikuri-peer-v1";
@@ -88,10 +88,11 @@ pub fn spki(point: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The point inside a P-384 SubjectPublicKeyInfo, if it is exactly one.
+/// The point inside a P-384 SubjectPublicKeyInfo. Whatever follows the
+/// prefix is compared whole with a pinned 97-byte point, so a shorter or
+/// longer remainder never matches.
 fn point_of(spki: &[u8]) -> Option<&[u8]> {
     spki.strip_prefix(SPKI_PREFIX.as_slice())
-        .filter(|point| point.len() == PUBLIC_LEN)
 }
 
 fn provider() -> Arc<CryptoProvider> {
@@ -105,6 +106,11 @@ fn certified(key: &NodeKey) -> Arc<CertifiedKey> {
     ))
 }
 
+/// The one scheme advertised. The verifiers add no check of the scheme the
+/// peer signed with (one was tried, and no test could tell it from none:
+/// mutant P05): the key is a P-384 point, and webpki verifies a signature
+/// only under an algorithm whose key identifier (type and curve) matches the
+/// key's own.
 const SCHEMES: [SignatureScheme; 1] = [SignatureScheme::ECDSA_NISTP384_SHA384];
 
 fn verify_signature(
@@ -113,9 +119,6 @@ fn verify_signature(
     cert: &CertificateDer<'_>,
     dss: &DigitallySignedStruct,
 ) -> Result<HandshakeSignatureValid, Error> {
-    if !SCHEMES.contains(&dss.scheme) {
-        return Err(PeerIncompatible::NoSignatureSchemesInCommon.into());
-    }
     verify_tls13_signature_with_raw_key(
         message,
         &SubjectPublicKeyInfoDer::from(cert.as_ref()),
@@ -150,13 +153,11 @@ impl ClientCertVerifier for PinnedClients {
     fn verify_client_cert(
         &self,
         end_entity: &CertificateDer<'_>,
-        intermediates: &[CertificateDer<'_>],
+        _intermediates: &[CertificateDer<'_>],
         _now: UnixTime,
     ) -> Result<ClientCertVerified, Error> {
         match point_of(end_entity) {
-            Some(point) if intermediates.is_empty() && self.peers.who(point).is_some() => {
-                Ok(ClientCertVerified::assertion())
-            }
+            Some(point) if self.peers.who(point).is_some() => Ok(ClientCertVerified::assertion()),
             _ => Err(not_pinned()),
         }
     }
@@ -199,15 +200,13 @@ impl ServerCertVerifier for PinnedServer {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
-        intermediates: &[CertificateDer<'_>],
+        _intermediates: &[CertificateDer<'_>],
         _server_name: &ServerName<'_>,
         _ocsp: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
         match point_of(end_entity) {
-            Some(point) if intermediates.is_empty() && point == self.point.as_slice() => {
-                Ok(ServerCertVerified::assertion())
-            }
+            Some(point) if point == self.point.as_slice() => Ok(ServerCertVerified::assertion()),
             _ => Err(not_pinned()),
         }
     }

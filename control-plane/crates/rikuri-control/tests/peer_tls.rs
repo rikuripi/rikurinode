@@ -15,10 +15,14 @@ mod tests {
     use rikuri_control::peer_tls::{PEER_ALPN, Peers, client_config, peer_of, server_config, spki};
     use rikuri_control::state::StateDir;
     use rustls::client::AlwaysResolvesClientRawPublicKeys;
+    use rustls::client::ResolvesClientCert;
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::server::AlwaysResolvesServerRawPublicKeys;
+    use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
     use rustls::sign::CertifiedKey;
-    use rustls::{ClientConfig, DigitallySignedStruct, ServerConfig, SignatureScheme};
+    use rustls::{
+        ClientConfig, DigitallySignedStruct, DistinguishedName, ServerConfig, SignatureScheme,
+    };
     use rustls_pki_types::{
         CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime,
     };
@@ -334,20 +338,101 @@ mod tests {
         );
     }
 
+    /// A server check that takes any raw public key from a client: the
+    /// forger's own server, so only the client's checks can stop it.
+    #[derive(Debug)]
+    struct AnyRawClient;
+
+    impl ClientCertVerifier for AnyRawClient {
+        fn root_hint_subjects(&self) -> &[DistinguishedName] {
+            &[]
+        }
+        fn verify_client_cert(
+            &self,
+            _: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: UnixTime,
+        ) -> Result<ClientCertVerified, rustls::Error> {
+            Ok(ClientCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            vec![SignatureScheme::ECDSA_NISTP384_SHA384]
+        }
+        fn requires_raw_public_keys(&self) -> bool {
+            true
+        }
+    }
+
+    /// A server presenting `key` and taking any client.
+    fn lenient_server(key: Arc<CertifiedKey>) -> Arc<ServerConfig> {
+        let mut server = ServerConfig::builder()
+            .with_client_cert_verifier(Arc::new(AnyRawClient))
+            .with_cert_resolver(Arc::new(AlwaysResolvesServerRawPublicKeys::new(key)));
+        server.alpn_protocols = vec![PEER_ALPN.to_vec()];
+        Arc::new(server)
+    }
+
     #[tokio::test]
     async fn a_server_showing_the_pinned_key_without_holding_it_is_refused() {
         let h = House::new();
         let peers: Arc<dyn Peers> = Arc::new(h.normal(0));
-        let mut server = ServerConfig::builder()
-            .with_no_client_auth()
-            .with_cert_resolver(Arc::new(AlwaysResolvesServerRawPublicKeys::new(forged(
-                h.keys[0].public(),
-            ))));
-        server.alpn_protocols = vec![PEER_ALPN.to_vec()];
         let client = client_config(&h.keys[1], h.keys[0].public()).unwrap();
+        // Everything but the signature is accepted: the key shown is the
+        // pinned one and the server takes any client (mutant P02, the
+        // client's signature check removed, makes this handshake succeed).
+        let forged = forged(h.keys[0].public());
         assert_eq!(
-            handshake_with(Arc::new(server), peers, client).await,
+            handshake_with(lenient_server(forged), peers, client).await,
             Err("client")
+        );
+    }
+
+    /// A client that speaks raw public keys but has none to show: it sends
+    /// an empty Certificate message.
+    #[derive(Debug)]
+    struct NoKey;
+
+    impl ResolvesClientCert for NoKey {
+        fn resolve(&self, _: &[&[u8]], _: &[SignatureScheme]) -> Option<Arc<CertifiedKey>> {
+            None
+        }
+        fn has_certs(&self) -> bool {
+            false
+        }
+        fn only_raw_public_keys(&self) -> bool {
+            true
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_offering_no_key_is_refused() {
+        let h = House::new();
+        let peers: Arc<dyn Peers> = Arc::new(h.normal(0));
+        let mut client = ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AnyRawKey))
+            .with_client_cert_resolver(Arc::new(NoKey));
+        client.alpn_protocols = vec![PEER_ALPN.to_vec()];
+        assert!(
+            handshake(&h.keys[0], peers, Arc::new(client))
+                .await
+                .is_err()
         );
     }
 
