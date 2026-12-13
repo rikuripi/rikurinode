@@ -256,6 +256,13 @@ mod tests {
         // Node 1 hosting while node 0 says it hosts: the lower join number
         // keeps it, node 1 yields.
         assert_eq!(decide(&h[1].desk, long_ago, true).unwrap(), Choice::Yield);
+        // Node 1 hosting while node 0 runs and does not host: node 1 keeps
+        // the name (no take-back), though node 0 joined earlier (mutant H08).
+        beat_round(h[0].desk.clone(), false, loopback, port)
+            .await
+            .unwrap();
+        assert_eq!(decide(&h[1].desk, long_ago, true).unwrap(), Choice::Host);
+        assert_eq!(decide(&h[1].desk, long_ago, false).unwrap(), Choice::Yield);
     }
 
     #[tokio::test]
