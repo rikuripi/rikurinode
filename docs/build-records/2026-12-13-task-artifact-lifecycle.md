@@ -6,7 +6,7 @@
 | **Author / session** | Hermes, owner request in chat |
 | **Branch** | `docs/lifecycle-scrap-sweep` |
 | **Commits** | This branch; Git PR records the SHA |
-| **Status** | IN PROGRESS |
+| **Status** | VERIFIED; AWAITING OWNER MERGE |
 | **Change type** | ops (agent rules) |
 
 ## Task Contract
@@ -31,7 +31,7 @@
 - N/A: not a defect fix.
 
 ## 4. Verify
-- `git diff --check` passed; original cited heading `Deterministic gates` remains; no links or anchors were added in the policy text. CI and independent review remain pending; no runtime behavior changed.
+- `git diff --check` passed; original cited heading `Deterministic gates` remains; no links or anchors were added in the policy text. Exact-head Full gate (Ubuntu) passed on `4abc03118`; independent verifier round 2 PASS (`/home/hermes/reviews/rikurinode/pr224-4abc03118-r2.md`). No runtime behavior changed.
 
 ## 5. Close Out
 - No files removed in this task. Owner merges this high-risk rules PR after required evidence.
@@ -41,4 +41,4 @@
 - Historical worktree cleanup: outside this task; owner decides separately.
 
 ## Evidence log
-- PR #224 first head `21be90a`: exact-head Full gate passed; independent review round 1 FAIL (Important: disposable-process deletion lacked task ownership). Revised rule limits process cleanup to processes started by this task. Follow-up CI/review required on the repaired head.
+- PR #224 first head `21be90a`: exact-head Full gate passed; independent review round 1 FAIL (Important: disposable-process deletion lacked task ownership). Revised rule limits process cleanup to processes started by this task. Head `4abc03118`: Full gate PASS, independent review round 2 PASS with no Important findings. This closeout-only Build Record update needs final-head CI and verifier-status carry; no agent-rule text changed after review.
