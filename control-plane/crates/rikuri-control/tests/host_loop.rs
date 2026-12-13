@@ -208,7 +208,10 @@ mod tests {
 
     async fn becomes(r: &Running, value: bool, within: Duration) -> bool {
         let mut rx = r.hosting.clone();
-        matches!(timeout(within, rx.wait_for(|v| *v == value)).await, Ok(Ok(_)))
+        matches!(
+            timeout(within, rx.wait_for(|v| *v == value)).await,
+            Ok(Ok(_))
+        )
     }
 
     /// Whether the group hears an announcement of `rikuri.local` at `addr`
