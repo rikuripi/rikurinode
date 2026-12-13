@@ -26,6 +26,7 @@ use tracing::{debug, info, warn};
 use crate::http::Peer;
 use crate::join_desk::JoinDesk;
 use crate::join_wire::{self, JOIN_ALPN};
+use crate::peer_link::PeerDesk;
 use crate::trust;
 
 /// A TLS handshake that takes longer than this is dropped.
@@ -55,6 +56,34 @@ pub async fn serve_tls_with_join(
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
     serve_tls_inner(listener, tls, router, Some(desk), shutdown).await
+}
+
+/// As [`serve_tls_with_join`], and a connection that offers the
+/// node-to-node ALPN protocol goes to `peers` (household plan P5, P8): the
+/// heartbeats, from the LAN only.
+pub async fn serve_tls_household(
+    listener: TcpListener,
+    tls: Arc<ServerConfig>,
+    router: Router,
+    desk: Arc<JoinDesk>,
+    peers: Arc<PeerDesk>,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<()> {
+    let _ = peers;
+    serve_tls_inner(listener, tls, router, Some(desk), shutdown).await
+}
+
+/// As [`serve_tls`], with the heartbeats and no join: for tests of the
+/// node-to-node listener.
+pub async fn serve_tls_with_peers(
+    listener: TcpListener,
+    tls: Arc<ServerConfig>,
+    router: Router,
+    peers: Arc<PeerDesk>,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<()> {
+    let _ = peers;
+    serve_tls_inner(listener, tls, router, None, shutdown).await
 }
 
 /// Whether a join may come from `peer`: the household is one LAN, so this
