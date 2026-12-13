@@ -928,7 +928,9 @@ RESOLVED_ACTIVE = "systemctl is-active systemd-resolved.service"
 # The service's own lines about the name, for the case's detail (this boot).
 FRONT_DOOR_LOG = ("journalctl -b -u rikuri-control-plane.service --no-pager -o cat"
                   " | grep -E 'rikuri\\.local(: | problem=)' | tail -n 5")
-FRONT_DOOR_TRIES = 6
+# Asked for at least a minute: host_loop looks for an address every TICK (5 s),
+# then probes the name for about 1 s.
+FRONT_DOOR_TRIES = 13
 
 
 def mdns_answers(text: str) -> list:
@@ -2039,15 +2041,23 @@ class Drill:
         lines.append(detail)
 
         # Household task 4 (option B): the claimed node answers rikuri.local
-        # itself, beside resolved, after the restart above too.
+        # itself, beside resolved, after the restart above too. The VM has no
+        # default route at this step, so the daemon finds no LAN address and
+        # rightly does not host (CI run 49163818510). As the address case does,
+        # the drill adds a temporary route for the asks and removes it after
+        # (owner 2026-12-13, option 1); the node's code is unchanged.
         guest = guest_address(self.vm(GUEST_ADDRESS, check=False))
         asked = ""
-        for attempt in range(FRONT_DOOR_TRIES):
-            if attempt:
-                time.sleep(self.rename_pause)
-            asked = self.vm(MDNS_ASK, check=False) or ""
-            if mdns_answers(asked):
-                break
+        self.vm(PROBE_ROUTE_ADD, check=False)
+        try:
+            for attempt in range(FRONT_DOOR_TRIES):
+                if attempt:
+                    time.sleep(self.rename_pause)
+                asked = self.vm(MDNS_ASK, check=False) or ""
+                if mdns_answers(asked):
+                    break
+        finally:
+            self.vm(PROBE_ROUTE_DEL, check=False)
         resolved = self.vm(RESOLVED_ACTIVE, check=False) or ""
         logged = self.vm(FRONT_DOOR_LOG, check=False) or ""
         detail = ("asked rikuri.local A from the node: %r; the node's address %s; systemd-resolved %r;"

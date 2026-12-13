@@ -32,6 +32,10 @@ digest, with no credential**; records:
   If the N150 has more than one internal disk (for example a built-in 64 GB
   eMMC and an SSD), it lists them and you pick one.
 - No network cable is needed on the N150.
+- For setup afterwards, a network cable from the N150 to your router, or to
+  the internet provider's combined modem and router box. Not to a bare modem
+  (or a box set to bridge mode): a bare modem puts the node directly on the
+  internet, and phones and computers on your Wi-Fi cannot reach it.
 
 ## 1. Get the install stick's file
 
@@ -119,7 +123,7 @@ If Fedora Media Writer will not install or open on the Mac (seen 2026-11-26), wr
    - If the firmware says it has no boot device, set its boot order to the internal disk you picked (on the N150 it was listed by its maker, ORICO), and change nothing else there.
 8. The N150 now starts from its own disk. After a minute or so the screen shows the node's own screen, **Rikuri Node** at the top, by itself: no keys to press and no login. There is no login on the node's screen at all; the node is set up from a browser, from step 10 on.
 9. Read the node's screen:
-   - **Address**: the node's address on your network, such as `http://192.168.1.20`. If it says **none yet**, connect the N150 to your router with a network cable; press Enter to look again.
+   - **Address**: the node's address on your network, such as `http://192.168.1.20`. If it says **none yet**, connect the N150 to your router with a network cable; press Enter to look again. Use your router or the internet provider's combined modem and router box, never a bare modem or a box in bridge mode: there the node sits directly on the internet, and your phone on Wi-Fi cannot reach it.
    - The node also answers by name: on a phone or computer on the same network, `http://rikurisetup.local` reaches it as well as the address does. Some networks and some phones do not find `.local` names; the address always works. If the router later gives the node another address, the screen shows it when you press Enter, and the node follows it by itself within a minute.
    - **Certificate fingerprint**: two lines of letters and numbers in pairs, such as `CE:1E:B9:…`. In step 11 your browser shows the node's fingerprint; it must be the same. It is **not** the claim code: compare it, never type it.
    - **Press Enter to show a claim code.** Enter shows a code such as `K7QM-4XD9-TR`. Whoever types it on the setup page first becomes the node's owner, so show it only to yourself. It lasts 24 hours and works once; Enter again replaces it, and the old one stops working. Once the node is claimed, Enter shows no code.
