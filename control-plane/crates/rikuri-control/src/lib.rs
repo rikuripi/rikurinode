@@ -34,6 +34,7 @@ pub mod join_wire;
 pub mod key_lost;
 pub mod limiter;
 pub mod listen;
+pub mod mdns;
 pub mod message;
 pub mod names;
 pub mod node_id;
