@@ -14,8 +14,14 @@ mod tests {
     use rikuri_control::node_key::{self, NodeKey};
     use rikuri_control::peer_tls::{PEER_ALPN, Peers, client_config, peer_of, server_config, spki};
     use rikuri_control::state::StateDir;
-    use rustls::ClientConfig;
-    use rustls_pki_types::ServerName;
+    use rustls::client::AlwaysResolvesClientRawPublicKeys;
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::server::AlwaysResolvesServerRawPublicKeys;
+    use rustls::sign::CertifiedKey;
+    use rustls::{ClientConfig, DigitallySignedStruct, ServerConfig, SignatureScheme};
+    use rustls_pki_types::{
+        CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
     use tokio_rustls::{TlsAcceptor, TlsConnector};
@@ -103,6 +109,14 @@ mod tests {
         client: Arc<ClientConfig>,
     ) -> Result<(Option<String>, Option<Vec<u8>>), &'static str> {
         let config = server_config(server_key, peers.clone()).unwrap();
+        handshake_with(config, peers, client).await
+    }
+
+    async fn handshake_with(
+        config: Arc<ServerConfig>,
+        peers: Arc<dyn Peers>,
+        client: Arc<ClientConfig>,
+    ) -> Result<(Option<String>, Option<Vec<u8>>), &'static str> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -236,6 +250,105 @@ mod tests {
         assert_eq!(r.who(h.keys[3].public()), None, "pending");
         assert_eq!(r.who(key("x").public()), None, "unknown");
         assert_eq!(r.who(&[]), None);
+    }
+
+    // ---- a key presented by someone who does not hold it ------------------
+
+    /// A P-384 key nobody pinned, for TLS.
+    fn forger() -> Arc<dyn rustls::sign::SigningKey> {
+        use ring::signature::{ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair};
+        let der = EcdsaKeyPair::generate_pkcs8(
+            &ECDSA_P384_SHA384_ASN1_SIGNING,
+            &ring::rand::SystemRandom::new(),
+        )
+        .unwrap();
+        rustls::crypto::ring::sign::any_ecdsa_type(&PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            der.as_ref().to_vec(),
+        )))
+        .unwrap()
+    }
+
+    /// `point`'s raw public key, with a signing key that is not its own.
+    fn forged(point: &[u8]) -> Arc<CertifiedKey> {
+        Arc::new(CertifiedKey::new(
+            vec![CertificateDer::from(spki(point))],
+            forger(),
+        ))
+    }
+
+    /// A client check that takes any raw public key: the forger's own
+    /// client, so only the server's checks can stop it.
+    #[derive(Debug)]
+    struct AnyRawKey;
+
+    impl ServerCertVerifier for AnyRawKey {
+        fn verify_server_cert(
+            &self,
+            _: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: &ServerName<'_>,
+            _: &[u8],
+            _: UnixTime,
+        ) -> Result<ServerCertVerified, rustls::Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            vec![SignatureScheme::ECDSA_NISTP384_SHA384]
+        }
+        fn requires_raw_public_keys(&self) -> bool {
+            true
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_showing_a_peers_key_without_holding_it_is_refused() {
+        let h = House::new();
+        let peers: Arc<dyn Peers> = Arc::new(h.normal(0));
+        let mut client = ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AnyRawKey))
+            .with_client_cert_resolver(Arc::new(AlwaysResolvesClientRawPublicKeys::new(forged(
+                h.keys[1].public(),
+            ))));
+        client.alpn_protocols = vec![PEER_ALPN.to_vec()];
+        assert!(
+            handshake(&h.keys[0], peers, Arc::new(client))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_showing_the_pinned_key_without_holding_it_is_refused() {
+        let h = House::new();
+        let peers: Arc<dyn Peers> = Arc::new(h.normal(0));
+        let mut server = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(AlwaysResolvesServerRawPublicKeys::new(forged(
+                h.keys[0].public(),
+            ))));
+        server.alpn_protocols = vec![PEER_ALPN.to_vec()];
+        let client = client_config(&h.keys[1], h.keys[0].public()).unwrap();
+        assert_eq!(
+            handshake_with(Arc::new(server), peers, client).await,
+            Err("client")
+        );
     }
 
     #[test]

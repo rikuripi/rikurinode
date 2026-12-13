@@ -109,6 +109,20 @@ impl Registry {
             Some((_, key)) => Ok(key),
         }
     }
+
+    /// The UUID of the other, current node (not this one, not removed, not
+    /// pending) whose pinned key is `key`.
+    pub fn peer_with_key(&self, key: &[u8]) -> Option<&str> {
+        self.nodes
+            .iter()
+            .find(|(member, pinned)| {
+                pinned.as_slice() == key
+                    && member.uuid != self.me
+                    && !member.removed
+                    && !member.pending
+            })
+            .map(|(member, _)| member.uuid.as_str())
+    }
 }
 
 /// Whether `point` is a P-384 public key: an uncompressed point on the
