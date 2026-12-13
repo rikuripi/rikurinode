@@ -32,6 +32,7 @@ use tokio_rustls::TlsConnector;
 use crate::election::Beat;
 use crate::household::{self, HouseholdError, Registry};
 use crate::message;
+use crate::node_id;
 use crate::node_key::NodeKey;
 use crate::peer_beat::{self, BeatError};
 use crate::peer_tls;
@@ -173,8 +174,11 @@ impl PeerDesk {
         if let Some(me) = self.me.get() {
             return Ok(me);
         }
-        // Red stub: never learns the UUID.
-        Err(PeerError::NoNodeId)
+        match node_id::load(&self.dir) {
+            Ok(Some(found)) => Ok(self.me.get_or_init(|| found)),
+            Ok(None) => Err(PeerError::NoNodeId),
+            Err(e) => Err(PeerError::NodeId(e.to_string())),
+        }
     }
 
     /// The registry as it is on disk now.
