@@ -18,6 +18,7 @@ mod tests {
     use rikuri_control::election::SILENT_AFTER;
     use rikuri_control::host_loop::{self, Setup};
     use rikuri_control::household::{self, Member, RegistryFile};
+    use rikuri_control::node_id;
     use rikuri_control::node_key::{self, NodeKey};
     use rikuri_control::peer_link::PeerDesk;
     use rikuri_control::responder::{Link, Timing, open};
@@ -28,7 +29,7 @@ mod tests {
     use tokio::task::JoinHandle;
     use tokio::time::{Instant, sleep, timeout};
 
-    use super::common::{Scratch, boot_only};
+    use super::common::{Node as Daemon, PASSWORD, Req, Scratch, boot_only, claim, ok};
 
     const UUIDS: [&str; 2] = [
         "11111111-1111-4111-8111-111111111111",
@@ -42,6 +43,11 @@ mod tests {
     static NOWHERE: AtomicU64 = AtomicU64::new(T);
     static CLAIMED: AtomicU64 = AtomicU64::new(T);
     static HEALED: AtomicU64 = AtomicU64::new(T);
+    static GATED: AtomicU64 = AtomicU64::new(T);
+
+    fn gated() -> Option<u64> {
+        Some(GATED.load(Ordering::SeqCst))
+    }
 
     fn healed() -> Option<u64> {
         Some(HEALED.load(Ordering::SeqCst))
@@ -183,6 +189,24 @@ mod tests {
         own: fn() -> Option<Ipv4Addr>,
         group: u16,
     ) -> Running {
+        start_with(
+            desk,
+            started,
+            peer_port,
+            own,
+            timing(group),
+            Duration::from_millis(50),
+        )
+    }
+
+    fn start_with(
+        desk: Arc<PeerDesk>,
+        started: u64,
+        peer_port: u16,
+        own: fn() -> Option<Ipv4Addr>,
+        timing: Timing,
+        tick: Duration,
+    ) -> Running {
         let (hosting_tx, hosting) = watch::channel(false);
         let (stop, mut stopped) = watch::channel(false);
         let setup = Setup {
@@ -192,8 +216,8 @@ mod tests {
             host_of: loopback,
             own,
             links: lo,
-            timing: timing(group),
-            tick: Duration::from_millis(50),
+            timing,
+            tick,
             beat_every: Duration::from_millis(100),
         };
         let task = tokio::spawn(host_loop::run(setup, hosting_tx, async move {
@@ -377,6 +401,88 @@ mod tests {
         // After it, it tries again.
         CLAIMED.store(T + SILENT_AFTER, Ordering::SeqCst);
         assert!(becomes(&a, true, Duration::from_secs(3)).await);
+        stop(a).await;
+    }
+
+    /// What `rikuri.local` gets at the node now, through its real HTTPS
+    /// entry point: the status of a page asked by that name, and the body
+    /// of a sign-in ticket asked by the signed-in owner.
+    async fn door(node: &Daemon, session: &str, csrf: &str) -> (u16, String) {
+        let page = ok(node, Req::get("/api/setup").header("Host", "rikuri.local")).await;
+        let ticket = ok(
+            node,
+            Req::post(
+                "/api/household/ticket",
+                serde_json::json!({ "node": "node2" }),
+            )
+            .cookie(session)
+            .csrf(csrf),
+        )
+        .await;
+        assert_eq!(ticket.status, 409, "{}", ticket.body);
+        (page.status, ticket.body)
+    }
+
+    const SHUT: &str = r#"{"error":"this node does not answer rikuri.local now"}"#;
+    // The gate passed: the next check (no household to sign in at) refuses.
+    const OPEN: &str = r#"{"error":"this node is not in a household"}"#;
+
+    #[tokio::test]
+    async fn the_front_door_and_tickets_open_only_once_the_name_is_announced_and_shut_at_once_on_a_conflict()
+     {
+        // Owner 2026-12-13 (verifier r1 I1 of #223): no page by the name and
+        // no ticket while the name is still being probed, and none from the
+        // moment another device claims it, not one tick later. The tick is
+        // 10 s here, so only the responder itself can open or shut in time.
+        let node = Daemon::start().await;
+        let reply = claim(&node, PASSWORD).await;
+        assert_eq!(reply.status, 201, "{}", reply.body);
+        let session = reply.session_cookie();
+        let csrf = reply.json()["csrf_token"].as_str().unwrap().to_owned();
+        let dir = StateDir::open(&node.scratch.0).unwrap();
+        let raw = std::fs::read(node.scratch.0.join(node_id::FILE)).unwrap();
+        let id: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        let key = node_key::ensure(&dir).unwrap().0;
+        let desk = PeerDesk::new(dir, id["uuid"].as_str().unwrap(), key, gated);
+        assert!(node.booted.app.serve_household(Arc::clone(&desk)));
+        let (group, watcher) = group_port();
+        let slow = Timing {
+            port: group,
+            probe_gap: Duration::from_millis(300),
+            announce_gap: Duration::from_millis(300),
+        };
+        let a = start_with(desk, T, 1, first, slow, Duration::from_secs(10));
+        assert!(node.booted.app.open_front_door(a.hosting.clone()));
+        // Each of the three probes: the name is not this node's yet.
+        let mut buf = vec![0u8; 9000];
+        for probe in 1..=3 {
+            let (n, _) = timeout(Duration::from_secs(3), watcher.recv_from(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 2 && buf[2] & 0x80 == 0, "packet {probe} is a probe");
+            assert!(!*a.hosting.borrow(), "open at probe {probe}");
+            assert_eq!(
+                door(&node, &session, &csrf).await,
+                (421, SHUT.to_owned()),
+                "probe {probe}"
+            );
+        }
+        // Announced: open.
+        assert!(announced(&watcher, [127, 0, 0, 1], Duration::from_secs(3)).await);
+        assert!(becomes(&a, true, Duration::from_millis(500)).await);
+        assert_eq!(door(&node, &session, &csrf).await, (200, OPEN.to_owned()));
+        // Another device claims the name: shut at once.
+        let mut theirs = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+        theirs.extend_from_slice(b"\x06rikuri\x05local\x00");
+        theirs.extend_from_slice(&[0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 10, 0, 0, 9]);
+        let to = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), group);
+        watcher.send_to(&theirs, to).await.unwrap();
+        assert!(
+            becomes(&a, false, Duration::from_secs(1)).await,
+            "still open a second after the conflict"
+        );
+        assert_eq!(door(&node, &session, &csrf).await, (421, SHUT.to_owned()));
         stop(a).await;
     }
 }
