@@ -60,6 +60,55 @@ pub enum Choice {
 
 /// Decides whether this node hosts `rikuri.local`.
 pub fn choose(view: &View<'_>) -> Choice {
-    let _ = (view, SILENT_AFTER);
-    Choice::Yield
+    let Some(members) = view.members else {
+        return Choice::Host;
+    };
+    let eligible = |m: &&Member| !m.removed && !m.pending;
+    let Some(me) = members.iter().filter(eligible).find(|m| m.uuid == view.me) else {
+        return Choice::Yield;
+    };
+    let running = |m: &&Member| {
+        m.uuid == view.me
+            || view
+                .beats
+                .get(&m.uuid)
+                .is_some_and(|b| view.now.saturating_sub(b.at) < SILENT_AFTER)
+    };
+    let hosts = |m: &&Member| {
+        if m.uuid == view.me {
+            view.hosting
+        } else {
+            view.beats.get(&m.uuid).is_some_and(|b| b.hosting)
+        }
+    };
+    let is_me = |m: Option<&Member>| m.is_some_and(|m| m.uuid == me.uuid);
+    // A host heard now keeps the name: the lowest join number if two are.
+    let host = members
+        .iter()
+        .filter(eligible)
+        .filter(running)
+        .filter(hosts)
+        .min_by_key(|m| m.joined);
+    if host.is_some() {
+        return if is_me(host) {
+            Choice::Host
+        } else {
+            Choice::Yield
+        };
+    }
+    // Nobody hosts. Just started among other nodes: listen one window first.
+    let company = members.iter().filter(eligible).any(|m| m.uuid != me.uuid);
+    if company && view.now.saturating_sub(view.started) < SILENT_AFTER {
+        return Choice::Wait;
+    }
+    let first = members
+        .iter()
+        .filter(eligible)
+        .filter(running)
+        .min_by_key(|m| m.joined);
+    if is_me(first) {
+        Choice::Host
+    } else {
+        Choice::Yield
+    }
 }
