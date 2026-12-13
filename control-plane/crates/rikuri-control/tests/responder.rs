@@ -137,7 +137,10 @@ mod tests {
     #[test]
     fn only_links_with_hardware_are_allowed_and_never_loopback() {
         let root = scratch("links");
+        // Created out of order both ways: a directory may list its entries
+        // in creation order or in reverse (tmpfs).
         link_dir(&root, "wlan0", "3\n", true);
+        link_dir(&root, "eth1", "4\n", true);
         link_dir(&root, "eth0", "2\n", true);
         link_dir(&root, "veth1a2b", "7\n", false);
         link_dir(&root, "podman0", "5\n", false);
@@ -148,6 +151,10 @@ mod tests {
                 Link {
                     name: "eth0".to_owned(),
                     index: 2
+                },
+                Link {
+                    name: "eth1".to_owned(),
+                    index: 4
                 },
                 Link {
                     name: "wlan0".to_owned(),
@@ -273,6 +280,39 @@ mod tests {
         let heard = drain(&ear, Duration::from_millis(300), Instant::now()).await;
         assert_eq!(heard.last().unwrap().0, mdns::announce(OWN, TTL));
         assert!(!r.task.is_finished());
+        r.stop.send(true).unwrap();
+        assert_eq!(ended(r).await, Ended::Stopped);
+    }
+
+    #[tokio::test]
+    async fn an_oversized_claim_is_refused_unread_not_cut_and_obeyed() {
+        let port = 35371;
+        let ear = listener(port);
+        let r = start(port, timing(port));
+        drain(&ear, Duration::from_millis(500), Instant::now()).await;
+        let mut big = claim([192, 0, 2, 9], TTL);
+        big.resize(mdns::MAX_PACKET + 1, 0);
+        ear.send_to(&big, group(port)).await.unwrap();
+        ear.send_to(&query(0), group(port)).await.unwrap();
+        let heard = drain(&ear, Duration::from_millis(300), Instant::now()).await;
+        assert_eq!(heard.last().unwrap().0, mdns::announce(OWN, TTL));
+        assert!(!r.task.is_finished());
+        r.stop.send(true).unwrap();
+        assert_eq!(ended(r).await, Ended::Stopped);
+    }
+
+    #[tokio::test]
+    async fn unicast_to_the_port_is_never_taken_from_resolved() {
+        let port = 35372;
+        let ear = listener(port);
+        let r = start(port, timing(port));
+        drain(&ear, Duration::from_millis(500), Instant::now()).await;
+        let asker = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        asker
+            .send_to(&query(0x4321), (Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        assert_eq!(recv(&asker, Duration::from_millis(400)).await, None);
         r.stop.send(true).unwrap();
         assert_eq!(ended(r).await, Ended::Stopped);
     }

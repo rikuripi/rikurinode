@@ -7,9 +7,9 @@
 //! - Each socket is bound to its link (`SO_BINDTODEVICE`) and to the group's
 //!   address, so it hears only group traffic on that link, never the unicast
 //!   that resolved receives on 5353; it shares the port with `SO_REUSEADDR`,
-//!   as resolved does; it joins the group on that link alone, and with
-//!   `IP_MULTICAST_ALL` off it hears no group another socket joined
-//!   elsewhere. Multicast TTL 255 (RFC 6762 §11).
+//!   as resolved does; it joins the group on that link alone (binding to the
+//!   link already drops what arrives on any other, so `IP_MULTICAST_ALL`
+//!   needs no change). Multicast TTL 255 (RFC 6762 §11).
 //! - A run probes three times a probe gap apart after a random start of up to
 //!   one gap (§8.1), announces twice an announce gap apart (§8.3), then
 //!   answers until it is stopped (a goodbye, §10.1, if it had announced) or
@@ -115,7 +115,6 @@ pub fn open(link: &Link, port: u16) -> io::Result<UdpSocket> {
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     socket.set_reuse_address(true)?;
     socket.bind_device(Some(link.name.as_bytes()))?;
-    socket.set_multicast_all_v4(false)?;
     socket.bind(&SocketAddr::V4(SocketAddrV4::new(GROUP, port)).into())?;
     socket.join_multicast_v4_n(&GROUP, &InterfaceIndexOrAddress::Index(link.index))?;
     socket.set_multicast_ttl_v4(255)?;
