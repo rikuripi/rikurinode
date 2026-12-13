@@ -2,14 +2,29 @@
 //! the round of heartbeats to every current peer, and the decision read
 //! from what was heard.
 //!
-//! RED STUB: refuses everything; the tests in `tests/hosting.rs` fail.
+//! - [`beat_round`] sends this node's beat to every other current node of
+//!   the registry (not removed, not pending) at once, each found by name
+//!   (`<name>.local` through the system's resolver on a node), and reports
+//!   each peer's outcome on its own line, so one silent peer never hides
+//!   another's answer and every failure can be logged.
+//! - [`decide`] runs `election.rs`'s rule over the registry as it is on
+//!   disk now and the beats `peer_link.rs` recorded. The clock is read
+//!   first, and an unreadable clock or registry decides nothing (an error:
+//!   the caller does not host, and says why).
+//!
+//! The loop that runs these every few seconds and starts or stops the
+//! responder comes next; nothing in the daemon calls this yet.
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
-use crate::election::Choice;
+use tokio::net::lookup_host;
+use tokio::task::JoinSet;
+
+use crate::election::{self, Choice, View};
 use crate::household::Member;
-use crate::peer_link::{PeerDesk, PeerError};
+use crate::peer_link::{self, PeerDesk, PeerError};
 
 /// One round: each peer's UUID and how its beat went, sorted by UUID.
 pub type Round = Vec<(String, Result<(), PeerError>)>;
@@ -17,6 +32,17 @@ pub type Round = Vec<(String, Result<(), PeerError>)>;
 /// Where a peer is found: `<name>.local` on the node.
 pub fn local_name(member: &Member) -> String {
     format!("{}.local", member.name)
+}
+
+/// The first IPv4 address `host` resolves to on `port`.
+async fn find(host: &str, port: u16) -> Result<SocketAddr, PeerError> {
+    let found = lookup_host((host, port))
+        .await
+        .map_err(|_| PeerError::Unresolved)?;
+    found
+        .into_iter()
+        .find(SocketAddr::is_ipv4)
+        .ok_or(PeerError::Unresolved)
 }
 
 /// Sends this node's beat to every other current node of the registry at
@@ -27,14 +53,49 @@ pub async fn beat_round(
     host_of: fn(&Member) -> String,
     port: u16,
 ) -> Result<Round, PeerError> {
-    let _ = (desk, hosting, host_of, port);
-    Err(PeerError::NoHousehold)
+    desk.clock()?;
+    let registry = desk.registry()?;
+    let mut sends = JoinSet::new();
+    for member in registry.members() {
+        if member.uuid == desk.me() || member.removed || member.pending {
+            continue;
+        }
+        let desk = desk.clone();
+        let host = host_of(&member);
+        sends.spawn(async move {
+            let sent = match find(&host, port).await {
+                Ok(addr) => peer_link::send(&desk, addr, &member.uuid, hosting).await,
+                Err(e) => Err(e),
+            };
+            (member.uuid, sent)
+        });
+    }
+    let mut round = Round::new();
+    while let Some(done) = sends.join_next().await {
+        // A send that panicked is a bug; it cannot be told to a peer's line.
+        round.push(done.map_err(|e| PeerError::Io(format!("a heartbeat task failed: {e}")))?);
+    }
+    round.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(round)
 }
 
 /// The election's choice now, from the registry as it is on disk and the
 /// beats heard. An unreadable clock or registry is an error: the caller
 /// does not host and says why.
 pub fn decide(desk: &PeerDesk, started: u64, hosting: bool) -> Result<Choice, PeerError> {
-    let _ = (desk, started, hosting);
-    Err(PeerError::NoHousehold)
+    let now = desk.clock()?;
+    let members = match desk.registry() {
+        Ok(registry) => Some(registry.members()),
+        Err(PeerError::NoHousehold) => None,
+        Err(e) => return Err(e),
+    };
+    let beats = desk.beats();
+    Ok(election::choose(&View {
+        me: desk.me(),
+        members: members.as_deref(),
+        beats: &beats,
+        hosting,
+        started,
+        now,
+    }))
 }

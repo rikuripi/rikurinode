@@ -243,9 +243,10 @@ mod tests {
         let long_ago = T - SILENT_AFTER;
         // Just started among other nodes, nobody heard: wait.
         assert_eq!(decide(&h[0].desk, T, false).unwrap(), Choice::Wait);
-        // After the window, the lowest join number running takes it.
+        // After the window, the lowest join number running takes it: having
+        // heard nobody, each node counts only itself as running.
         assert_eq!(decide(&h[0].desk, long_ago, false).unwrap(), Choice::Host);
-        assert_eq!(decide(&h[1].desk, long_ago, false).unwrap(), Choice::Yield);
+        assert_eq!(decide(&h[1].desk, long_ago, false).unwrap(), Choice::Host);
         // Node 1 hears node 0 host: it yields, and keeps yielding.
         let (port, _s) = listen(&h, &[1]).await;
         beat_round(h[0].desk.clone(), true, loopback, port)
