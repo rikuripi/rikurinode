@@ -251,6 +251,25 @@ async fn the_add_node_page_is_the_secure_app_over_tls_only() {
     node.stop().await;
 }
 
+/// Household task 4: the household's page is the secure app too, over TLS
+/// only. Record: docs/build-records/2026-12-13-household-t4b-election.md
+#[tokio::test]
+async fn the_household_page_is_the_secure_app_over_tls_only() {
+    let node = Node::start().await;
+    let port = node.https.port();
+    assert_page(
+        &https(&node, Req::get("/household")).await.unwrap(),
+        "secure",
+    );
+    let clear = plain(&node, Req::get("/household")).await;
+    assert_eq!(clear.status, 308, "{}", clear.body);
+    assert_eq!(
+        clear.header("location"),
+        Some(format!("https://localhost:{port}/household").as_str())
+    );
+    node.stop().await;
+}
+
 /// 5c.4b-2: the naming page is the secure app too, like the owner's pages.
 /// Record: docs/build-records/2026-11-13-5c4b2-naming-page.md
 #[tokio::test]
