@@ -20,6 +20,9 @@ import type { StepState } from '../generated/StepState';
 import type { SessionInfo } from '../generated/SessionInfo';
 import type { SessionOpened } from '../generated/SessionOpened';
 import type { SignInRequest } from '../generated/SignInRequest';
+import type { TicketAsk } from '../generated/TicketAsk';
+import type { TicketExchange } from '../generated/TicketExchange';
+import type { TicketIssued } from '../generated/TicketIssued';
 import { parseRestart } from './restart';
 
 export type Outcome<T> =
@@ -175,6 +178,39 @@ export function parseHousehold(value: unknown): HouseholdReport | null {
 
 export function readHousehold(): Promise<Outcome<HouseholdReport>> {
   return call('GET', '/api/household', 200, parseHousehold);
+}
+
+// Household task 4 (P3, §10 question 7): ticket.rs's unpadded base64url,
+// within its cap.
+const TICKET = /^[A-Za-z0-9_-]{1,2048}$/;
+
+/** The link the host issued for `node`, exactly `https://<node>.local/ticket#<ticket>`, or null. */
+export function parseTicketIssued(node: string, value: unknown): TicketIssued | null {
+  const v = record(value);
+  if (!v || Object.keys(v).length !== 1 || typeof v['url'] !== 'string') return null;
+  const prefix = `https://${node}.local/ticket#`;
+  const url = v['url'];
+  return url.startsWith(prefix) && TICKET.test(url.slice(prefix.length)) ? { url } : null;
+}
+
+/** A one-time link that signs the owner in at `node`'s own page. */
+export function askTicket(csrf: string, node: string): Promise<Outcome<TicketIssued>> {
+  const ask: TicketAsk = { node };
+  return call('POST', '/api/household/ticket', 201, (v) => parseTicketIssued(node, v), {
+    json: ask,
+    headers: { [CSRF_HEADER]: csrf },
+  });
+}
+
+/** Whether `text` has a ticket's form (the page checks before it sends it). */
+export function isTicket(text: string): boolean {
+  return TICKET.test(text);
+}
+
+/** This node's own session for a ticket from the household's front door. */
+export function useTicket(ticket: string): Promise<Outcome<SessionOpened>> {
+  const exchange: TicketExchange = { ticket };
+  return call('POST', '/api/session/ticket', 201, parseSession, { json: exchange });
 }
 
 export function signOut(csrf: string): Promise<Outcome<true>> {

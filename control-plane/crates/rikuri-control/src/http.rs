@@ -1205,12 +1205,14 @@ async fn household_handler(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct TicketAsk {
     node: String,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct TicketIssued {
     url: String,
 }
@@ -1274,6 +1276,7 @@ async fn ticket_issue(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct TicketExchange {
     ticket: String,
@@ -1575,6 +1578,15 @@ mod tests {
             (
                 "HouseholdReport.ts",
                 crate::front_page::HouseholdReport::export_to_string(&cfg).unwrap(),
+            ),
+            ("TicketAsk.ts", TicketAsk::export_to_string(&cfg).unwrap()),
+            (
+                "TicketIssued.ts",
+                TicketIssued::export_to_string(&cfg).unwrap(),
+            ),
+            (
+                "TicketExchange.ts",
+                TicketExchange::export_to_string(&cfg).unwrap(),
             ),
         ] {
             let committed = std::fs::read_to_string(dir.join(file)).unwrap_or_default();

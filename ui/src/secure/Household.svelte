@@ -15,7 +15,7 @@
   import type { HouseholdNode } from '../generated/HouseholdNode';
   import type { HouseholdReport } from '../generated/HouseholdReport';
   import Header from '../lib/Header.svelte';
-  import { readHousehold, readSession } from '../lib/api';
+  import { askTicket, readHousehold, readSession } from '../lib/api';
   import { t } from '../lib/i18n';
   import { shared } from '../lib/says';
 
@@ -28,6 +28,7 @@
   let trouble = $state<'' | 'moved' | 'away' | 'unread'>('');
   let said = $state('');
   let lost = false;
+  let csrf = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(timer));
 
@@ -38,8 +39,27 @@
       said = shared(outcome) ?? t('form.unknown');
       return;
     }
+    csrf = outcome.value.csrf_token;
     poll();
   });
+
+  // While this node hosts rikuri.local, "Open <name>" asks it for a one-time
+  // ticket and goes to the node's page with it, which signs the owner in
+  // there (P3); a ticket not given is said, with the plain link.
+  let busy = $state(false);
+  let unticketed = $state('');
+  let unticketedSaid = $state('');
+
+  async function open(node: HouseholdNode) {
+    busy = true;
+    unticketed = '';
+    const outcome = await askTicket(csrf, node.name);
+    busy = false;
+    if (outcome.kind === 'ok') return location.assign(outcome.value.url);
+    if (outcome.kind === 'refused' && outcome.status === 401) return location.replace('/signin');
+    unticketedSaid = outcome.kind === 'refused' ? outcome.error : (shared(outcome) ?? t('form.unknown'));
+    unticketed = node.name;
+  }
 
   async function poll() {
     const outcome = await readHousehold();
@@ -101,7 +121,15 @@
                 {#if node.hosting}<span class="host">{t('household.hosts')}</span>{/if}
               </span>
               {#if node.state !== 'pending'}
-                <a class="action" href={node.page}>{t('household.open').replace('{name}', node.name)}</a>
+                {#if report.hosting && node.state !== 'here'}
+                  <button type="button" class="action" disabled={busy} onclick={() => open(node)}>{t('household.open').replace('{name}', node.name)}</button>
+                {:else}
+                  <a class="action" href={node.page}>{t('household.open').replace('{name}', node.name)}</a>
+                {/if}
+              {/if}
+              {#if unticketed === node.name}
+                <p class="alert" role="alert" data-trouble="ticket">{t('household.no_ticket').replace('{name}', node.name)} {unticketedSaid}</p>
+                <a class="action" href={node.page}>{t('household.open_plain').replace('{name}', node.name)}</a>
               {/if}
             </li>
           {/each}
