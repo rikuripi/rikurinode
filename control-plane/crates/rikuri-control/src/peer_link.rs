@@ -10,8 +10,9 @@
 //! is read before anything else on both sides, and an unreadable clock
 //! takes and sends nothing (fail closed).
 //!
-//! The 30-second loop that calls [`send`] for each peer, and the election
-//! that reads [`PeerDesk::beats`], come with the election loop.
+//! `host_loop.rs` calls [`send`] for each peer and reads
+//! [`PeerDesk::beats`] through `hosting.rs`; the daemon (`main.rs`) does not
+//! serve the heartbeats or start that loop yet.
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::collections::HashMap;

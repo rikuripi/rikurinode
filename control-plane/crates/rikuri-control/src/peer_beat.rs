@@ -10,8 +10,9 @@
 //! sender's: the election compares it with the same clock, and a sender
 //! whose clock runs ahead cannot keep itself alive longer.
 //!
-//! The loop that sends and receives the beats over `peer_tls.rs`'s channel
-//! comes with the election loop; nothing calls this yet.
+//! The beats travel over `peer_link.rs` (one sealed beat per connection on
+//! the HTTPS port) and are sent by `host_loop.rs`; the daemon (`main.rs`)
+//! does not start that loop yet.
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::fmt;

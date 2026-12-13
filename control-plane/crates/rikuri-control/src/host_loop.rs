@@ -15,6 +15,9 @@
 //!   socket error ending a run.
 //! - Stopped: each run sends its goodbye if it had announced.
 //!
+//! The daemon (`main.rs`) does not start this loop yet: it comes with the
+//! page the host serves at `rikuri.local`.
+//!
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::collections::HashMap;
