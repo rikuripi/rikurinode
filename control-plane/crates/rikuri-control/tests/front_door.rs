@@ -155,6 +155,9 @@ mod tests {
         hosting.send_replace(false);
         assert_eq!(setup(&node, "rikuri.local").await, 421);
         assert_eq!(plain(&node, "rikuri.local").await, 421);
-        assert!(origin_refused(&node, "rikuri.local", "https://rikuri.local").await);
+        // Asked through the node's own name, so the host check passes and
+        // the origin check decides.
+        let own = format!("localhost:{}", node.https.port());
+        assert!(origin_refused(&node, &own, "https://rikuri.local").await);
     }
 }

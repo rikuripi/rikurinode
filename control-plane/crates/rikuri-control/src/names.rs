@@ -21,6 +21,7 @@ use std::sync::{PoisonError, RwLock};
 use tracing::{info, warn};
 
 use crate::hostname::{self, NodeName};
+use crate::tls::HOUSEHOLD_NAME;
 
 /// The environment variable with the node's names, comma-separated.
 pub const ENV: &str = "RIKURI_NAMES";
@@ -240,15 +241,15 @@ enum Host {
 /// `rikuri.local` (household plan P3, P8), with or without a port. Only
 /// the node that hosts the name admits it.
 pub fn is_front_door(host: &str) -> bool {
-    let _ = host;
-    false
+    matches!(split_host(host), Some(Host::Name(name)) if name == HOUSEHOLD_NAME)
 }
 
 /// Whether an `Origin` header value is the front door's page: exactly
 /// `https://rikuri.local`, with or without a port, nothing after it.
 pub fn origin_is_front_door(origin: &str) -> bool {
-    let _ = origin;
-    false
+    origin
+        .strip_prefix("https://")
+        .is_some_and(|host| !host.contains('/') && is_front_door(host))
 }
 
 /// `host[:port]` or `[v6][:port]`, as a `Host` header or the authority of an
