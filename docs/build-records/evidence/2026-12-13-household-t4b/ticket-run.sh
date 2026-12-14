@@ -87,6 +87,16 @@ post "$H" "$H" rikuri.local /api/session "{\"password\":\"$PASS\"}" -c "$W/front
 csrf=$(sed -n 's/.*"csrf_token":"\([^"]*\)".*/\1/p' "$W/front.json")
 echo "csrf token read: ${csrf:+yes}"
 
+# Since the review's I1 at cb2dd57 (owner, 2026-12-14) the named node takes a
+# ticket only from the node it itself hears hosting rikuri.local; the host's
+# heartbeat saying so reaches it up to one 30 s round after the takeover.
+say "a ticket at once after the takeover ($ON may not have heard the host's hosting beat yet)"
+post "$H" "$H" rikuri.local /api/household/ticket "{\"node\":\"$ON\"}" -b "$W/front.cookies" -H "X-CSRF-Token: $csrf" -o "$W/early.json"
+early=$(sed -n 's/.*"url":"[^#]*#\([^"]*\)".*/\1/p' "$W/early.json")
+post "$O" "$O" "$ON.local" /api/session/ticket "{\"ticket\":\"$early\"}" -o /dev/null
+say "wait 31 s: one heartbeat round, so $ON hears the host say it hosts"
+sleep 31
+
 say "the host issues a ticket for $ON"
 post "$H" "$H" rikuri.local /api/household/ticket "{\"node\":\"$ON\"}" -b "$W/front.cookies" -H "X-CSRF-Token: $csrf" -o "$W/issued.json"
 url=$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' "$W/issued.json")
