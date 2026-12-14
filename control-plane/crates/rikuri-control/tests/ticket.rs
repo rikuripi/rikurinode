@@ -17,11 +17,11 @@ mod tests {
     use rikuri_control::message;
     use rikuri_control::node_id;
     use rikuri_control::node_key::{self, NodeKey};
-    use rikuri_control::peer_beat;
-    use rikuri_control::peer_link::PeerDesk;
+    use rikuri_control::peer_link::{self, PeerDesk};
     use rikuri_control::state::StateDir;
     use rikuri_control::status::unix_now;
-    use rikuri_control::ticket;
+    use rikuri_control::{api_router, peer_beat, serve_tls_with_peers, ticket};
+    use tokio::net::TcpListener;
     use tokio::sync::watch;
 
     use super::common::{Node, PASSWORD, Reply, Req, Scratch, claim, ok};
@@ -110,10 +110,34 @@ mod tests {
             .unwrap();
     }
 
-    fn serve(c: &Claimed, clock: fn() -> Option<u64>) {
+    fn serve(c: &Claimed, clock: fn() -> Option<u64>) -> Arc<PeerDesk> {
         let key = node_key::ensure(&c.dir).unwrap().0;
         let desk = PeerDesk::new(c.dir.clone(), &c.uuid, key, clock);
         assert!(c.node.booted.app.serve_household(Arc::clone(&desk)));
+        desk
+    }
+
+    /// `c`'s heartbeat listener, feeding `desk` (the desk its pages read),
+    /// as the daemon serves it on its HTTPS port.
+    async fn hears(c: &Claimed, desk: &Arc<PeerDesk>) -> std::net::SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(serve_tls_with_peers(
+            listener,
+            c.node.booted.identity.config.clone(),
+            api_router(c.node.booted.app.clone()),
+            Arc::clone(desk),
+            std::future::pending(),
+        ));
+        addr
+    }
+
+    /// `from` (through its desk) tells the node `to`, listening at `addr`,
+    /// whether it hosts `rikuri.local`; the beat is accepted there.
+    async fn beat(from: &PeerDesk, addr: std::net::SocketAddr, to: &Claimed, hosting: bool) {
+        peer_link::send(from, addr, &to.uuid, hosting)
+            .await
+            .unwrap();
     }
 
     async fn ask(c: &Claimed, node: &str) -> Reply {
@@ -157,10 +181,12 @@ mod tests {
         let a = claimed(Node::start().await).await;
         let b = claimed(Node::start().await).await;
         household_of(&a, &b, false);
-        serve(&a, unix_now);
-        serve(&b, unix_now);
+        let a_desk = serve(&a, unix_now);
+        let b_desk = serve(&b, unix_now);
         let (_hosting, rx) = watch::channel(true);
         assert!(a.node.booted.app.open_front_door(rx));
+        // b hears a hosting `rikuri.local` (verifier I1 at cb2dd57).
+        beat(&a_desk, hears(&b, &b_desk).await, &b, true).await;
         let t = ticket_of(&ask(&a, "rikuri02").await, "rikuri02");
         assert!(t.len() <= ticket::MAX_TEXT);
         let opened = exchange(&b, &t).await;
@@ -267,10 +293,15 @@ mod tests {
         let good = ticket::make(&a.key, &a.uuid, &b.uuid, now).unwrap();
         let unserved = exchange(&b, &good).await;
         assert_eq!(unserved.status, 503, "{}", unserved.body);
-        serve(&b, ahead);
+        let b_desk = serve(&b, ahead);
         // No household at b yet.
         refused(&exchange(&b, &good).await);
         household_of(&a, &b, false);
+        // b hears a hosting, so each refusal below is the ticket's own
+        // (verifier I1 at cb2dd57: a ticket is taken only from the host).
+        let a_key = node_key::load(&a.dir).unwrap().unwrap();
+        let a_desk = PeerDesk::new(a.dir.clone(), &a.uuid, a_key, ahead);
+        beat(&a_desk, hears(&b, &b_desk).await, &b, true).await;
         let alter = |t: &str| {
             let mut bytes = Base64UrlUnpadded::decode_vec(t).unwrap();
             let at = bytes.len() / 2;
@@ -442,5 +473,110 @@ mod tests {
         ));
         a.node.stop().await;
         b.node.stop().await;
+    }
+
+    /// The clock of the nodes in the test below, moved on as a whole.
+    static LATER: AtomicU64 = AtomicU64::new(0);
+
+    fn later() -> Option<u64> {
+        unix_now().map(|t| t + LATER.load(Ordering::SeqCst))
+    }
+
+    /// A ticket for `rikuri02` issued by `c`'s own API.
+    async fn issued_by(c: &Claimed) -> String {
+        ticket_of(&ask(c, "rikuri02").await, "rikuri02")
+    }
+
+    /// `t` opens a session at `b` that `b` then knows.
+    async fn opens(b: &Claimed, t: &str) {
+        let opened = exchange(b, t).await;
+        assert_eq!(opened.status, 201, "{}", opened.body);
+        let me = ok(
+            &b.node,
+            Req::get("/api/session").cookie(&opened.session_cookie()),
+        )
+        .await;
+        assert_eq!(me.status, 200, "{}", me.body);
+    }
+
+    /// Verifier finding I1 at cb2dd57 (owner, 2026-12-14): a node takes a
+    /// ticket only from the node it itself sees hosting `rikuri.local`
+    /// under the election's rule. A ticket from any other current node,
+    /// from a host it has not heard, from a node that has just given the
+    /// name up, or from one that fell silent, is refused with no session.
+    #[tokio::test]
+    async fn a_ticket_is_taken_only_from_the_node_this_node_sees_hosting() {
+        let a = claimed(Node::start_over_with_clock(Scratch::new(), later).await).await;
+        let b = claimed(Node::start_over_with_clock(Scratch::new(), later).await).await;
+        let c = claimed(Node::start_over_with_clock(Scratch::new(), later).await).await;
+        let nodes = vec![
+            member(&a, "rikuri01", 1),
+            member(&b, "rikuri02", 2),
+            member(&c, "rikuri03", 3),
+        ];
+        for n in [&a, &b, &c] {
+            n.dir
+                .write_json(
+                    household::FILE,
+                    &RegistryFile {
+                        version: 2,
+                        nodes: nodes.clone(),
+                    },
+                )
+                .unwrap();
+        }
+        let a_desk = serve(&a, later);
+        let b_desk = serve(&b, later);
+        let c_desk = serve(&c, later);
+        let at_b = hears(&b, &b_desk).await;
+        // a and c each believe they host, so each issues tickets; b does
+        // not host.
+        let (_a_hosts, rx) = watch::channel(true);
+        assert!(a.node.booted.app.open_front_door(rx));
+        let (_c_hosts, rx) = watch::channel(true);
+        assert!(c.node.booted.app.open_front_door(rx));
+        let (b_hosts, rx) = watch::channel(false);
+        assert!(b.node.booted.app.open_front_door(rx));
+        // b has heard no host: its view and a's disagree, so refused.
+        refused(&exchange(&b, &issued_by(&a).await).await);
+        // b hears a hosting and c not: c's ticket (issued by its own API,
+        // or signed by hand with its key, as a compromised node could) is
+        // refused; a's opens a session.
+        beat(&a_desk, at_b, &b, true).await;
+        beat(&c_desk, at_b, &b, false).await;
+        refused(&exchange(&b, &issued_by(&c).await).await);
+        let by_hand = ticket::make(&c.key, &c.uuid, &b.uuid, later().unwrap()).unwrap();
+        refused(&exchange(&b, &by_hand).await);
+        opens(&b, &issued_by(&a).await).await;
+        // Two hosts heard (a network that was split): the lower join
+        // number, a, is the host; c's ticket is still refused.
+        beat(&c_desk, at_b, &b, true).await;
+        refused(&exchange(&b, &issued_by(&c).await).await);
+        opens(&b, &issued_by(&a).await).await;
+        // a gives the name up: a ticket it issued while it hosted is
+        // refused now, and c, the one host heard, is taken.
+        let issued_while_host = issued_by(&a).await;
+        beat(&a_desk, at_b, &b, false).await;
+        refused(&exchange(&b, &issued_while_host).await);
+        refused(&exchange(&b, &issued_by(&a).await).await);
+        opens(&b, &issued_by(&c).await).await;
+        // b hosts too, with a lower join number than c: b is the host in
+        // its own view, so c's ticket is refused.
+        b_hosts.send_replace(true);
+        refused(&exchange(&b, &issued_by(&c).await).await);
+        b_hosts.send_replace(false);
+        opens(&b, &issued_by(&c).await).await;
+        // c falls silent: at 89 seconds it is still heard and taken; at 90
+        // no host is heard, and its ticket is refused.
+        LATER.store(89, Ordering::SeqCst);
+        opens(&b, &issued_by(&c).await).await;
+        LATER.store(90, Ordering::SeqCst);
+        refused(&exchange(&b, &issued_by(&c).await).await);
+        // Heard again: taken again.
+        beat(&c_desk, at_b, &b, true).await;
+        opens(&b, &issued_by(&c).await).await;
+        a.node.stop().await;
+        b.node.stop().await;
+        c.node.stop().await;
     }
 }
