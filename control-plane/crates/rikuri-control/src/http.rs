@@ -43,6 +43,7 @@ use crate::address::Follower;
 use crate::claim::{self, Attempt, ClaimState};
 use crate::clock::{Floor, Reading};
 use crate::front_page::{self, HouseholdReport};
+use crate::hosting;
 use crate::hostname::{self, NodeName};
 use crate::hub;
 use crate::join::Code;
@@ -1282,10 +1283,12 @@ struct TicketExchange {
     ticket: String,
 }
 
-/// Household task 4: a ticket from another current node of the household,
-/// naming this node, within 60 s and never seen before, opens this node's
-/// own session. Every refused ticket is logged with its reason and answered
-/// as a wrong password is; it counts nowhere, since anyone can send one.
+/// Household task 4: a ticket from the node this node itself sees hosting
+/// `rikuri.local` (verifier I1 at cb2dd57, owner 2026-12-14), naming this
+/// node, within 60 s and never seen before, opens this node's own
+/// session; a ticket from any other current node is refused. Every refused
+/// ticket is logged with its reason and answered as a wrong password is; it
+/// counts nowhere, since anyone can send one.
 async fn sign_in_with_ticket(
     State(app): State<App>,
     peer: Option<Extension<Peer>>,
@@ -1314,20 +1317,38 @@ async fn sign_in_with_ticket(
         }
     };
     let dir = app.0.dir.clone();
-    let read =
-        tokio::task::spawn_blocking(move || ticket::read(&dir, &registry, &body.ticket, now))
-            .await
-            .map_err(internal)?;
+    let read = tokio::task::spawn_blocking(move || {
+        let read = ticket::read(&dir, &registry, &body.ticket, now);
+        (read, registry)
+    })
+    .await
+    .map_err(internal)?;
     match read {
-        Ok(from) => {
+        (Ok(from), registry) => {
+            // Taken only from the node this node itself sees hosting
+            // `rikuri.local` now (plan P3: signed with the host's node
+            // key); while the views differ it is refused, and the page
+            // asks again (verifier I1 at cb2dd57, owner 2026-12-14).
+            let host = match hosting::heard_host(desk, &registry, app.hosts_front_door(), now) {
+                Ok(host) => host,
+                Err(e) => {
+                    warn!(%peer, %from, error = %e, "sign-in refused: a ticket, and who hosts rikuri.local cannot be told");
+                    return Err(internal(e));
+                }
+            };
+            if host.as_deref() != Some(from.as_str()) {
+                let host = host.as_deref().unwrap_or("none heard");
+                warn!(%peer, %from, %host, "sign-in refused: a ticket from a node this node does not see hosting rikuri.local");
+                return Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"));
+            }
             info!(%peer, %from, "owner signed in with a ticket from the household's front door");
             open_session(&app, now)
         }
-        Err(TicketError::Refused(Refused::State(e))) => {
+        (Err(TicketError::Refused(Refused::State(e))), _) => {
             warn!(%peer, error = %e, "sign-in refused: a ticket, and the seen messages cannot be read");
             Err(internal(e))
         }
-        Err(e) => {
+        (Err(e), _) => {
             warn!(%peer, reason = %e, "sign-in refused: not a live ticket");
             Err(refuse(StatusCode::UNAUTHORIZED, "sign-in refused"))
         }

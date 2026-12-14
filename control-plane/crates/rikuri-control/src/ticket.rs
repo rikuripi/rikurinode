@@ -9,6 +9,12 @@
 //! replayed, so single use across a restart too) of kind [`KIND`] whose
 //! payload is exactly `{}`. It travels as unpadded base64url, in the URL's
 //! fragment, so no server or log sees it on the way.
+//!
+//! [`read`] proves only that a current peer sent it; the API
+//! (`http.rs`) then takes it only when that peer is the node this node
+//! itself sees hosting `rikuri.local` (`election::heard_host`; verifier
+//! I1 at cb2dd57, owner 2026-12-14), so no other node's key opens a
+//! session here.
 //! Record: docs/build-records/2026-12-13-household-t4b-election.md
 
 use std::fmt;

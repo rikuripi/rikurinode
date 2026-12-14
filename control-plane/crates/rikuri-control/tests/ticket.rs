@@ -475,11 +475,14 @@ mod tests {
         b.node.stop().await;
     }
 
-    /// The clock of the nodes in the test below, moved on as a whole.
+    /// The clock of the nodes in the test below: frozen at its first
+    /// reading, and moved on as a whole, so the 90-second edge is exact.
     static LATER: AtomicU64 = AtomicU64::new(0);
+    static BASE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
     fn later() -> Option<u64> {
-        unix_now().map(|t| t + LATER.load(Ordering::SeqCst))
+        let base = *BASE.get_or_init(|| unix_now().unwrap());
+        Some(base + LATER.load(Ordering::SeqCst))
     }
 
     /// A ticket for `rikuri02` issued by `c`'s own API.

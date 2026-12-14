@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use rikuri_control::election::{Beat, Choice, SILENT_AFTER, View, choose};
+use rikuri_control::election::{Beat, Choice, SILENT_AFTER, View, choose, heard_host};
 use rikuri_control::household::Member;
 
 const START: u64 = 1_800_000_000;
@@ -222,4 +222,70 @@ fn a_heartbeat_dated_ahead_of_this_clock_counts_as_running() {
         decide("b", Some(&m), &[("a", LATER + 30, false)], false, LATER),
         Choice::Yield
     );
+}
+
+/// The host `me` sees (verifier I1 at cb2dd57, owner 2026-12-14): the node
+/// a sign-in ticket is taken from.
+fn host_seen(
+    me: &str,
+    members: Option<&[Member]>,
+    heard: &[(&str, u64, bool)],
+    hosting: bool,
+) -> Option<String> {
+    let b = beats(heard);
+    heard_host(&View {
+        me,
+        members,
+        beats: &b,
+        hosting,
+        started: START,
+        now: LATER,
+    })
+    .map(|m| m.uuid.clone())
+}
+
+#[test]
+fn the_host_seen_is_the_lowest_joined_running_current_node_that_says_it_hosts() {
+    let m = three();
+    let some = |s: &str| Some(s.to_owned());
+    // No registry, or nobody heard hosting: no host, even when a node is
+    // the earliest joined and running.
+    assert_eq!(host_seen("b", None, &[], false), None);
+    assert_eq!(
+        host_seen("b", Some(&m), &[("a", LATER - 5, false)], false),
+        None
+    );
+    // A host heard; another node saying it does not.
+    let heard = [("a", LATER - 5, true), ("c", LATER - 5, false)];
+    assert_eq!(host_seen("b", Some(&m), &heard, false), some("a"));
+    // Two heard hosting: the lower join number.
+    let heard = [("c", LATER - 5, true), ("a", LATER - 5, true)];
+    assert_eq!(host_seen("b", Some(&m), &heard, false), some("a"));
+    // This node hosting counts by its own flag, never by a beat.
+    assert_eq!(
+        host_seen("b", Some(&m), &[("c", LATER - 5, true)], true),
+        some("b")
+    );
+    assert_eq!(
+        host_seen("b", Some(&m), &[("b", LATER - 5, true)], false),
+        None
+    );
+    assert_eq!(
+        host_seen("a", Some(&m), &[("c", LATER - 5, true)], false),
+        some("c")
+    );
+    // Silent at the window's edge: 89 s heard, 90 s not.
+    let edge = |ago| host_seen("b", Some(&m), &[("c", LATER - ago, true)], false);
+    assert_eq!(edge(SILENT_AFTER - 1), some("c"));
+    assert_eq!(edge(SILENT_AFTER), None);
+    // Removed, pending or unlisted: never the host, even heard hosting.
+    let mut gone = three();
+    gone[0].removed = true;
+    gone[2].pending = true;
+    let heard = [
+        ("a", LATER - 5, true),
+        ("c", LATER - 5, true),
+        ("zz", LATER - 5, true),
+    ];
+    assert_eq!(host_seen("b", Some(&gone), &heard, false), None);
 }

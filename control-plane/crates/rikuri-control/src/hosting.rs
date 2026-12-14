@@ -22,7 +22,7 @@ use tokio::net::lookup_host;
 use tokio::task::JoinSet;
 
 use crate::election::{self, Choice, View};
-use crate::household::Member;
+use crate::household::{Member, Registry};
 use crate::peer_link::{self, PeerDesk, PeerError};
 
 /// One round: each peer's UUID and how its beat went, sorted by UUID.
@@ -77,6 +77,30 @@ pub async fn beat_round(
     }
     round.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(round)
+}
+
+/// The UUID of the node this node sees hosting `rikuri.local` at `now`
+/// (`election::heard_host`), from `registry` and the beats heard;
+/// `hosting` says whether this node hosts it itself. A sign-in ticket is
+/// taken only from that node (verifier I1 at cb2dd57, owner 2026-12-14).
+pub fn heard_host(
+    desk: &PeerDesk,
+    registry: &Registry,
+    hosting: bool,
+    now: u64,
+) -> Result<Option<String>, PeerError> {
+    let me = desk.me()?;
+    let members = registry.members();
+    let beats = desk.beats();
+    Ok(election::heard_host(&View {
+        me,
+        members: Some(&members),
+        beats: &beats,
+        hosting,
+        started: now,
+        now,
+    })
+    .map(|m| m.uuid.clone()))
 }
 
 /// The election's choice now, from the registry as it is on disk and the

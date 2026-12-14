@@ -58,21 +58,26 @@ pub enum Choice {
     Wait,
 }
 
-/// Decides whether this node hosts `rikuri.local`.
-pub fn choose(view: &View<'_>) -> Choice {
-    let Some(members) = view.members else {
-        return Choice::Host;
-    };
-    let eligible = |m: &&Member| !m.removed && !m.pending;
+fn eligible(m: &&Member) -> bool {
+    !m.removed && !m.pending
+}
+
+fn running(view: &View<'_>, m: &Member) -> bool {
+    m.uuid == view.me
+        || view
+            .beats
+            .get(&m.uuid)
+            .is_some_and(|b| view.now.saturating_sub(b.at) < SILENT_AFTER)
+}
+
+/// The node this node sees hosting `rikuri.local` now: of the current
+/// running nodes that say they host (this node by `view.hosting`), the one
+/// with the lowest join number. `None` when none is heard hosting, or with
+/// no registry. A node takes a sign-in ticket only from this node
+/// (`ticket.rs`; verifier I1 at cb2dd57, owner 2026-12-14).
+pub fn heard_host<'a>(view: &View<'a>) -> Option<&'a Member> {
     // A removed, pending or unlisted node is never among the eligible
-    // nodes below, so it never hosts.
-    let running = |m: &&Member| {
-        m.uuid == view.me
-            || view
-                .beats
-                .get(&m.uuid)
-                .is_some_and(|b| view.now.saturating_sub(b.at) < SILENT_AFTER)
-    };
+    // nodes, so it never hosts.
     let hosts = |m: &&Member| {
         if m.uuid == view.me {
             view.hosting
@@ -80,14 +85,22 @@ pub fn choose(view: &View<'_>) -> Choice {
             view.beats.get(&m.uuid).is_some_and(|b| b.hosting)
         }
     };
-    let is_me = |m: Option<&Member>| m.is_some_and(|m| m.uuid == view.me);
-    // A host heard now keeps the name: the lowest join number if two are.
-    let host = members
+    view.members?
         .iter()
         .filter(eligible)
-        .filter(running)
+        .filter(|m| running(view, m))
         .filter(hosts)
-        .min_by_key(|m| m.joined);
+        .min_by_key(|m| m.joined)
+}
+
+/// Decides whether this node hosts `rikuri.local`.
+pub fn choose(view: &View<'_>) -> Choice {
+    let Some(members) = view.members else {
+        return Choice::Host;
+    };
+    let is_me = |m: Option<&Member>| m.is_some_and(|m| m.uuid == view.me);
+    // A host heard now keeps the name: the lowest join number if two are.
+    let host = heard_host(view);
     if host.is_some() {
         return if is_me(host) {
             Choice::Host
@@ -103,7 +116,7 @@ pub fn choose(view: &View<'_>) -> Choice {
     let first = members
         .iter()
         .filter(eligible)
-        .filter(running)
+        .filter(|m| running(view, m))
         .min_by_key(|m| m.joined);
     if is_me(first) {
         Choice::Host
