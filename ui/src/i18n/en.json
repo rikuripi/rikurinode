@@ -150,7 +150,7 @@
   "ticket.step": "Signing in",
   "ticket.title": "Signing you in",
   "ticket.none": "This link has no sign-in in it. Sign in with your password instead.",
-  "ticket.refused": "This sign-in link has expired or was already used: each one works once, for a minute. Sign in with your password instead, or open the node again from rikuri.local.",
+  "ticket.refused": "This sign-in link has expired, was already used, or came while rikuri.local was moving to another node: each one works once, for a minute. Open the node again from rikuri.local, or sign in with your password instead.",
   "add.step": "Add a node",
   "add.title": "Add a node",
   "add.lead": "At the new node’s screen, type JOIN and press Enter. Its screen then shows its address and an 8-digit join code: type both here, with your password.",
