@@ -197,6 +197,44 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_above_255_uses_its_high_bits() {
+        // Verifier r1 I1 at d976f295c (owner 2026-12-14): a pointer's offset is
+        // 14 bits, its high six in the first byte. Question 1 is a 255-byte
+        // name (offset 12 to 271), question 2 "rikuri.local" at 271 (0x10F),
+        // question 3 a pointer to 271: it must resolve there, not to 0x0F.
+        let long = "a".repeat(63);
+        let mut bytes = packet(0, QUERY, &[], &[], &[], &[]);
+        bytes[5] = 3;
+        bytes.extend_from_slice(&question(
+            &format!("{long}.{long}.{long}.{}", "a".repeat(61)),
+            1,
+            1,
+        ));
+        let second = bytes.len();
+        assert_eq!(second, 0x10F);
+        bytes.extend_from_slice(&question("rikuri.local", 1, 1));
+        bytes.extend_from_slice(&[0xC1, 0x0F, 0, 1, 0, 1]);
+        let p = parse(&bytes).unwrap();
+        assert!(!p.questions[0].name.is_household());
+        assert!(p.questions[2].name.is_household());
+        assert_eq!(p.questions[2].name, p.questions[1].name);
+    }
+
+    #[test]
+    fn a_pointer_redirected_by_dropping_its_high_bits_is_refused() {
+        // Verifier r1 I1, second half: a pointer whose high bits make it
+        // point forwards (0x10C = 268, past the pointer at 30) is refused,
+        // although its low byte alone (12) would land on a valid
+        // "rikuri.local" behind it.
+        let mut bytes = packet(0, QUERY, &[], &[], &[], &[]);
+        bytes[5] = 2;
+        bytes.extend_from_slice(&question("rikuri.local", 1, 1));
+        assert_eq!(bytes.len(), 30);
+        bytes.extend_from_slice(&[0xC1, 12, 0, 1, 0, 1]);
+        assert_eq!(parse(&bytes), Err(MdnsError::BadName));
+    }
+
+    #[test]
     fn reserved_label_types_are_refused() {
         for first in [0x40u8, 0x80] {
             let mut bytes = packet(0, QUERY, &[], &[], &[], &[]);
