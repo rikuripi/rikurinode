@@ -189,11 +189,6 @@ impl PeerDesk {
             .ok_or(PeerError::NoHousehold)
     }
 
-    /// This node's key, for the sign-in tickets it issues (`ticket.rs`).
-    pub(crate) fn key(&self) -> &NodeKey {
-        &self.key
-    }
-
     /// The listener's TLS configuration for a peer's connection, made from
     /// the registry as it is now.
     pub fn server_config(&self, registry: Registry) -> Result<Arc<ServerConfig>, PeerError> {

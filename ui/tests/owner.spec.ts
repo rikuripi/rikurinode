@@ -1246,10 +1246,10 @@ test.describe('the household', () => {
     for (const n of [1, 2, 3, 4]) {
       const name = `rikuri0${n}`;
       const open = t('household.open').replace('{name}', name);
-      // This node hosts rikuri.local: its own row is the plain link, every
-      // other node's asks for a sign-in ticket first.
+      // This node's own row is the link to its page; every other node's is
+      // the link to that node's own sign-in page (owner, 2026-12-15).
       if (n === 1) await expect(row(page, name).getByRole('link', { name: open })).toHaveAttribute('href', `https://${name}.local/`);
-      else await expect(row(page, name).getByRole('button', { name: open })).toBeVisible();
+      else await expect(row(page, name).getByRole('link', { name: open })).toHaveAttribute('href', `https://${name}.local/signin`);
     }
     // A node still being added has no page to open yet.
     await expect(row(page, 'rikuri05').getByRole('link')).toHaveCount(0);
@@ -1349,76 +1349,31 @@ test.describe('the household', () => {
     });
   }
 
-  // Household task 4, part (f): the one-time sign-in tickets (§10 question 7).
-  const TICKET = 'eyJib2R5IjoiLi4uIn0_-AbC';
-  const issued = (name: string) => ({ status: 201, body: { url: `https://${name}.local/ticket#${TICKET}` } });
-
-  test('not hosting: every node is the plain link to its page', async ({ page }) => {
-    await api(page, { ...SIGNED_IN, 'GET /api/household': { status: 200, body: { ...HOUSEHOLD, hosting: false } } });
-    await page.goto('/household');
-    for (const n of [1, 2, 3, 4]) {
-      const name = `rikuri0${n}`;
-      await expect(row(page, name).getByRole('link', { name: t('household.open').replace('{name}', name) })).toHaveAttribute('href', `https://${name}.local/`);
-      await expect(row(page, name).getByRole('button')).toHaveCount(0);
-    }
-  });
-
-  test('"Open" asks the host for a ticket and goes to the node with it', async ({ page }) => {
-    const seen = await api(page, { ...SIGNED_IN, 'GET /api/household': OK, 'POST /api/household/ticket': issued('rikuri02') });
-    let there = '';
-    await page.route('https://rikuri02.local/**', (route) => {
-      there = route.request().url();
-      return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>rikuri02</p>' });
-    });
-    await page.goto('/household');
-    await row(page, 'rikuri02').getByRole('button', { name: t('household.open').replace('{name}', 'rikuri02') }).click();
-    await expect(page).toHaveURL(`https://rikuri02.local/ticket#${TICKET}`);
-    // The fragment never reaches a server.
-    expect(there).toBe('https://rikuri02.local/ticket');
-    const [ask] = seen.filter((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/household/ticket');
-    expect(ask!.postDataJSON()).toEqual({ node: 'rikuri02' });
-    expect(ask!.headers()['x-csrf-token']).toBe(CSRF);
-  });
-
-  test('a ticket not given is said, with the plain link, and the page stays', async ({ page }) => {
-    await api(page, {
-      ...SIGNED_IN,
-      'GET /api/household': OK,
-      'POST /api/household/ticket': { status: 409, body: refused('this node does not answer rikuri.local now') },
-    });
-    await page.goto('/household');
-    await row(page, 'rikuri03').getByRole('button', { name: t('household.open').replace('{name}', 'rikuri03') }).click();
-    await expect(row(page, 'rikuri03').getByRole('alert')).toHaveText(
-      `${t('household.no_ticket').replace('{name}', 'rikuri03')} this node does not answer rikuri.local now`,
-    );
-    await expect(row(page, 'rikuri03').getByRole('link', { name: t('household.open_plain').replace('{name}', 'rikuri03') })).toHaveAttribute(
-      'href',
-      'https://rikuri03.local/',
-    );
-    await expect(page).toHaveURL(/\/household$/);
-  });
-
-  for (const [why, body] of [
-    ['another node\'s page', { url: `https://rikuri03.local/ticket#${TICKET}` }],
-    ['another site', { url: `https://evil.example/ticket#${TICKET}` }],
-    ['not a ticket', { url: 'https://rikuri02.local/ticket#a b' }],
-    ['an extra field', { url: `https://rikuri02.local/ticket#${TICKET}`, more: 1 }],
-  ] as const) {
-    test(`a link the page cannot trust (${why}) is never followed`, async ({ page }) => {
-      await api(page, { ...SIGNED_IN, 'GET /api/household': OK, 'POST /api/household/ticket': { status: 201, body } });
+  // Owner 2026-12-15: no node signs the owner in on another's word. Each
+  // other node's "Open" is a plain link to its own sign-in page, whether or
+  // not this node hosts rikuri.local, and nothing is asked of this node.
+  for (const hosting of [true, false]) {
+    test(`hosting ${hosting}: another node's "Open" goes to its own sign-in page`, async ({ page }) => {
+      const seen = await api(page, { ...SIGNED_IN, 'GET /api/household': { status: 200, body: { ...HOUSEHOLD, hosting } } });
+      let there = '';
+      await page.route('https://rikuri02.local/**', (route) => {
+        there = route.request().url();
+        return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>rikuri02</p>' });
+      });
       await page.goto('/household');
-      await row(page, 'rikuri02').getByRole('button', { name: t('household.open').replace('{name}', 'rikuri02') }).click();
-      await expect(row(page, 'rikuri02').getByRole('alert')).toHaveText(`${t('household.no_ticket').replace('{name}', 'rikuri02')} ${t('form.unknown')}`);
-      await expect(page).toHaveURL(/\/household$/);
+      await expect(page.getByText(t('household.signin_each'))).toBeVisible();
+      for (const n of [2, 3, 4]) {
+        const name = `rikuri0${n}`;
+        await expect(row(page, name).getByRole('link', { name: t('household.open').replace('{name}', name) })).toHaveAttribute('href', `https://${name}.local/signin`);
+      }
+      await expect(page.getByRole('button')).toHaveCount(0);
+      await row(page, 'rikuri02').getByRole('link').click();
+      await expect(page).toHaveURL('https://rikuri02.local/signin');
+      expect(there).toBe('https://rikuri02.local/signin');
+      // Only reads: nothing was sent to sign in anywhere.
+      expect(seen.filter((r) => r.method() !== 'GET')).toHaveLength(0);
     });
   }
-
-  test('signed out when it asks: to sign-in', async ({ page }) => {
-    await api(page, { ...SIGNED_IN, 'GET /api/household': OK, 'POST /api/household/ticket': { status: 401, body: refused('sign-in required') } });
-    await page.goto('/household');
-    await row(page, 'rikuri02').getByRole('button', { name: t('household.open').replace('{name}', 'rikuri02') }).click();
-    await expect(page).toHaveURL(/\/signin$/);
-  });
 
   test('/household fits, with every control at least 44 px, under the node\'s CSP', async ({ page }) => {
     await page.addInitScript(() => {
@@ -1430,81 +1385,6 @@ test.describe('the household', () => {
     await api(page, { ...SIGNED_IN, 'GET /api/household': OK });
     await page.goto('/household');
     await expect(row(page, 'rikuri05')).toBeVisible();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow, 'no sideways scroll').toBeLessThanOrEqual(0);
-    const small = await page.evaluate(() =>
-      [...document.querySelectorAll('a[href], button, input')]
-        .filter((el) => (el as HTMLElement).offsetParent !== null)
-        .map((el) => ({ text: el.textContent?.trim() || el.id, box: el.getBoundingClientRect() }))
-        .filter(({ box }) => box.height < 44 || box.width < 44)
-        .map(({ text }) => text),
-    );
-    expect(small, 'every control at least 44 px').toEqual([]);
-    expect(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)).toEqual([]);
-    expect(errors).toEqual([]);
-  });
-});
-
-// Household task 4, part (f): /ticket, where a link from the household's
-// front door lands. Record: docs/build-records/2026-12-13-household-t4b-election.md
-test.describe('a sign-in link from rikuri.local', () => {
-  const TICKET = 'eyJib2R5IjoiLi4uIn0_-AbC';
-  const exchanges = (seen: Request[]) => seen.filter((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/session/ticket');
-
-  test('a live ticket signs the owner in here and goes to the node\'s page', async ({ page }) => {
-    const errors = watchErrors(page);
-    const seen = await api(page, {
-      'POST /api/session/ticket': { status: 201, body: OPENED },
-      'GET /api/session': { status: 200, body: INFO },
-    });
-    await page.goto(`/ticket#${TICKET}`);
-    await expect(page).toHaveURL(/\/home$/);
-    const [sent] = exchanges(seen);
-    expect(sent!.postDataJSON()).toEqual({ ticket: TICKET });
-    expect(sent!.headers()['content-type']).toContain('application/json');
-    expect(errors).toEqual([]);
-  });
-
-  test('an expired or used ticket is said, the address keeps no ticket, and sign-in is offered', async ({ page }) => {
-    await api(page, { 'POST /api/session/ticket': { status: 401, body: refused('sign-in refused') } });
-    await page.goto(`/ticket#${TICKET}`);
-    await expect(page.getByRole('alert')).toHaveText(t('ticket.refused'));
-    expect(new URL(page.url()).hash).toBe('');
-    expect(new URL(page.url()).pathname).toBe('/ticket');
-    await expect(page.getByRole('link', { name: t('signin.submit') })).toHaveAttribute('href', '/signin');
-  });
-
-  test('another answer is said in the page\'s words, never as signed in', async ({ page }) => {
-    await api(page, { 'POST /api/session/ticket': { status: 503, body: refused('this node does not serve the household') } });
-    await page.goto(`/ticket#${TICKET}`);
-    await expect(page.getByRole('alert')).toHaveText(t('form.unknown'));
-    await expect(page).toHaveURL(/\/ticket$/);
-  });
-
-  for (const [why, path] of [
-    ['no fragment', '/ticket'],
-    ['an empty fragment', '/ticket#'],
-    ['not a ticket', '/ticket#not%20a%20ticket!'],
-  ] as const) {
-    test(`a link with ${why} sends nothing and offers sign-in`, async ({ page }) => {
-      const seen = await api(page, {});
-      await page.goto(path);
-      await expect(page.getByRole('alert')).toHaveText(t('ticket.none'));
-      await expect(page.getByRole('link', { name: t('signin.submit') })).toHaveAttribute('href', '/signin');
-      expect(exchanges(seen)).toHaveLength(0);
-    });
-  }
-
-  test('/ticket fits, with every control at least 44 px, under the node\'s CSP', async ({ page }) => {
-    await page.addInitScript(() => {
-      const seen: string[] = [];
-      (window as unknown as { __violations: string[] }).__violations = seen;
-      document.addEventListener('securitypolicyviolation', (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`));
-    });
-    const errors = watchErrors(page);
-    await api(page, { 'POST /api/session/ticket': { status: 401, body: refused('sign-in refused') } });
-    await page.goto(`/ticket#${TICKET}`);
-    await expect(page.getByRole('alert')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, 'no sideways scroll').toBeLessThanOrEqual(0);
     const small = await page.evaluate(() =>

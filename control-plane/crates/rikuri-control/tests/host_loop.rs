@@ -405,40 +405,29 @@ mod tests {
     }
 
     /// What `rikuri.local` gets at the node now, through its real HTTPS
-    /// entry point: the status of a page asked by that name, and the body
-    /// of a sign-in ticket asked by the signed-in owner.
-    async fn door(node: &Daemon, session: &str, csrf: &str) -> (u16, String) {
+    /// entry point: the status of a page asked by that name, and whether
+    /// the household page, asked by the signed-in owner, says it hosts.
+    async fn door(node: &Daemon, session: &str) -> (u16, bool) {
         let page = ok(node, Req::get("/api/setup").header("Host", "rikuri.local")).await;
-        let ticket = ok(
-            node,
-            Req::post(
-                "/api/household/ticket",
-                serde_json::json!({ "node": "node2" }),
-            )
-            .cookie(session)
-            .csrf(csrf),
-        )
-        .await;
-        assert_eq!(ticket.status, 409, "{}", ticket.body);
-        (page.status, ticket.body)
+        let household = ok(node, Req::get("/api/household").cookie(session)).await;
+        assert_eq!(household.status, 200, "{}", household.body);
+        (page.status, household.json()["hosting"].as_bool().unwrap())
     }
 
-    const SHUT: &str = r#"{"error":"this node does not answer rikuri.local now"}"#;
-    // The gate passed: the next check (no household to sign in at) refuses.
-    const OPEN: &str = r#"{"error":"this node is not in a household"}"#;
+    const SHUT: bool = false;
+    const OPEN: bool = true;
 
     #[tokio::test]
-    async fn the_front_door_and_tickets_open_only_once_the_name_is_announced_and_shut_at_once_on_a_conflict()
-     {
+    async fn the_front_door_opens_only_once_the_name_is_announced_and_shuts_at_once_on_a_conflict()
+    {
         // Owner 2026-12-13 (verifier r1 I1 of #223): no page by the name and
-        // no ticket while the name is still being probed, and none from the
+        // the node not hosting while the name is still being probed, and none from the
         // moment another device claims it, not one tick later. The tick is
         // 10 s here, so only the responder itself can open or shut in time.
         let node = Daemon::start().await;
         let reply = claim(&node, PASSWORD).await;
         assert_eq!(reply.status, 201, "{}", reply.body);
         let session = reply.session_cookie();
-        let csrf = reply.json()["csrf_token"].as_str().unwrap().to_owned();
         let dir = StateDir::open(&node.scratch.0).unwrap();
         let raw = std::fs::read(node.scratch.0.join(node_id::FILE)).unwrap();
         let id: serde_json::Value = serde_json::from_slice(&raw).unwrap();
@@ -462,16 +451,12 @@ mod tests {
                 .unwrap();
             assert!(n > 2 && buf[2] & 0x80 == 0, "packet {probe} is a probe");
             assert!(!*a.hosting.borrow(), "open at probe {probe}");
-            assert_eq!(
-                door(&node, &session, &csrf).await,
-                (421, SHUT.to_owned()),
-                "probe {probe}"
-            );
+            assert_eq!(door(&node, &session).await, (421, SHUT), "probe {probe}");
         }
         // Announced: open.
         assert!(announced(&watcher, [127, 0, 0, 1], Duration::from_secs(3)).await);
         assert!(becomes(&a, true, Duration::from_millis(500)).await);
-        assert_eq!(door(&node, &session, &csrf).await, (200, OPEN.to_owned()));
+        assert_eq!(door(&node, &session).await, (200, OPEN));
         // Another device claims the name: shut at once.
         let mut theirs = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
         theirs.extend_from_slice(b"\x06rikuri\x05local\x00");
@@ -482,7 +467,7 @@ mod tests {
             becomes(&a, false, Duration::from_secs(1)).await,
             "still open a second after the conflict"
         );
-        assert_eq!(door(&node, &session, &csrf).await, (421, SHUT.to_owned()));
+        assert_eq!(door(&node, &session).await, (421, SHUT));
         stop(a).await;
     }
 }

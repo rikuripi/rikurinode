@@ -64,11 +64,6 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/api/household/join/answer", Access::Owner),
     // Household task 4: the front door's page (P3).
     route("GET", "/api/household", Access::Owner),
-    // Household task 4: the one-time sign-in tickets (P3, §10 question 7):
-    // issued by the front door's host to a signed-in owner, exchanged at
-    // the named node for its own session by whoever holds one.
-    route("POST", "/api/household/ticket", Access::Owner),
-    route("POST", "/api/session/ticket", Access::Anyone),
 ];
 
 /// What the table says about one request.

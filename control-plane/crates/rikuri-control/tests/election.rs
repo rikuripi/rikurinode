@@ -224,8 +224,7 @@ fn a_heartbeat_dated_ahead_of_this_clock_counts_as_running() {
     );
 }
 
-/// The host `me` sees (verifier I1 at cb2dd57, owner 2026-12-14): the node
-/// a sign-in ticket is taken from.
+/// The host `me` sees: the node that keeps the name.
 fn host_seen(
     me: &str,
     members: Option<&[Member]>,

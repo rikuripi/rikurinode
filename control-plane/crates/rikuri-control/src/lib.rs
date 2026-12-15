@@ -60,7 +60,6 @@ pub mod smoke;
 pub mod state;
 pub mod status;
 pub mod stepup;
-pub mod ticket;
 pub mod tls;
 pub mod trust;
 mod ui;

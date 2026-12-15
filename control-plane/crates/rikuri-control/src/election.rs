@@ -73,8 +73,9 @@ fn running(view: &View<'_>, m: &Member) -> bool {
 /// The node this node sees hosting `rikuri.local` now: of the current
 /// running nodes that say they host (this node by `view.hosting`), the one
 /// with the lowest join number. `None` when none is heard hosting, or with
-/// no registry. A node takes a sign-in ticket only from this node
-/// (`ticket.rs`; verifier I1 at cb2dd57, owner 2026-12-14).
+/// no registry. It decides only who keeps the name ([`choose`]): a peer's
+/// claim to host grants it no authority on this node, and opens no owner
+/// session here (owner, 2026-12-15).
 pub fn heard_host<'a>(view: &View<'a>) -> Option<&'a Member> {
     // A removed, pending or unlisted node is never among the eligible
     // nodes, so it never hosts.

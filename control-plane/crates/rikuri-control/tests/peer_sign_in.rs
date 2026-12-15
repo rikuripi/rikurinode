@@ -106,10 +106,11 @@ mod tests {
         .unwrap();
         let ticket = Base64UrlUnpadded::encode_string(&message::seal(&c.key, &m).unwrap());
         let body = serde_json::json!({ "ticket": ticket });
-        // The ticket exchange route does not exist.
+        // The ticket exchange route does not exist: the router has no such
+        // path, so it answers a bare 404 before any check runs.
         let exchange = ok(&b.node, Req::post("/api/session/ticket", body.clone())).await;
         assert_eq!(exchange.status, 404, "{}", exchange.body);
-        assert_eq!(exchange.body, r#"{"error":"no such route"}"#);
+        assert!(exchange.body.is_empty(), "{}", exchange.body);
         assert!(exchange.header("set-cookie").is_none());
         // Nor does any other sign-in path take it.
         for path in ["/api/session", "/api/household/ticket", "/api/household"] {
@@ -124,5 +125,14 @@ mod tests {
         }
         b.node.stop().await;
         c.node.stop().await;
+    }
+
+    /// No page lands a ticket: `/ticket` is no page of the node.
+    #[tokio::test]
+    async fn there_is_no_ticket_page() {
+        let node = Node::start().await;
+        let page = ok(&node, Req::get("/ticket")).await;
+        assert_eq!(page.status, 404, "{}", page.body);
+        node.stop().await;
     }
 }

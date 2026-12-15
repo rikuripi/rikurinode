@@ -109,7 +109,6 @@ pub(crate) const SECURE_PAGE_ROUTES: &[&str] = &[
     "/name",
     "/add-node",
     "/household",
-    "/ticket",
 ];
 
 fn shared<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
