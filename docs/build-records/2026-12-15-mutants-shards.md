@@ -120,8 +120,125 @@
   - `MutantsVerdict.script` moved to the module-level `step_script` so the
     collector's tests reuse it; unchanged behaviour.
 
+  - `Mutants.steps()` now ends a step at its job's end: with a second job,
+    the collector's `if: always()` was counted as part of the last shard
+    step. `job_lines()` is new (the file's older `job()` keeps its header and
+    indentation for the image tests).
+  - `test_the_first_or_last_shard_holding_another_shards_record_fails`:
+    added after hand mutants M3 and M4 survived (below).
+  - `test_the_missed_list_is_shown_when_a_shard_failed`: added with the
+    collector's repair after the first proof run, which failed on the
+    shards' result before writing the merged missed list to its summary;
+    the collector now writes the list first (hand mutant M17).
+
+## 2. Build
+
+- [x] Old version removed in the same change: the single job is replaced.
+- [x] Security: no secret, no new permission (`contents: read` only), same
+      `safe-run.sh` wrapper and offline cargo; one new pinned action (please
+      confirm, above).
+
+## 4. Verify
+
+- [x] Tests: `test_workflows.py` 108 tests with `test_osv_audit.py`, OK.
+- [x] Watched it work: the proof run on #223's diff (below) and PR #225's own
+      run (nothing to mutate: 8 shards pass in about 30 s, collector passes).
+- [x] Regression guard fails on the old code: the red run (21 failures).
+- [ ] Independent verification: the conductor runs the verifier at the PR
+      head (the builder never grades its own work).
+
+## 5. Close Out
+
+- [x] Local full gate at 7448cbc: all 11 steps passed (below). CI's
+      `Full gate (Ubuntu)` on PR #225: pass.
+- [x] Knowledge layer: the workflow's header and BUILD-PROCEDURE's line on
+      the Rust mutants workflow stay true (the check keeps its name and its
+      "any missed mutant fails it"); no help page or runbook describes it.
+- [x] Scrap sweep: the proof branch `ci/mutants-shard-proof-223` and its
+      worktree are this task's and are removed after the run (below).
+
+## Skipped items
+
+- Independent verification: pending; the conductor runs it after this
+  handoff.
+
 ## Evidence log
 
 ```
-(red run and later entries below)
+# Red run at fd7e539 (tests only; workflow unchanged)
+$ SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh python3 -m unittest scripts/quality/tests/test_workflows.py
+Ran 75 tests in 0.224s
+FAILED (failures=21)
+  (Mutants: 7, MutantsCollector: 11 incl. subtests, MutantsVerdict: 3 pass-record asserts)
+
+# Green at 7448cbc
+$ ... python3 -m unittest scripts/quality/tests/test_workflows.py scripts/quality/tests/test_osv_audit.py
+Ran 108 tests in 1.068s
+OK
+
+# Hand mutants of mutants.yml (mutate.sh, one at a time, the same test command)
+M1 result check dropped: CAUGHT          M9 pass record before verdict: CAUGHT
+M2 result accepts cancelled: CAUGHT      M10 shard denominator 7: CAUGHT
+M3 records from 1: CAUGHT (*)            M11 matrix one short: CAUGHT
+M4 records one short: CAUGHT (*)         M12 fail-fast on: CAUGHT
+M5 record text ignored: CAUGHT           M13 collector only on success: CAUGHT
+M6 record count dropped: CAUGHT          M14 slice sharding: CAUGHT
+M7 missed exit 0: CAUGHT                 M15 record upload ignores missing: CAUGHT
+M8 missed list not read: CAUGHT          M16 shard limit 150: CAUGHT
+(*) survived the first batch (the record count alone caught a missing
+record); test_the_first_or_last_shard_holding_another_shards_record_fails
+added; second batch: 16/16 caught.
+
+# Local full gate at 7448cbc (this server: no live node, Docker via the repo's scripts)
+$ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh
+== 11/11 the weekly advisory audit's last run on main (...)
+full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+
+# Proof run on #223's diff: run 49648022163 (workflow_dispatch on
+# ci/mutants-shard-proof-223 = #223 head dac0ada + this workflow, base 76f4eb2,
+# #223's base). dac0ada has no control-plane/ or ui/ change from 927154a,
+# the head of the last unsharded run (49600627639).
+job                          result   start     end       minutes
+Rust mutants shard 0/8       failure  21:09:34  21:28:28  18.9
+Rust mutants shard 1/8       failure  21:09:33  21:33:27  23.9
+Rust mutants shard 2/8       success  21:09:33  21:24:45  15.2
+Rust mutants shard 3/8       failure  21:09:33  21:32:18  22.8
+Rust mutants shard 4/8       failure  21:09:34  21:29:56  20.4
+Rust mutants shard 5/8       failure  21:09:33  21:30:33  21.0
+Rust mutants shard 6/8       failure  21:09:34  21:32:21  22.8
+Rust mutants shard 7/8       failure  21:09:34  21:26:45  17.2
+Rust mutants (changed lines) failure  21:33:30  21:33:42   0.2
+whole run: 24 minutes (unsharded, same mutants: 143 minutes in the mutation step)
+
+per shard (from the downloaded mutants-out-k):
+shard 0: caught=33 missed=3 timeout=0 unviable=5
+shard 1: caught=34 missed=2 timeout=0 unviable=5
+shard 2: caught=31 missed=0 timeout=0 unviable=10
+shard 3: caught=31 missed=2 timeout=0 unviable=7
+shard 4: caught=28 missed=3 timeout=0 unviable=9
+shard 5: caught=32 missed=1 timeout=0 unviable=7
+shard 6: caught=29 missed=4 timeout=0 unviable=7
+shard 7: caught=30 missed=2 timeout=0 unviable=8
+all outcomes: 323 lines, 323 unique (the unsharded run: 323 mutants)
+artifacts: mutants-out-0..7, and mutants-passed-2 only (the one shard that passed)
+
+collector's log:
+the shards ended 'failure': a failed, cancelled or timed-out shard fails this check
+##[error]Process completed with exit code 1.
+
+sharded vs unsharded missed lists (sorted):
+$ diff old-missed.txt proof-missed.txt
+17d16
+< crates/rikuri-control/src/responder.rs:171:35: replace + with - in answer
+That one mutant was missed unsharded and caught in shard 0 by
+tests::three_probes_then_two_announcements_then_answers_then_a_goodbye
+(crates/rikuri-control/tests/responder.rs:229). The same code gave two
+outcomes for it, so that test's kill of this mutant is not deterministic;
+the cause is #223's to find (not investigated here). The other 17 missed
+mutants are the same in both runs.
+
+# PR #225's own run (no control-plane change: nothing to mutate)
+Rust mutants shard 0/8 .. 7/8   pass  29-36 s each
+Rust mutants (changed lines)    pass  7 s
 ```

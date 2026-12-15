@@ -164,17 +164,16 @@ jobs:
           for kind in caught missed timeout unviable; do
             echo "- $kind: $(find "$d" -mindepth 2 -maxdepth 2 -path "$d/mutants-out-*/$kind.txt" -exec cat {} + | wc -l)" >> "$GITHUB_STEP_SUMMARY"
           done
+          find "$d" -mindepth 2 -maxdepth 2 -path "$d/mutants-out-*/missed.txt" -exec cat {} + > "$RUNNER_TEMP/missed.txt"
+          if [ -s "$RUNNER_TEMP/missed.txt" ]; then
+            echo "### Missed mutants" >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/missed.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
           [ "$SHARDS_RESULT" = success ] || { echo "the shards ended '$SHARDS_RESULT': a failed, cancelled or timed-out shard fails this check"; exit 1; }
           for k in $(seq 0 $((SHARDS - 1))); do
             [ "$(cat "$d/mutants-passed-$k/shard.txt")" = "$k/$SHARDS" ] || { echo "shard $k/$SHARDS left no pass record"; exit 1; }
           done
           records=$(find "$d" -mindepth 2 -maxdepth 2 -path "$d/mutants-passed-*/shard.txt" | wc -l)
           [ "$records" = "$SHARDS" ] || { echo "$records pass records for $SHARDS shards"; exit 1; }
-          find "$d" -mindepth 2 -maxdepth 2 -path "$d/mutants-out-*/missed.txt" -exec cat {} + > "$RUNNER_TEMP/missed.txt"
-          if [ -s "$RUNNER_TEMP/missed.txt" ]; then
-            echo "### Missed mutants" >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/missed.txt" >> "$GITHUB_STEP_SUMMARY"
-            echo "missed mutants in the shards: see this job's summary"
-            exit 2
-          fi
+          [ ! -s "$RUNNER_TEMP/missed.txt" ] || { echo "missed mutants in the shards: see this job's summary"; exit 2; }
           echo "All $SHARDS shards passed; no mutant was missed." >> "$GITHUB_STEP_SUMMARY"

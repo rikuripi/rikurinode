@@ -909,6 +909,12 @@ class MutantsCollector(unittest.TestCase):
                 self.assertIn(MutantsVerdict.MISSED.strip(), self.summary)
                 self.assertIn("- missed: 1", self.summary)
 
+    def test_the_missed_list_is_shown_when_a_shard_failed(self):
+        # A shard fails on its own missed mutant, so the merged list must be
+        # shown before the check stops on the shards' result.
+        self.assertNotEqual(self.collect(result="failure", missed={6: MutantsVerdict.MISSED}), 0)
+        self.assertIn("### Missed mutants\n" + MutantsVerdict.MISSED, self.summary)
+
 
 class MutantsExclusions(unittest.TestCase):
     """control-plane/.cargo/mutants.toml skips exactly the four mutants no
