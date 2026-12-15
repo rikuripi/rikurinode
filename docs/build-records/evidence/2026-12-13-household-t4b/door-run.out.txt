@@ -1,0 +1,22 @@
+
+=== 23:43:14.415  unclaimed: rikuri.local at A
+rikuri.local: HTTP 421
+
+=== 23:43:14.439  claim A; then rikuri.local asked every 0.1 s for 10 s (only changes printed)
+claim: HTTP 201
+23:43:14.590 rikuri.local: HTTP 421
+23:43:17.305 rikuri.local: HTTP 200
+
+=== 23:43:30.414  another device claims the name (from 10.9.0.2); then rikuri.local every 0.1 s for 3 s
+sent: rikuri.local A 10.9.0.9
+23:43:30.480 rikuri.local: HTTP 421
+
+=== 23:43:34.272  stop A
+
+=== 23:43:37.290  A's log (rikuri.local lines)
+2026-12-13T23:43:11.469647Z  WARN rikuri_control::host_loop: rikuri.local problem=this node does not answer the name: this node has no owner and no household yet (no node ID)
+2026-12-13T23:43:16.469641Z  INFO rikuri_control::host_loop: rikuri.local: this node now claims the name; the front door opens once it is announced address=10.9.0.1
+2026-12-13T23:43:16.469691Z  INFO rikuri_control::host_loop: rikuri.local: the problem above is over
+2026-12-13T23:43:17.253029Z  INFO rikuri_control::host_loop: rikuri.local: announced; this node now answers the name and opens the front door
+2026-12-13T23:43:30.445136Z  INFO rikuri_control::host_loop: rikuri.local: the front door is shut
+2026-12-13T23:43:31.470335Z  WARN rikuri_control::host_loop: rikuri.local: another device answers the name; this node withdrew and does not rename

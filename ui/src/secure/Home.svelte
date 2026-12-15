@@ -111,6 +111,7 @@
       <section class="card" aria-labelledby="household-title">
         <h2 id="household-title">{t('home.household_title')}</h2>
         <p>{t('home.household')}</p>
+        <a class="action strong" href="/household">{t('home.household_link')}</a>
         <a class="action primary" href="/add-node">{t('home.add_link')}</a>
       </section>
       <section class="card">

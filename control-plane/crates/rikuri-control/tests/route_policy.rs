@@ -418,6 +418,7 @@ mod route_policy {
                 ("POST", "/api/household/join", Access::OwnerSteppedUp),
                 ("GET", "/api/household/join", Access::Owner),
                 ("POST", "/api/household/join/answer", Access::Owner),
+                ("GET", "/api/household", Access::Owner),
             ]
         );
     }

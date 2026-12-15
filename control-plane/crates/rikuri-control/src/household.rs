@@ -96,6 +96,14 @@ impl Registry {
         &self.me
     }
 
+    /// Every node as the registry lists it, this one included.
+    pub fn members(&self) -> Vec<Member> {
+        self.nodes
+            .iter()
+            .map(|(member, _)| member.clone())
+            .collect()
+    }
+
     /// The pinned key of `uuid`, if it is another node of the household and
     /// not removed.
     pub fn peer_key(&self, uuid: &str) -> Result<&[u8], NotAPeer> {
@@ -108,6 +116,20 @@ impl Registry {
             Some((member, _)) if member.pending => Err(NotAPeer::Pending),
             Some((_, key)) => Ok(key),
         }
+    }
+
+    /// The UUID of the other, current node (not this one, not removed, not
+    /// pending) whose pinned key is `key`.
+    pub fn peer_with_key(&self, key: &[u8]) -> Option<&str> {
+        self.nodes
+            .iter()
+            .find(|(member, pinned)| {
+                pinned.as_slice() == key
+                    && member.uuid != self.me
+                    && !member.removed
+                    && !member.pending
+            })
+            .map(|(member, _)| member.uuid.as_str())
     }
 }
 
