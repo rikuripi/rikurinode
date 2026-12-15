@@ -6,6 +6,7 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import type { ErrorReply } from '../src/generated/ErrorReply';
 import type { HubReport } from '../src/generated/HubReport';
+import type { HouseholdReport } from '../src/generated/HouseholdReport';
 import type { LastRestart } from '../src/generated/LastRestart';
 import type { NameSuggestion } from '../src/generated/NameSuggestion';
 import type { Renamed } from '../src/generated/Renamed';
@@ -1203,4 +1204,198 @@ test.describe('adding a node', () => {
       expect(errors).toEqual([]);
     });
   }
+});
+
+// Household task 4 (plan P3): /household, the household's front door and the
+// same page on every node. Record: docs/build-records/2026-12-13-household-t4b-election.md
+test.describe('the household', () => {
+  const SIGNED_IN = { 'GET /api/session': { status: 200, body: INFO } } as const;
+  const HOUSEHOLD: HouseholdReport = {
+    household: true,
+    hosting: true,
+    nodes: [
+      { name: 'rikuri01', joined: 1, state: 'here', heard_ago: null, hosting: true, page: 'https://rikuri01.local/' },
+      { name: 'rikuri02', joined: 2, state: 'running', heard_ago: 12, hosting: false, page: 'https://rikuri02.local/' },
+      { name: 'rikuri03', joined: 3, state: 'silent', heard_ago: 300, hosting: false, page: 'https://rikuri03.local/' },
+      { name: 'rikuri04', joined: 4, state: 'unheard', heard_ago: null, hosting: false, page: 'https://rikuri04.local/' },
+      { name: 'rikuri05', joined: 5, state: 'pending', heard_ago: null, hosting: false, page: 'https://rikuri05.local/' },
+    ],
+  };
+  const OK = { status: 200, body: HOUSEHOLD };
+  const reads = (seen: Request[], path: string) => seen.filter((r) => r.method() === 'GET' && new URL(r.url()).pathname === path);
+  const row = (page: Page, name: string) => page.locator(`li[data-node="${name}"]`);
+
+  test('the node\'s page links to it', async ({ page }) => {
+    await api(page, SIGNED_IN);
+    await page.goto('/home');
+    await expect(page.getByRole('link', { name: t('home.household_link') })).toHaveAttribute('href', '/household');
+  });
+
+  test('lists each node in words, which one answers at rikuri.local, and a link to each node\'s page', async ({ page }) => {
+    const errors = watchErrors(page);
+    await api(page, { ...SIGNED_IN, 'GET /api/household': OK });
+    await page.goto('/household');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('household.title'));
+    await expect(row(page, 'rikuri01')).toContainText(t('household.state.here'));
+    await expect(row(page, 'rikuri01')).toContainText(t('household.hosts'));
+    await expect(row(page, 'rikuri02')).toContainText(`${t('household.state.running')} ${t('household.ago').replace('{seconds}', '12')}`);
+    await expect(row(page, 'rikuri02')).not.toContainText(t('household.hosts'));
+    await expect(row(page, 'rikuri03')).toContainText(`${t('household.state.silent')} ${t('household.ago').replace('{seconds}', '300')}`);
+    await expect(row(page, 'rikuri04')).toContainText(t('household.state.unheard'));
+    await expect(row(page, 'rikuri05')).toContainText(t('household.state.pending'));
+    for (const n of [1, 2, 3, 4]) {
+      const name = `rikuri0${n}`;
+      const open = t('household.open').replace('{name}', name);
+      // This node's own row is the link to its page; every other node's is
+      // the link to that node's own sign-in page (owner, 2026-12-15).
+      if (n === 1) await expect(row(page, name).getByRole('link', { name: open })).toHaveAttribute('href', `https://${name}.local/`);
+      else await expect(row(page, name).getByRole('link', { name: open })).toHaveAttribute('href', `https://${name}.local/signin`);
+    }
+    // A node still being added has no page to open yet.
+    await expect(row(page, 'rikuri05').getByRole('link')).toHaveCount(0);
+    await expect(row(page, 'rikuri05').getByRole('button')).toHaveCount(0);
+    await expect(page.getByText(t('household.how'))).toBeVisible();
+    await expect(page.getByRole('link', { name: t('home.add_link') })).toHaveAttribute('href', '/add-node');
+    // Tasks 5 and 6 are not built: neither is offered.
+    await expect(page.getByText(/phone or computer|lost node/i)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('a node in no household says so and offers adding a node', async ({ page }) => {
+    await api(page, { ...SIGNED_IN, 'GET /api/household': { status: 200, body: { household: false, hosting: true, nodes: [] } } });
+    await page.goto('/household');
+    await expect(page.getByText(t('household.alone'))).toBeVisible();
+    await expect(page.getByRole('link', { name: t('home.add_link') })).toBeVisible();
+    await expect(page.locator('li[data-node]')).toHaveCount(0);
+  });
+
+  test('signed out: to sign-in', async ({ page }) => {
+    await api(page, { 'GET /api/session': { status: 401, body: refused('sign-in required') } });
+    await page.goto('/household');
+    await expect(page).toHaveURL(/\/signin$/);
+  });
+
+  test('signed out while it watches: to sign-in', async ({ page }) => {
+    await page.clock.install();
+    await api(page, { ...SIGNED_IN, 'GET /api/household': [OK, { status: 401, body: refused('sign-in required') }] });
+    await page.goto('/household');
+    await expect(row(page, 'rikuri01')).toBeVisible();
+    await page.clock.runFor(5000);
+    await expect(page).toHaveURL(/\/signin$/);
+  });
+
+  test('the name moves to another node: said, asked again, and the page reloads once that node answers', async ({ page }) => {
+    await page.clock.install();
+    const misdirected = { status: 421, body: refused('host is not this node') };
+    const seen = await api(page, { ...SIGNED_IN, 'GET /api/household': [OK, misdirected, misdirected, OK] });
+    await page.goto('/household');
+    await expect(row(page, 'rikuri01')).toBeVisible();
+    await page.clock.runFor(5000);
+    await expect(page.getByRole('alert')).toHaveText(t('household.moved'));
+    // The alert already says so: wait for the second try itself, then for
+    // the one after it, advancing the clock a second at a time.
+    const until = (n: number) =>
+      expect.poll(async () => {
+        await page.clock.runFor(1000);
+        return reads(seen, '/api/household').length;
+      }).toBeGreaterThanOrEqual(n);
+    await until(3);
+    await expect(page.getByRole('alert')).toHaveText(t('household.moved'));
+    expect(reads(seen, '/api/session')).toHaveLength(1);
+    await until(4);
+    // Reloaded: the session is read again, from whichever node answers now.
+    await expect.poll(() => reads(seen, '/api/session').length).toBe(2);
+    await expect(row(page, 'rikuri01')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('no node answers: said, asked again, and the page reloads once one answers', async ({ page }) => {
+    await page.clock.install();
+    const seen = await api(page, { ...SIGNED_IN, 'GET /api/household': [OK, 'offline', OK] });
+    await page.goto('/household');
+    await expect(row(page, 'rikuri01')).toBeVisible();
+    await page.clock.runFor(5000);
+    await expect(page.getByRole('alert')).toHaveText(t('household.away'));
+    await page.clock.runFor(5000);
+    await expect.poll(() => reads(seen, '/api/session').length).toBe(2);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('a refusal is said and never reloads the page', async ({ page }) => {
+    await page.clock.install();
+    // api.ts reads a 5xx as "unknown" (its body is never shown as the node's words).
+    const unserved = { status: 503, body: refused('this node does not serve the household') };
+    const seen = await api(page, { ...SIGNED_IN, 'GET /api/household': [unserved, OK] });
+    await page.goto('/household');
+    await expect(page.getByRole('alert')).toHaveText(`${t('household.unread')} ${t('form.unknown')}`);
+    await page.clock.runFor(5000);
+    await expect(row(page, 'rikuri01')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(reads(seen, '/api/session')).toHaveLength(1);
+  });
+
+  for (const [why, body] of [
+    ['an unknown state', { ...HOUSEHOLD, nodes: [{ ...HOUSEHOLD.nodes[0], state: 'up' }] }],
+    ['a page that is not the node\'s', { ...HOUSEHOLD, nodes: [{ ...HOUSEHOLD.nodes[1], page: 'https://evil.example/' }] }],
+    ['an extra field', { ...HOUSEHOLD, remove: true }],
+    ['nodes without a household', { ...HOUSEHOLD, household: false }],
+    ['a negative time', { ...HOUSEHOLD, nodes: [{ ...HOUSEHOLD.nodes[1], heard_ago: -1 }] }],
+  ] as const) {
+    test(`a reply it cannot read (${why}) lists nothing`, async ({ page }) => {
+      await api(page, { ...SIGNED_IN, 'GET /api/household': { status: 200, body } });
+      await page.goto('/household');
+      await expect(page.getByRole('alert')).toHaveText(`${t('household.unread')} ${t('form.unknown')}`);
+      await expect(page.locator('li[data-node]')).toHaveCount(0);
+    });
+  }
+
+  // Owner 2026-12-15: no node signs the owner in on another's word. Each
+  // other node's "Open" is a plain link to its own sign-in page, whether or
+  // not this node hosts rikuri.local, and nothing is asked of this node.
+  for (const hosting of [true, false]) {
+    test(`hosting ${hosting}: another node's "Open" goes to its own sign-in page`, async ({ page }) => {
+      const seen = await api(page, { ...SIGNED_IN, 'GET /api/household': { status: 200, body: { ...HOUSEHOLD, hosting } } });
+      let there = '';
+      await page.route('https://rikuri02.local/**', (route) => {
+        there = route.request().url();
+        return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>rikuri02</p>' });
+      });
+      await page.goto('/household');
+      await expect(page.getByText(t('household.signin_each'))).toBeVisible();
+      for (const n of [2, 3, 4]) {
+        const name = `rikuri0${n}`;
+        await expect(row(page, name).getByRole('link', { name: t('household.open').replace('{name}', name) })).toHaveAttribute('href', `https://${name}.local/signin`);
+      }
+      await expect(page.getByRole('button')).toHaveCount(0);
+      await row(page, 'rikuri02').getByRole('link').click();
+      await expect(page).toHaveURL('https://rikuri02.local/signin');
+      expect(there).toBe('https://rikuri02.local/signin');
+      // Only reads: nothing was sent to sign in anywhere.
+      expect(seen.filter((r) => r.method() !== 'GET')).toHaveLength(0);
+    });
+  }
+
+  test('/household fits, with every control at least 44 px, under the node\'s CSP', async ({ page }) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { __violations: string[] }).__violations = seen;
+      document.addEventListener('securitypolicyviolation', (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const errors = watchErrors(page);
+    await api(page, { ...SIGNED_IN, 'GET /api/household': OK });
+    await page.goto('/household');
+    await expect(row(page, 'rikuri05')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, 'no sideways scroll').toBeLessThanOrEqual(0);
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll('a[href], button, input')]
+        .filter((el) => (el as HTMLElement).offsetParent !== null)
+        .map((el) => ({ text: el.textContent?.trim() || el.id, box: el.getBoundingClientRect() }))
+        .filter(({ box }) => box.height < 44 || box.width < 44)
+        .map(({ text }) => text),
+    );
+    expect(small, 'every control at least 44 px').toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });

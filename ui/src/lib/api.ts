@@ -7,6 +7,9 @@ import type { ClaimRequest } from '../generated/ClaimRequest';
 import type { ErrorReply } from '../generated/ErrorReply';
 import type { HubReport } from '../generated/HubReport';
 import type { HubStep } from '../generated/HubStep';
+import type { HouseholdNode } from '../generated/HouseholdNode';
+import type { HouseholdReport } from '../generated/HouseholdReport';
+import type { NodeState } from '../generated/NodeState';
 import type { JoinAnswer } from '../generated/JoinAnswer';
 import type { JoinReport } from '../generated/JoinReport';
 import type { JoinStart } from '../generated/JoinStart';
@@ -141,6 +144,37 @@ export function readSession(): Promise<Outcome<SessionInfo>> {
 /** What setup still needs: ok, refused 401 (signed out), or another outcome. */
 export function readHub(): Promise<Outcome<HubReport>> {
   return call('GET', '/api/hub', 200, parseHub);
+}
+
+// Household task 4 (P3): front_page.rs's closed set.
+const NODE_STATES: readonly NodeState[] = ['here', 'running', 'silent', 'unheard', 'pending'];
+
+/** The household exactly as the node writes it, or null: a node with a
+ *  state this page does not know, a page that is not its own name's, or any
+ *  extra field makes the whole reply unreadable, never a guess. */
+export function parseHousehold(value: unknown): HouseholdReport | null {
+  const v = record(value);
+  if (!v || Object.keys(v).length !== 3) return null;
+  const { household, hosting, nodes } = v;
+  if (typeof household !== 'boolean' || typeof hosting !== 'boolean' || !Array.isArray(nodes)) return null;
+  if (!household && nodes.length !== 0) return null;
+  const read: HouseholdNode[] = [];
+  for (const item of nodes) {
+    const n = record(item);
+    if (!n || Object.keys(n).length !== 6) return null;
+    const { name, joined, state, heard_ago, hosting: hosts, page } = n;
+    if (typeof name !== 'string' || nodeName(name) !== name) return null;
+    if (!Number.isInteger(joined) || (joined as number) < 1) return null;
+    if (!(NODE_STATES as readonly unknown[]).includes(state)) return null;
+    if (heard_ago !== null && !(Number.isInteger(heard_ago) && (heard_ago as number) >= 0)) return null;
+    if (typeof hosts !== 'boolean' || page !== `https://${name}.local/`) return null;
+    read.push({ name, joined: joined as number, state: state as NodeState, heard_ago: heard_ago as number | null, hosting: hosts, page });
+  }
+  return { household, hosting, nodes: read };
+}
+
+export function readHousehold(): Promise<Outcome<HouseholdReport>> {
+  return call('GET', '/api/household', 200, parseHousehold);
 }
 
 export function signOut(csrf: string): Promise<Outcome<true>> {

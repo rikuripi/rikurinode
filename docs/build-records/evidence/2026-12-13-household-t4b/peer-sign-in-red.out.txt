@@ -1,0 +1,25 @@
+# red at ecb6d5f + tests/peer_sign_in.rs; command: scripts/quality/safe-run.sh scripts/cargo.sh test --locked --offline --manifest-path control-plane/Cargo.toml -p rikuri-control --test peer_sign_in (exit 101)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.31s
+     Running tests/peer_sign_in.rs (control-plane/target/debug/deps/peer_sign_in-c78c986b16dff851)
+
+running 1 test
+test tests::a_peer_signed_ticket_opens_no_session_on_any_sign_in_path ... FAILED
+
+failures:
+
+---- tests::a_peer_signed_ticket_opens_no_session_on_any_sign_in_path stdout ----
+
+thread 'tests::a_peer_signed_ticket_opens_no_session_on_any_sign_in_path' (282) panicked at crates/rikuri-control/tests/peer_sign_in.rs:111:9:
+assertion `left == right` failed: {"csrf_token":"9ab907669ee2564dee8d856235c9c7f72a4cf51a7788d65312064e1a3e9fbcdf","issued_unix":1797354165,"expires_unix":1799946165}
+  left: 201
+ right: 404
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::a_peer_signed_ticket_opens_no_session_on_any_sign_in_path
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+error: test failed, to rerun pass `-p rikuri-control --test peer_sign_in`
+safe-run: no live node containers found here; the start-time check had nothing to compare

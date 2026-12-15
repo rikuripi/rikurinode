@@ -1,0 +1,26 @@
+# signin-run.sh at c3a6ed5's code (binary built by the local full gate), run as: unshare -Urnm --propagation private bash signin-run.sh (exit 0)
+
+=== 17:17:56  claim A
+claim: HTTP 201
+
+=== 17:17:56  the removed ticket exchange: POST /api/session/ticket (status, any Set-Cookie)
+HTTP 404
+set-cookie lines: 0
+
+=== 17:17:56  the removed ticket issuance: POST /api/household/ticket
+HTTP 404
+
+=== 17:17:56  the removed landing page: GET /ticket
+HTTP 404
+
+=== 17:17:56  each node asks for the password itself: POST /api/session with it
+HTTP 201
+set-cookie lines: 1
+
+=== 17:17:56  the sign-in page another node's Open leads to: GET /signin
+HTTP 200
+
+=== 17:17:56  stop A
+
+=== 17:17:58  A's log (ticket, sign-in and route lines)
+2026-12-15T17:17:56.844545Z  INFO rikuri_control::http: owner signed in peer=private

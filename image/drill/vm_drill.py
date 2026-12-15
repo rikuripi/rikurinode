@@ -892,6 +892,58 @@ LOOKUP_UNUSED = (_AS_USER % ("nobody", "nobody")
                  " 2>&1; echo \"exit=$?\"")
 ALREADY_NAMED = "the node already has a name"
 
+# Household task 4, part (g) (docs/build-records/2026-12-13-household-t4b-election.md;
+# option B, P8): once claimed, the node is a household of one and its own
+# responder answers rikuri.local beside systemd-resolved, which holds 5353 too.
+# Asked from the node itself by multicast from an ephemeral port (a legacy
+# query, RFC 6762 §6.7): the responder answers it by unicast, so the answer
+# does not depend on resolved taking a response from its own machine.
+MDNS_ASK_PY = r'''
+import socket, struct, sys
+q = struct.pack(">HHHHHH", 0x1234, 0, 1, 0, 0, 0)
+for label in ("rikuri", "local"):
+    q += bytes([len(label)]) + label.encode()
+q += b"\x00" + struct.pack(">HH", 1, 1)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+# Out by the node's own address: the VM has no default route at this step.
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(sys.argv[1]))
+s.settimeout(3.0)
+s.sendto(q, ("224.0.0.251", 5353))
+got = False
+try:
+    while True:
+        data, src = s.recvfrom(9000)
+        if data[:2] == b"\x12\x34" and struct.unpack(">H", data[6:8])[0] >= 1:
+            print("answer from %s: rikuri.local A %s" % (src[0], socket.inet_ntoa(data[-4:])))
+            got = True
+except socket.timeout:
+    pass
+if not got:
+    print("no answer for rikuri.local")
+'''
+MDNS_ASK = ("A=$(%s); echo %s | base64 -d | python3 -I - \"${A%%/*}\" 2>&1; echo \"exit=$?\""
+            % (GUEST_ADDRESS, base64.b64encode(MDNS_ASK_PY.encode()).decode()))
+RESOLVED_ACTIVE = "systemctl is-active systemd-resolved.service"
+# The service's own lines about the name, for the case's detail (this boot).
+FRONT_DOOR_LOG = ("journalctl -b -u rikuri-control-plane.service --no-pager -o cat"
+                  " | grep -E 'rikuri\\.local(: | problem=)' | tail -n 5")
+# Asked for at least a minute: host_loop looks for an address every TICK (5 s),
+# then probes the name for about 1 s.
+FRONT_DOOR_TRIES = 13
+
+
+def mdns_answers(text: str) -> list:
+    """The addresses the ask printed for rikuri.local, in order."""
+    return [m.group(1) for m in re.finditer(r"^answer from \S+: rikuri\.local A (\d{1,3}(?:\.\d{1,3}){3})$",
+                                            text or "", re.M)]
+
+
+def front_door_answered(answers: list, guest, resolved: str) -> bool:
+    """rikuri.local answered, only with the node's own address, and resolved still running."""
+    return bool(answers) and guest is not None and all(a == guest for a in answers) \
+        and (resolved or "").strip() == "active"
+
 
 def again_refused(status, body: bytes) -> bool:
     """A second rename refused as the node words it: 409, the node's error."""
@@ -1202,6 +1254,8 @@ EXPECTED = frozenset({"first boot", "no shell login by default",
                       "the owner renames the node, and no other user can",
                       "the new name only, at once and with no restart",
                       "the new name only, after a restart",
+                      # docs/build-records/2026-12-13-household-t4b-election.md (option B):
+                      "the claimed node answers rikuri.local beside systemd-resolved",
                       # 5c.4b-2:
                       "the node suggests the first free name",
                       "a named node is not renamed again",
@@ -1984,6 +2038,33 @@ class Drill:
         restarted = main_pid(run_restarted) is not None and main_pid(run_restarted) != main_pid(run_after)
         detail += "; the service %s -> %s" % ("; ".join(run_after.split()), "; ".join(run_restarted.split()))
         self.check("the new name only, after a restart", served and restarted, detail)
+        lines.append(detail)
+
+        # Household task 4 (option B): the claimed node answers rikuri.local
+        # itself, beside resolved, after the restart above too. The VM has no
+        # default route at this step, so the daemon finds no LAN address and
+        # rightly does not host (CI run 49163818510). As the address case does,
+        # the drill adds a temporary route for the asks and removes it after
+        # (owner 2026-12-13, option 1); the node's code is unchanged.
+        guest = guest_address(self.vm(GUEST_ADDRESS, check=False))
+        asked = ""
+        self.vm(PROBE_ROUTE_ADD, check=False)
+        try:
+            for attempt in range(FRONT_DOOR_TRIES):
+                if attempt:
+                    time.sleep(self.rename_pause)
+                asked = self.vm(MDNS_ASK, check=False) or ""
+                if mdns_answers(asked):
+                    break
+        finally:
+            self.vm(PROBE_ROUTE_DEL, check=False)
+        resolved = self.vm(RESOLVED_ACTIVE, check=False) or ""
+        logged = self.vm(FRONT_DOOR_LOG, check=False) or ""
+        detail = ("asked rikuri.local A from the node: %r; the node's address %s; systemd-resolved %r;"
+                  " the service logged: %r") % (
+            " ".join(asked.split())[:400], guest, resolved.strip(), " | ".join(logged.splitlines())[:1200])
+        self.check("the claimed node answers rikuri.local beside systemd-resolved",
+                   front_door_answered(mdns_answers(asked), guest, resolved), detail)
         lines.append(detail)
         self.keep("05-rename.out", "\n".join(lines) + "\n")
 
