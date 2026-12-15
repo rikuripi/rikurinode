@@ -58,7 +58,7 @@ def block(text, key):
 SHARDS = 8   # mutants.yml's shard count (docs/build-records/2026-12-15-mutants-shards.md)
 
 
-def job(text, name):
+def job_lines(text, name):
     """The lines of job `name` under `jobs:`, stripped, without comments or blanks."""
     lines, inside = [], False
     for line in text.splitlines():
@@ -670,11 +670,14 @@ class Mutants(unittest.TestCase):
 
     def steps(self):
         """Each step under `steps:`, as its stripped lines without comments or blanks."""
-        out = []
+        out, inside = [], False
         for line in self.text.splitlines():
             if re.match(r"^      - ", line):
                 out.append([])
-            if out and line.strip() and not line.strip().startswith("#"):
+                inside = True
+            elif re.match(r"^ {0,5}\S", line):
+                inside = False   # the job's end: the next job's keys are not a step's
+            if inside and line.strip() and not line.strip().startswith("#"):
                 out[-1].append(re.sub(r"\s+#.*$", "", line.strip()))
         return out
 
@@ -709,14 +712,14 @@ class Mutants(unittest.TestCase):
         self.assertEqual(reporting, ["- name: What was missed, or timed out", "- name: Keep mutants.out"])
         # The third is the collecting job's own: it reports even when a shard
         # failed, was cancelled or timed out, and then it fails.
-        self.assertEqual(job(self.text, "mutants")[:4],
+        self.assertEqual(job_lines(self.text, "mutants")[:4],
                          ["name: Rust mutants (changed lines)", "needs: shard", "if: always()",
                           "runs-on: ubuntu-24.04"])
 
     def test_the_shards_are_exactly_0_to_n_minus_1_of_n(self):
         # A matrix one short of the denominator would skip a shard's mutants
         # with every job green (cargo-mutants book, "Consistency across shards").
-        shard = job(self.text, "shard")
+        shard = job_lines(self.text, "shard")
         self.assertIn("name: Rust mutants shard ${{ matrix.shard }}/%d" % SHARDS, shard)
         self.assertIn("fail-fast: false", shard)
         self.assertIn("shard: [%s]" % ", ".join(str(k) for k in range(SHARDS)), shard)
@@ -731,8 +734,10 @@ class Mutants(unittest.TestCase):
         self.assertEqual(limits, [60, 15])
 
     def test_the_collector_needs_every_record_and_reads_every_list(self):
-        collect = job(self.text, "mutants")
-        self.assertIn("uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", collect)
+        collect = job_lines(self.text, "mutants")
+        self.assertIn("uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", collect)
+        self.assertIn("uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
+                      self.lines)
         self.assertIn("pattern: mutants-*", collect)
         self.assertIn("path: ${{ runner.temp }}/shards", collect)
         self.assertIn("SHARDS_RESULT: ${{ needs.shard.result }}", collect)
@@ -884,6 +889,15 @@ class MutantsCollector(unittest.TestCase):
         records = {k: "%d/%d\n" % (k, SHARDS) for k in range(SHARDS)}
         records[3] = "3/%d\n" % (SHARDS - 1)
         self.assertNotEqual(self.collect(records=records), 0)
+
+    def test_the_first_or_last_shard_holding_another_shards_record_fails(self):
+        # Eight records, but one shard's is a copy of another's: that shard's
+        # own pass is not proven (hand mutants M3, M4 of the record loop).
+        for k, other in ((0, 1), (SHARDS - 1, 0)):
+            with self.subTest(k=k):
+                records = {j: "%d/%d\n" % (j, SHARDS) for j in range(SHARDS)}
+                records[k] = "%d/%d\n" % (other, SHARDS)
+                self.assertNotEqual(self.collect(records=records), 0)
 
     def test_a_record_of_an_extra_shard_fails(self):
         self.assertNotEqual(self.collect(extra={SHARDS: "%d/%d\n" % (SHARDS, SHARDS + 1)}), 0)

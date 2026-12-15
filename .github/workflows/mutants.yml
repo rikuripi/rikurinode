@@ -13,8 +13,15 @@ name: Rust mutants
 # timeout, which makes cargo-mutants exit 3. An exclusion, when one is
 # ever needed, goes only in control-plane/.cargo/mutants.toml, each with
 # its reason.
+# The mutants run in 8 shards (cargo-mutants' --shard k/8, round-robin; every
+# shard with the same arguments and diff), so a large change finishes: #223's
+# 323 mutants took 143 minutes in one job. The job named "Rust mutants
+# (changed lines)" collects them: it passes only if every shard succeeded,
+# left its own pass record, and none listed a missed mutant. A failed,
+# cancelled or timed-out shard fails it.
 # Records: docs/build-records/2026-11-06-ci-cargo-mutants.md,
-# docs/build-records/2026-11-13-mutants-exit3.md
+# docs/build-records/2026-11-13-mutants-exit3.md,
+# docs/build-records/2026-12-15-mutants-shards.md
 
 on:
   pull_request:
@@ -37,10 +44,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  mutants:
-    name: Rust mutants (changed lines)
+  shard:
+    name: Rust mutants shard ${{ matrix.shard }}/8
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 60
+    strategy:
+      # Every shard runs to its own end, so each one's result is seen.
+      fail-fast: false
+      matrix:
+        # Exactly 0 to 7 of 8: one short would skip a shard's mutants unseen.
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
       # rust-toolchain.toml's: the copy of control-plane/ that cargo-mutants builds has no such file.
       RUSTUP_TOOLCHAIN: "1.98.1"
@@ -82,9 +95,10 @@ jobs:
         env:
           SAFE_RUN_ALLOW_NO_NAMESPACE: "1"
           CARGO_NET_OFFLINE: "true"
+          SHARD: "${{ matrix.shard }}/8"
         run: |
           rc=0
-          scripts/quality/safe-run.sh scripts/cargo.sh mutants --dir control-plane --in-diff "$RUNNER_TEMP/changes.diff" --output "$RUNNER_TEMP" --cargo-arg=--locked --test-workspace=true --timeout 600 --no-shuffle || rc=$?
+          scripts/quality/safe-run.sh scripts/cargo.sh mutants --dir control-plane --in-diff "$RUNNER_TEMP/changes.diff" --output "$RUNNER_TEMP" --cargo-arg=--locked --test-workspace=true --timeout 600 --no-shuffle --shard "$SHARD" --sharding round-robin || rc=$?
           case "$rc" in
             0|3) ;;
             *) echo "cargo-mutants exited $rc: missed mutants (2) or an error"; exit "$rc" ;;
@@ -95,6 +109,9 @@ jobs:
           missed="$RUNNER_TEMP/mutants.out/missed.txt"
           [ -f "$missed" ] || [ "$rc" = 0 ] || { echo "cargo-mutants exited $rc but wrote no missed.txt"; exit 1; }
           [ ! -s "$missed" ] || { echo "cargo-mutants exited $rc with missed mutants: see missed.txt"; exit 2; }
+          # Reached only when this shard passed: the collector requires one per shard.
+          mkdir -p "$RUNNER_TEMP/shard-passed"
+          echo "$SHARD" > "$RUNNER_TEMP/shard-passed/shard.txt"
       - name: What was missed, or timed out
         if: always()
         run: |
@@ -114,7 +131,50 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-out
+          name: mutants-out-${{ matrix.shard }}
           path: ${{ runner.temp }}/mutants.out
           if-no-files-found: ignore
           retention-days: 30
+      - name: Keep this shard's pass record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-passed-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-passed
+          if-no-files-found: error
+          retention-days: 30
+
+  mutants:
+    name: Rust mutants (changed lines)
+    needs: shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Collect the shards' artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-*
+          path: ${{ runner.temp }}/shards
+      - name: Every shard ran and passed, and none missed a mutant
+        env:
+          SHARDS_RESULT: ${{ needs.shard.result }}
+          SHARDS: "8"
+        run: |
+          d="$RUNNER_TEMP/shards"
+          for kind in caught missed timeout unviable; do
+            echo "- $kind: $(find "$d" -mindepth 2 -maxdepth 2 -path "$d/mutants-out-*/$kind.txt" -exec cat {} + | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          [ "$SHARDS_RESULT" = success ] || { echo "the shards ended '$SHARDS_RESULT': a failed, cancelled or timed-out shard fails this check"; exit 1; }
+          for k in $(seq 0 $((SHARDS - 1))); do
+            [ "$(cat "$d/mutants-passed-$k/shard.txt")" = "$k/$SHARDS" ] || { echo "shard $k/$SHARDS left no pass record"; exit 1; }
+          done
+          records=$(find "$d" -mindepth 2 -maxdepth 2 -path "$d/mutants-passed-*/shard.txt" | wc -l)
+          [ "$records" = "$SHARDS" ] || { echo "$records pass records for $SHARDS shards"; exit 1; }
+          find "$d" -mindepth 2 -maxdepth 2 -path "$d/mutants-out-*/missed.txt" -exec cat {} + > "$RUNNER_TEMP/missed.txt"
+          if [ -s "$RUNNER_TEMP/missed.txt" ]; then
+            echo "### Missed mutants" >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/missed.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo "missed mutants in the shards: see this job's summary"
+            exit 2
+          fi
+          echo "All $SHARDS shards passed; no mutant was missed." >> "$GITHUB_STEP_SUMMARY"
