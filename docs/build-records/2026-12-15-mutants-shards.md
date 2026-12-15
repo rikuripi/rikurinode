@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `ci/mutants-shard` (worktree `~/wt/rikurinode-mutants-shard`) |
 | **Commits** | fd7e539 (red tests), 7448cbc (workflow), 4c08d2b (collector repair, repair cycle 1 of 2), then this record |
-| **Status** | READY FOR REVIEW (draft PR #225; the owner merges) |
+| **Status** | VERIFIED (verifier PASS, round 1); awaiting the owner's merge of PR #225 (high-risk) |
 | **Change type** | ops (CI workflow) |
 
 ## Task Contract
@@ -140,12 +140,18 @@
 
 ## 4. Verify
 
-- [x] Tests: `test_workflows.py` 108 tests with `test_osv_audit.py`, OK.
+- [x] Tests: `test_workflows.py` with `test_osv_audit.py`: 108 tests OK at
+      7448cbc, 110 tests OK after the collector repair (evidence log).
 - [x] Watched it work: the proof run on #223's diff (below) and PR #225's own
       run (nothing to mutate: 8 shards pass in about 30 s, collector passes).
 - [x] Regression guard fails on the old code: the red run (21 failures).
-- [ ] Independent verification: the conductor runs the verifier at the PR
-      head (the builder never grades its own work).
+- [x] Independent verification: verifier PASS, round 1 of 2, at 3f40267
+      (openai-codex/gpt-5.6-sol; report
+      `~/reviews/rikurinode/pr225-3f40267d0-r1.md`): no Important finding;
+      its own full gate run exited 0 (all 11 steps). Nit N1 (this list said
+      108 tests; the repaired head has 110): fixed in this record. The new
+      pinned `actions/download-artifact` remains the owner's decision (please
+      confirm, above). Rounds used: 1 of 2 review, 1 of 2 repair.
 
 ## 5. Close Out
 
@@ -161,8 +167,8 @@
 
 ## Skipped items
 
-- Independent verification: pending; the conductor runs it after this
-  handoff.
+- None. The `Independent verifier` status is carried to the final head
+  (record-only commits after the PASS) by `verifier-status.py carry`.
 
 ## Evidence log
 
