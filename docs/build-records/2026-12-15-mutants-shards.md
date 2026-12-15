@@ -5,8 +5,8 @@
 | **Date** | 2026-12-15 |
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `ci/mutants-shard` (worktree `~/wt/rikurinode-mutants-shard`) |
-| **Commits** | red tests, then the workflow (filled at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | fd7e539 (red tests), 7448cbc (workflow), 4c08d2b (collector repair, repair cycle 1 of 2), then this record |
+| **Status** | READY FOR REVIEW (draft PR #225; the owner merges) |
 | **Change type** | ops (CI workflow) |
 
 ## Task Contract
@@ -154,8 +154,10 @@
 - [x] Knowledge layer: the workflow's header and BUILD-PROCEDURE's line on
       the Rust mutants workflow stay true (the check keeps its name and its
       "any missed mutant fails it"); no help page or runbook describes it.
-- [x] Scrap sweep: the proof branch `ci/mutants-shard-proof-223` and its
-      worktree are this task's and are removed after the run (below).
+- [x] Scrap sweep: the proof branch `ci/mutants-shard-proof-223` was
+      deleted on GitHub and its worktree removed; its local branch ref in
+      `~/rikurinode` remains (a force delete needs approval this unattended
+      session does not have); the conductor's sweep or the owner may drop it.
 
 ## Skipped items
 
@@ -188,6 +190,14 @@ M8 missed list not read: CAUGHT          M16 shard limit 150: CAUGHT
 (*) survived the first batch (the record count alone caught a missing
 record); test_the_first_or_last_shard_holding_another_shards_record_fails
 added; second batch: 16/16 caught.
+After the collector's repair (4c08d2b), M7 rewritten for the new line and
+M17 added ("missed list not shown": the summary's `cat` replaced by `true`):
+third batch 17/17 caught; tests: Ran 110 tests, OK.
+
+# Local full gate at 4c08d2b (after the collector's repair)
+$ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh; echo "exit=$?"
+full-gate: all 11 steps passed
+exit=0
 
 # Local full gate at 7448cbc (this server: no live node, Docker via the repo's scripts)
 $ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh
@@ -241,4 +251,30 @@ mutants are the same in both runs.
 # PR #225's own run (no control-plane change: nothing to mutate)
 Rust mutants shard 0/8 .. 7/8   pass  29-36 s each
 Rust mutants (changed lines)    pass  7 s
+
+# Proof run 2: run 49653798143, the same as run 1 with the repaired
+# collector (proof branch commit 3724c47 = dac0ada + this branch's mutants.yml at 4c08d2b)
+job                          result   start     end       minutes
+Rust mutants shard 0/8       failure  21:38:37  21:57:49  19.2
+Rust mutants shard 1/8       failure  21:38:37  22:03:57  25.3
+Rust mutants shard 2/8       success  21:38:37  21:57:06  18.5
+Rust mutants shard 3/8       failure  21:38:37  21:56:32  17.9
+Rust mutants shard 4/8       failure  21:38:37  22:01:30  22.9
+Rust mutants shard 5/8       failure  21:38:37  21:58:36  20.0
+Rust mutants shard 6/8       failure  21:38:37  22:00:11  21.6
+Rust mutants shard 7/8       failure  21:38:37  22:01:09  22.5
+Rust mutants (changed lines) failure  22:04:00  22:04:11   0.2
+whole run: 26 minutes; slowest shard 25.3 of its 60 minutes
+missed: 18, and
+$ diff old-missed.txt proof2-missed.txt   (unsharded run 49600627639 vs this run)
+(no output: the same 18 missed mutants; responder.rs:171:35 `+ with -`
+missed this time, caught in run 1: that test's kill is not deterministic)
+collector's log:
+the shards ended 'failure': a failed, cancelled or timed-out shard fails this check
+##[error]Process completed with exit code 1.
+artifacts: mutants-out-0..7, mutants-passed-2 only
 ```
+
+Note for #223 (not this task's work, reported, not acted on): at #223's
+current code (dac0ada, same control-plane as 927154a) both the unsharded run
+and both sharded runs report 17 or 18 missed mutants.
