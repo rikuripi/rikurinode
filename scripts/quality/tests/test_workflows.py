@@ -55,6 +55,38 @@ def block(text, key):
     return lines
 
 
+SHARDS = 8   # mutants.yml's shard count (docs/build-records/2026-12-15-mutants-shards.md)
+
+
+def job_lines(text, name):
+    """The lines of job `name` under `jobs:`, stripped, without comments or blanks."""
+    lines, inside = [], False
+    for line in text.splitlines():
+        if re.match(r"^  [A-Za-z_-]+:", line):
+            inside = line == "  %s:" % name
+            continue
+        if re.match(r"^[A-Za-z_]+:", line):
+            inside = False
+        if inside and line.strip() and not line.strip().startswith("#"):
+            lines.append(re.sub(r"\s+#.*$", "", line.strip()))
+    return lines
+
+
+def step_script(test, name):
+    """The `run: |` body of mutants.yml's one step named `name`, as bash gets it."""
+    lines = read(MUTANTS).splitlines()
+    start = [i for i, line in enumerate(lines) if line.strip() == name]
+    test.assertEqual(len(start), 1)
+    run = next(i for i in range(start[0], len(lines)) if lines[i].strip() == "run: |")
+    indent = len(lines[run]) - len(lines[run].lstrip())
+    body = []
+    for line in lines[run + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line.strip())
+    return "\n".join(body) + "\n"
+
+
 def cargo_deny_lines(text):
     """The install lines that name the cargo-deny archive and its checksum (not the other tools')."""
     return [line.strip() for line in text.splitlines()
@@ -618,7 +650,8 @@ class Mutants(unittest.TestCase):
         fetch = "scripts/cargo.sh fetch --locked --manifest-path control-plane/Cargo.toml"
         run = ('scripts/quality/safe-run.sh scripts/cargo.sh mutants --dir control-plane '
                '--in-diff "$RUNNER_TEMP/changes.diff" --output "$RUNNER_TEMP" --cargo-arg=--locked'
-               ' --test-workspace=true --timeout 600 --no-shuffle || rc=$?')
+               ' --test-workspace=true --timeout 600 --no-shuffle'
+               ' --shard "$SHARD" --sharding round-robin || rc=$?')
         self.assertIn(fetch, self.lines)
         self.assertIn(run, self.lines)
         self.assertLess(self.text.index(fetch), self.text.index(run))
@@ -637,11 +670,14 @@ class Mutants(unittest.TestCase):
 
     def steps(self):
         """Each step under `steps:`, as its stripped lines without comments or blanks."""
-        out = []
+        out, inside = [], False
         for line in self.text.splitlines():
             if re.match(r"^      - ", line):
                 out.append([])
-            if out and line.strip() and not line.strip().startswith("#"):
+                inside = True
+            elif re.match(r"^ {0,5}\S", line):
+                inside = False   # the job's end: the next job's keys are not a step's
+            if inside and line.strip() and not line.strip().startswith("#"):
                 out[-1].append(re.sub(r"\s+#.*$", "", line.strip()))
         return out
 
@@ -653,24 +689,62 @@ class Mutants(unittest.TestCase):
             "env:",
             'SAFE_RUN_ALLOW_NO_NAMESPACE: "1"',
             'CARGO_NET_OFFLINE: "true"',
+            'SHARD: "${{ matrix.shard }}/%d"' % SHARDS,
             "run: |",
             "rc=0",
             'scripts/quality/safe-run.sh scripts/cargo.sh mutants --dir control-plane --in-diff '
             '"$RUNNER_TEMP/changes.diff" --output "$RUNNER_TEMP" --cargo-arg=--locked '
-            '--test-workspace=true --timeout 600 --no-shuffle || rc=$?',
+            '--test-workspace=true --timeout 600 --no-shuffle --shard "$SHARD" --sharding round-robin || rc=$?',
             'case "$rc" in',
             "0|3) ;;",
             '*) echo "cargo-mutants exited $rc: missed mutants (2) or an error"; exit "$rc" ;;',
             "esac",
             'missed="$RUNNER_TEMP/mutants.out/missed.txt"',
             '[ -f "$missed" ] || [ "$rc" = 0 ] || { echo "cargo-mutants exited $rc but wrote no missed.txt"; exit 1; }',
-            '[ ! -s "$missed" ] || { echo "cargo-mutants exited $rc with missed mutants: see missed.txt"; exit 2; }']])
+            '[ ! -s "$missed" ] || { echo "cargo-mutants exited $rc with missed mutants: see missed.txt"; exit 2; }',
+            'mkdir -p "$RUNNER_TEMP/shard-passed"',
+            'echo "$SHARD" > "$RUNNER_TEMP/shard-passed/shard.txt"']])
 
-    def test_only_the_two_reports_have_a_condition(self):
+    def test_only_the_reports_and_the_collector_have_a_condition(self):
         conditions = [line for line in self.lines if line.startswith("if:")]
-        self.assertEqual(conditions, ["if: always()", "if: always()"])
+        self.assertEqual(conditions, ["if: always()"] * 3)
         reporting = [st[0] for st in self.steps() if "if: always()" in st]
         self.assertEqual(reporting, ["- name: What was missed, or timed out", "- name: Keep mutants.out"])
+        # The third is the collecting job's own: it reports even when a shard
+        # failed, was cancelled or timed out, and then it fails.
+        self.assertEqual(job_lines(self.text, "mutants")[:4],
+                         ["name: Rust mutants (changed lines)", "needs: shard", "if: always()",
+                          "runs-on: ubuntu-24.04"])
+
+    def test_the_shards_are_exactly_0_to_n_minus_1_of_n(self):
+        # A matrix one short of the denominator would skip a shard's mutants
+        # with every job green (cargo-mutants book, "Consistency across shards").
+        shard = job_lines(self.text, "shard")
+        self.assertIn("name: Rust mutants shard ${{ matrix.shard }}/%d" % SHARDS, shard)
+        self.assertIn("fail-fast: false", shard)
+        self.assertIn("shard: [%s]" % ", ".join(str(k) for k in range(SHARDS)), shard)
+        self.assertEqual(len([line for line in shard if line.startswith("shard: [")]), 1)
+        self.assertEqual(re.findall(r"\}\}/(\d+)", " ".join(line for line in self.lines if "matrix.shard" in line)),
+                         [str(SHARDS)] * 2)
+        self.assertNotIn("max-parallel", self.text)
+
+    def test_each_shard_stays_well_under_the_old_limit(self):
+        # #223's 323 mutants took 143 minutes in one job; 1/8 of them is ~20.
+        limits = [int(m) for m in re.findall(r"^\s*timeout-minutes: (\d+)$", self.text, re.M)]
+        self.assertEqual(limits, [60, 15])
+
+    def test_the_collector_needs_every_record_and_reads_every_list(self):
+        collect = job_lines(self.text, "mutants")
+        self.assertIn("uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", collect)
+        self.assertIn("uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
+                      self.lines)
+        self.assertIn("pattern: mutants-*", collect)
+        self.assertIn("path: ${{ runner.temp }}/shards", collect)
+        self.assertIn("SHARDS_RESULT: ${{ needs.shard.result }}", collect)
+        self.assertIn('SHARDS: "%d"' % SHARDS, collect)
+        self.assertNotIn("merge-multiple: true", collect)
+        self.assertEqual([line for line in self.lines if line.startswith("jobs:") or re.match(r"^\w+:$", line)
+                          and line in ("shard:", "mutants:")], ["jobs:", "shard:", "mutants:"])
 
     def test_the_trigger_paths_are_exactly_these(self):
         on = block(self.text, "on")
@@ -684,6 +758,10 @@ class Mutants(unittest.TestCase):
         self.assertIn("uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
                       self.lines)
         self.assertIn("path: ${{ runner.temp }}/mutants.out", self.lines)
+        self.assertIn("name: mutants-out-${{ matrix.shard }}", self.lines)
+        self.assertIn("name: mutants-passed-${{ matrix.shard }}", self.lines)
+        self.assertIn("path: ${{ runner.temp }}/shard-passed", self.lines)
+        self.assertIn("if-no-files-found: error", self.lines)
 
 
 class MutantsVerdict(unittest.TestCase):
@@ -695,17 +773,7 @@ class MutantsVerdict(unittest.TestCase):
     STEP = "- name: Mutate the changed lines (inside safe-run.sh, offline)"
 
     def script(self):
-        lines = read(MUTANTS).splitlines()
-        start = [i for i, line in enumerate(lines) if line.strip() == self.STEP]
-        self.assertEqual(len(start), 1)
-        run = next(i for i in range(start[0], len(lines)) if lines[i].strip() == "run: |")
-        indent = len(lines[run]) - len(lines[run].lstrip())
-        body = []
-        for line in lines[run + 1:]:
-            if line.strip() and len(line) - len(line.lstrip()) <= indent:
-                break
-            body.append(line.strip())
-        return "\n".join(body) + "\n"
+        return step_script(self, self.STEP)
 
     def verdict(self, rc, missed):
         """The step's exit for cargo-mutants exiting `rc` with missed.txt holding
@@ -721,10 +789,14 @@ class MutantsVerdict(unittest.TestCase):
                         'printf %s "$MISSED" > "$RUNNER_TEMP/mutants.out/missed.txt"; fi\n'
                         'exit "$RC"\n')
             os.chmod(stand_in, 0o755)
-            env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": temp, "RC": str(rc),
+            env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": temp, "RC": str(rc), "SHARD": "3/%d" % SHARDS,
                    "MISSED": "absent" if missed is None else missed}
             done = subprocess.run(["bash", "-e", "-c", self.script()], cwd=work, env=env,
                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+            record = os.path.join(temp, "shard-passed", "shard.txt")
+            passed = read(record) if os.path.exists(record) else None
+            # The collector's pass record exists exactly when the step passes.
+            self.assertEqual(passed, "3/%d\n" % SHARDS if done.returncode == 0 else None)
             return done.returncode
 
     MISSED = "crates/rikuri-control/src/hostname.rs:163:9: replace fmt -> fmt::Result with Ok(Default::default())\n"
@@ -759,6 +831,89 @@ class MutantsVerdict(unittest.TestCase):
 
     def test_a_failed_baseline_fails(self):
         self.assertEqual(self.verdict(4, ""), 4)
+
+
+class MutantsCollector(unittest.TestCase):
+    """The collecting job's check, run as GitHub runs it (`bash -e`), over a
+    folder laid out as download-artifact lays out the shards' artifacts: the
+    check passes only when every shard succeeded, left its own pass record,
+    and no shard listed a missed mutant (docs/build-records/2026-12-15-mutants-shards.md)."""
+    STEP = "- name: Every shard ran and passed, and none missed a mutant"
+
+    def collect(self, result="success", records=None, missed=None, extra=None):
+        """The check's exit for the shards' aggregate `result`, pass records
+        `records` ({k: text}, default every shard's own), and missed lists
+        `missed` ({k: text})."""
+        if records is None:
+            records = {k: "%d/%d\n" % (k, SHARDS) for k in range(SHARDS)}
+        with tempfile.TemporaryDirectory() as temp:
+            shards = os.path.join(temp, "shards")
+            for k, text in list(records.items()) + list((extra or {}).items()):
+                os.makedirs(os.path.join(shards, "mutants-passed-%d" % k))
+                with open(os.path.join(shards, "mutants-passed-%d" % k, "shard.txt"), "w", encoding="utf-8") as f:
+                    f.write(text)
+            for k in range(SHARDS):
+                out = os.path.join(shards, "mutants-out-%d" % k)
+                os.makedirs(os.path.join(out, "log"))
+                for kind in ("caught", "timeout", "unviable"):
+                    with open(os.path.join(out, kind + ".txt"), "w", encoding="utf-8") as f:
+                        f.write("a mutant %d\n" % k)
+                with open(os.path.join(out, "missed.txt"), "w", encoding="utf-8") as f:
+                    f.write((missed or {}).get(k, ""))
+            summary = os.path.join(temp, "summary.md")
+            env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": temp, "SHARDS_RESULT": result,
+                   "SHARDS": str(SHARDS), "GITHUB_STEP_SUMMARY": summary}
+            done = subprocess.run(["bash", "-e", "-c", step_script(self, self.STEP)], cwd=temp, env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+            self.summary = read(summary) if os.path.exists(summary) else ""
+            return done.returncode
+
+    def test_every_shard_passed_passes(self):
+        self.assertEqual(self.collect(), 0)
+        self.assertIn("- caught: %d" % SHARDS, self.summary)
+        self.assertIn("- missed: 0", self.summary)
+
+    def test_a_failed_cancelled_or_skipped_shard_fails(self):
+        # A shard over its time limit ends cancelled or failed; either fails the check.
+        for result in ("failure", "cancelled", "skipped", ""):
+            with self.subTest(result=result):
+                self.assertNotEqual(self.collect(result=result), 0)
+
+    def test_a_shard_without_its_pass_record_fails(self):
+        for k in (0, SHARDS - 1):
+            with self.subTest(k=k):
+                records = {j: "%d/%d\n" % (j, SHARDS) for j in range(SHARDS) if j != k}
+                self.assertNotEqual(self.collect(records=records), 0)
+
+    def test_a_record_for_another_split_fails(self):
+        records = {k: "%d/%d\n" % (k, SHARDS) for k in range(SHARDS)}
+        records[3] = "3/%d\n" % (SHARDS - 1)
+        self.assertNotEqual(self.collect(records=records), 0)
+
+    def test_the_first_or_last_shard_holding_another_shards_record_fails(self):
+        # Eight records, but one shard's is a copy of another's: that shard's
+        # own pass is not proven (hand mutants M3, M4 of the record loop).
+        for k, other in ((0, 1), (SHARDS - 1, 0)):
+            with self.subTest(k=k):
+                records = {j: "%d/%d\n" % (j, SHARDS) for j in range(SHARDS)}
+                records[k] = "%d/%d\n" % (other, SHARDS)
+                self.assertNotEqual(self.collect(records=records), 0)
+
+    def test_a_record_of_an_extra_shard_fails(self):
+        self.assertNotEqual(self.collect(extra={SHARDS: "%d/%d\n" % (SHARDS, SHARDS + 1)}), 0)
+
+    def test_a_missed_mutant_in_any_shard_fails_and_is_listed(self):
+        for k in (0, 5):
+            with self.subTest(k=k):
+                self.assertEqual(self.collect(missed={k: MutantsVerdict.MISSED}), 2)
+                self.assertIn(MutantsVerdict.MISSED.strip(), self.summary)
+                self.assertIn("- missed: 1", self.summary)
+
+    def test_the_missed_list_is_shown_when_a_shard_failed(self):
+        # A shard fails on its own missed mutant, so the merged list must be
+        # shown before the check stops on the shards' result.
+        self.assertNotEqual(self.collect(result="failure", missed={6: MutantsVerdict.MISSED}), 0)
+        self.assertIn("### Missed mutants\n" + MutantsVerdict.MISSED, self.summary)
 
 
 class MutantsExclusions(unittest.TestCase):
