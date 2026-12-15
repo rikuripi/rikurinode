@@ -1,0 +1,57 @@
+
+=== 20:57:45  start both daemons, claim both
+ [HTTP 201]
+ [HTTP 201]
+
+=== 20:57:48  one household: both registries list A (joined 1) and B (joined 2)
+
+=== 20:59:31  rikuri.local is answered by a (10.9.0.1); the other node is b (rikuri02)
+
+=== 20:59:31  the owner signs in at rikuri.local (the host), with the password
+ [HTTP 201]
+csrf token read: yes
+
+=== 20:59:31  a ticket at once after the takeover (rikuri02 may not have heard the host's hosting beat yet)
+ [HTTP 201]
+ [HTTP 201]
+
+=== 20:59:31  wait 31 s: one heartbeat round, so rikuri02 hears the host say it hosts
+
+=== 21:00:02  the host issues a ticket for rikuri02
+ [HTTP 201]
+link: https://rikuri02.local/ticket#<ticket of 534 characters>
+
+=== 21:00:02  the link's page at rikuri02 is the secure app
+ [HTTP 200]
+
+=== 21:00:02  rikuri02 exchanges the ticket for its own session
+ [HTTP 201]
+
+=== 21:00:02  signed in at rikuri02 with that session (GET /api/session)
+ [HTTP 200]
+
+=== 21:00:02  the same ticket again: refused
+{"error":"sign-in refused"} [HTTP 401]
+
+=== 21:00:02  the ticket at the host, which it does not name: refused
+{"error":"sign-in refused"} [HTTP 401]
+
+=== 21:00:02  a ticket asked of rikuri02, which does not answer rikuri.local: refused
+{"error":"this node does not answer rikuri.local now"} [HTTP 409]
+
+=== 21:00:02  a ticket used 61 s later: refused
+ [HTTP 201]
+{"error":"sign-in refused"} [HTTP 401]
+
+=== 21:01:04  stop both
+
+=== 21:01:08  the ticket lines in both logs
+2026-12-14T20:59:31.189681Z  INFO rikuri_control::http: a sign-in ticket was issued node=rikuri02
+2026-12-14T21:00:02.353571Z  INFO rikuri_control::http: a sign-in ticket was issued node=rikuri02
+2026-12-14T21:00:02.772331Z  WARN rikuri_control::http: sign-in refused: not a live ticket peer=private reason=ticket refused: the message claims to come from this node
+2026-12-14T21:00:03.030719Z  INFO rikuri_control::http: a sign-in ticket was issued node=rikuri02
+2026-12-14T20:59:31.260164Z  INFO rikuri_control::http: owner signed in with a ticket from the household's front door peer=private from=5c1be0d0-865a-45c2-bf64-78b30dfbcb93
+2026-12-14T21:00:02.540652Z  INFO rikuri_control::http: owner signed in with a ticket from the household's front door peer=private from=5c1be0d0-865a-45c2-bf64-78b30dfbcb93
+2026-12-14T21:00:02.692743Z  WARN rikuri_control::http: sign-in refused: not a live ticket peer=private reason=ticket refused: the message was seen before
+2026-12-14T21:01:04.120551Z  WARN rikuri_control::http: sign-in refused: not a live ticket peer=private reason=ticket refused: the message was sent more than 60 s ago
+exit=0

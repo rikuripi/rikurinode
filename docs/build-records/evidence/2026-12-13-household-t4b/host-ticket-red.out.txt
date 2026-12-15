@@ -1,0 +1,31 @@
+$ git rev-parse HEAD  # red tests on top of 0dd2887's code
+(uncommitted tests/ticket.rs over cb2dd57)
+$ SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh scripts/cargo.sh test --locked --offline --manifest-path control-plane/Cargo.toml -p rikuri-control --test ticket
+     Running tests/ticket.rs (control-plane/target/debug/deps/ticket-7f36f3638ca38d44)
+
+running 5 tests
+test tests::a_ticket_from_the_host_signs_the_owner_in_once_at_the_node_it_names ... ok
+test tests::a_ticket_is_taken_only_from_the_node_this_node_sees_hosting ... FAILED
+test tests::the_host_issues_tickets_only_while_it_hosts_for_another_current_node ... ok
+test tests::a_ticket_that_is_late_forged_altered_or_not_a_ticket_is_refused ... ok
+test tests::the_reader_names_each_refusal ... ok
+
+failures:
+
+---- tests::a_ticket_is_taken_only_from_the_node_this_node_sees_hosting stdout ----
+
+thread 'tests::a_ticket_is_taken_only_from_the_node_this_node_sees_hosting' (13) panicked at crates/rikuri-control/tests/ticket.rs:174:9:
+assertion `left == right` failed: {"csrf_token":"30e26a634d5aeddd140e2ccb5d6a2d397615e8517760bde88e385de16596ca53","issued_unix":1797281040,"expires_unix":1799873040}
+  left: 201
+ right: 401
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::a_ticket_is_taken_only_from_the_node_this_node_sees_hosting
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+error: test failed, to rerun pass `-p rikuri-control --test ticket`
+safe-run: no live node containers found here; the start-time check had nothing to compare
+exit: 101

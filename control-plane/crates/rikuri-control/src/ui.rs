@@ -98,11 +98,18 @@ pub(crate) const FIXED_FILES: &[&str] = &["/favicon.svg", "/licenses.txt"];
 
 /// The secure listener's pages besides `/`, each the setup app: 5c.3a's
 /// setup, 5c.3b's owner pages, 5c.4b-2's naming, household task 3's adding
-/// a node. A new page goes here, never
+/// a node, household task 4's household page. A new page goes here, never
 /// as a `.route` of its own (the tests below), and in the smoke definition's
 /// `secure_routes`, which must be this list exactly (smoke.rs's tests).
-pub(crate) const SECURE_PAGE_ROUTES: &[&str] =
-    &["/setup", "/claim", "/signin", "/home", "/name", "/add-node"];
+pub(crate) const SECURE_PAGE_ROUTES: &[&str] = &[
+    "/setup",
+    "/claim",
+    "/signin",
+    "/home",
+    "/name",
+    "/add-node",
+    "/household",
+];
 
 fn shared<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
     let mut router = router.route("/assets/{*rest}", get(asset));

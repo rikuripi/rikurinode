@@ -16,9 +16,13 @@
 //! Record: docs/build-records/2026-12-11-household-t2-node-key.md
 
 use std::fmt;
+use std::sync::Arc;
 
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+use rustls::crypto::ring::sign::any_ecdsa_type;
+use rustls::sign::SigningKey;
+use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use tracing::{info, warn};
 
 use crate::household;
@@ -33,6 +37,9 @@ pub const PUBLIC_LEN: usize = 97;
 
 pub struct NodeKey {
     pair: EcdsaKeyPair,
+    /// The same key for TLS 1.3's handshake signatures (ASN.1 ECDSA), for
+    /// node-to-node TLS (`peer_tls.rs`).
+    tls: Arc<dyn SigningKey>,
 }
 
 impl fmt::Debug for NodeKey {
@@ -84,6 +91,11 @@ impl NodeKey {
         self.pair.public_key().as_ref()
     }
 
+    /// The key as TLS signs with it (`peer_tls.rs`).
+    pub(crate) fn tls_key(&self) -> Arc<dyn SigningKey> {
+        self.tls.clone()
+    }
+
     /// A fixed-length (r || s) ECDSA P-384 SHA-384 signature of `data`.
     pub fn sign(&self, data: &[u8]) -> Result<Vec<u8>, NodeKeyError> {
         self.pair
@@ -100,9 +112,12 @@ pub fn fingerprint(public: &[u8]) -> String {
 
 /// The key in `der`, if it is a P-384 PKCS#8 key.
 fn parse(der: &[u8]) -> Result<NodeKey, NodeKeyError> {
-    EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, der, &SystemRandom::new())
-        .map(|pair| NodeKey { pair })
-        .map_err(|_| NodeKeyError::Unreadable)
+    let pair =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, der, &SystemRandom::new())
+            .map_err(|_| NodeKeyError::Unreadable)?;
+    let pkcs8 = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(der));
+    let tls = any_ecdsa_type(&pkcs8).map_err(|_| NodeKeyError::Unreadable)?;
+    Ok(NodeKey { pair, tls })
 }
 
 /// The node key, if the folder holds one.

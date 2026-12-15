@@ -62,6 +62,8 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/api/household/join", Access::OwnerSteppedUp),
     route("GET", "/api/household/join", Access::Owner),
     route("POST", "/api/household/join/answer", Access::Owner),
+    // Household task 4: the front door's page (P3).
+    route("GET", "/api/household", Access::Owner),
 ];
 
 /// What the table says about one request.

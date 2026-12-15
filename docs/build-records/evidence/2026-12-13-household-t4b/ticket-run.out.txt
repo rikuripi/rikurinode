@@ -1,0 +1,48 @@
+
+=== 19:31:10  start both daemons, claim both
+ [HTTP 201]
+ [HTTP 201]
+
+=== 19:31:13  one household: both registries list A (joined 1) and B (joined 2)
+
+=== 19:32:55  rikuri.local is answered by a (10.9.0.1); the other node is b (rikuri02)
+
+=== 19:32:55  the owner signs in at rikuri.local (the host), with the password
+ [HTTP 201]
+csrf token read: yes
+
+=== 19:32:55  the host issues a ticket for rikuri02
+ [HTTP 201]
+link: https://rikuri02.local/ticket#<ticket of 534 characters>
+
+=== 19:32:55  the link's page at rikuri02 is the secure app
+ [HTTP 200]
+
+=== 19:32:55  rikuri02 exchanges the ticket for its own session
+ [HTTP 201]
+
+=== 19:32:55  signed in at rikuri02 with that session (GET /api/session)
+ [HTTP 200]
+
+=== 19:32:55  the same ticket again: refused
+{"error":"sign-in refused"} [HTTP 401]
+
+=== 19:32:56  the ticket at the host, which it does not name: refused
+{"error":"sign-in refused"} [HTTP 401]
+
+=== 19:32:56  a ticket asked of rikuri02, which does not answer rikuri.local: refused
+{"error":"this node does not answer rikuri.local now"} [HTTP 409]
+
+=== 19:32:56  a ticket used 61 s later: refused
+ [HTTP 201]
+{"error":"sign-in refused"} [HTTP 401]
+
+=== 19:33:57  stop both
+
+=== 19:34:01  the ticket lines in both logs
+2026-12-13T19:32:55.702629Z  INFO rikuri_control::http: a sign-in ticket was issued node=rikuri02
+2026-12-13T19:32:56.037714Z  WARN rikuri_control::http: sign-in refused: not a live ticket peer=private reason=ticket refused: the message claims to come from this node
+2026-12-13T19:32:56.236904Z  INFO rikuri_control::http: a sign-in ticket was issued node=rikuri02
+2026-12-13T19:32:55.846618Z  INFO rikuri_control::http: owner signed in with a ticket from the household's front door peer=private from=892de65e-2f20-4780-9df1-4710e01f5ef6
+2026-12-13T19:32:55.976692Z  WARN rikuri_control::http: sign-in refused: not a live ticket peer=private reason=ticket refused: the message was seen before
+2026-12-13T19:33:57.308683Z  WARN rikuri_control::http: sign-in refused: not a live ticket peer=private reason=ticket refused: the message was sent more than 60 s ago

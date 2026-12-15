@@ -951,6 +951,8 @@ class Verdict(unittest.TestCase):
             "the owner renames the node, and no other user can",
             "the new name only, at once and with no restart",
             "the new name only, after a restart",
+            # docs/build-records/2026-12-13-household-t4b-election.md (option B):
+            "the claimed node answers rikuri.local beside systemd-resolved",
             # 5c.4b-2:
             "the node suggests the first free name",
             "a named node is not renamed again",
@@ -3293,11 +3295,50 @@ class RenameDrill(d.Drill):
         self.suggestion = over.pop("suggestion", (200, {"name": "rikuri01"}))
         self.setup_only = over.pop("setup_only", True)
         self.lookup_out = over.pop("lookup_out", NO_ANSWER)
+        # Household task 4 (option B): who answers rikuri.local, and resolved.
+        self.guest_out = over.pop("guest_out", "10.0.2.15/24\n")
+        self.mdns_out = over.pop("mdns_out", None)
+        self.mdns_late = over.pop("mdns_late", 0)
+        self.resolved_out = over.pop("resolved_out", "active\n")
+        self.front_log_out = over.pop("front_log_out",
+                                      "rikuri.local: this node now answers the name address=10.0.2.15\n")
+        self.ask_fails = over.pop("ask_fails", False)
+        # The VM has no default route at this step (CI run 49163818510): the
+        # daemon finds no LAN address and answers rikuri.local only while the
+        # drill's temporary route is in place.
+        self.route = False
         assert not over, over
         self.vm_commands, self.requests, self.passwords = [], [], []
 
     def vm(self, command, check=True, timeout=300, stdin=None):
         self.vm_commands.append(command)
+        if command == d.GUEST_ADDRESS:
+            return self.guest_out
+        if command == d.PROBE_ROUTE_ADD:
+            self.route = True
+            return ""
+        if command == d.PROBE_ROUTE_DEL:
+            self.route = False
+            return ""
+        if command == d.MDNS_ASK:
+            if self.ask_fails:
+                raise RuntimeError("the VM stopped answering")
+            if not self.route:
+                return "no answer for rikuri.local\n"
+            # A claimed node is a household of one and answers the name with
+            # its own address, after `mdns_late` asks.
+            if self.mdns_late:
+                self.mdns_late -= 1
+                return "no answer for rikuri.local\n"
+            if self.mdns_out is not None:
+                return self.mdns_out
+            if self.claimed:
+                return "answer from 10.0.2.15: rikuri.local A 10.0.2.15\n"
+            return "no answer for rikuri.local\n"
+        if command == d.RESOLVED_ACTIVE:
+            return self.resolved_out
+        if command == d.FRONT_DOOR_LOG:
+            return self.front_log_out
         if command == d.SHOW_CP_RUN:
             return "MainPID=%d\nNRestarts=0\n" % self.pid
         if command == d.RENAME_AS_OTHER:
@@ -3388,7 +3429,9 @@ class RenameSteps(unittest.TestCase):
              "the new name only, after a restart",
              # 5c.4b-2:
              "the node suggests the first free name",
-             "a named node is not renamed again")
+             "a named node is not renamed again",
+             # docs/build-records/2026-12-13-household-t4b-election.md (option B):
+             "the claimed node answers rikuri.local beside systemd-resolved")
 
     def setUp(self):
         self.artifacts = tempfile.mkdtemp(prefix="drill-artifacts-")
@@ -3408,6 +3451,106 @@ class RenameSteps(unittest.TestCase):
         body = inspect.getsource(d.main)
         self.assertLess(body.index("drill.case5()"), body.index("drill.rename()"))
         self.assertLess(body.index("drill.rename()"), body.index("except"))
+
+    FRONT = "the claimed node answers rikuri.local beside systemd-resolved"
+
+    def test_the_claimed_node_answers_rikuri_local_beside_resolved(self):
+        drill, results = self.results(mdns_late=2)
+        self.assertTrue(results[self.FRONT])
+        # Asked again until it answers, after the claim and the restart.
+        self.assertEqual(drill.vm_commands.count(d.MDNS_ASK), 3)
+        self.assertLess(drill.vm_commands.index(d.RESTART_CP), drill.vm_commands.index(d.MDNS_ASK))
+        self.assertIn(d.RESOLVED_ACTIVE, drill.vm_commands)
+
+    def test_rikuri_local_is_asked_under_the_temporary_route_then_removed(self):
+        # CI run 49163818510 (record §12, owner 2026-12-13 option 1): the VM
+        # has no default route at this step, so the node finds no LAN address
+        # and rightly does not host. The drill adds the same temporary route
+        # the address case adds, asks, then removes it; the node's code is
+        # unchanged.
+        drill, results = self.results(mdns_late=2)
+        self.assertTrue(results[self.FRONT])
+        c = drill.vm_commands
+        asks = [i for i, x in enumerate(c) if x == d.MDNS_ASK]
+        self.assertEqual(c.count(d.PROBE_ROUTE_ADD), 1)
+        self.assertEqual(c.count(d.PROBE_ROUTE_DEL), 1)
+        self.assertLess(c.index(d.RESTART_CP), c.index(d.PROBE_ROUTE_ADD))
+        self.assertLess(c.index(d.PROBE_ROUTE_ADD), asks[0])
+        self.assertGreater(c.index(d.PROBE_ROUTE_DEL), asks[-1])
+        self.assertFalse(drill.route)
+
+    def test_the_route_is_removed_when_the_ask_fails(self):
+        drill = RenameDrill(self.artifacts, ask_fails=True)
+        with self.assertRaises(RuntimeError):
+            drill.rename()
+        self.assertEqual(drill.vm_commands.count(d.PROBE_ROUTE_DEL), 1)
+        self.assertFalse(drill.route)
+
+    def test_the_asks_wait_past_a_tick_and_the_probe(self):
+        # The loop looks for an address every TICK (5 s) and then probes the
+        # name (about 1 s); the asks span at least a minute.
+        real = d.Drill("localhost/rikuri-os:test", self.artifacts, self.artifacts)
+        self.assertGreaterEqual((d.FRONT_DOOR_TRIES - 1) * real.rename_pause, 60)
+
+    def test_rikuri_local_unanswered_another_address_or_resolved_stopped_fails(self):
+        for why, over in [
+            ("no answer", {"mdns_out": "no answer for rikuri.local\n"}),
+            ("never answered in time", {"mdns_late": d.FRONT_DOOR_TRIES}),
+            ("another address", {"mdns_out": "answer from 10.0.2.99: rikuri.local A 10.0.2.99\n"}),
+            ("ours and another", {"mdns_out": "answer from 10.0.2.15: rikuri.local A 10.0.2.15\n"
+                                              "answer from 10.0.2.99: rikuri.local A 10.0.2.99\n"}),
+            ("resolved stopped", {"resolved_out": "inactive\n"}),
+            ("no address of its own", {"guest_out": "127.0.0.1/8\n"}),
+            ("the ask failed", {"mdns_out": ""}),
+        ]:
+            with self.subTest(why):
+                _, results = self.results(**over)
+                self.assertFalse(results[self.FRONT], why)
+
+    def test_a_failed_ask_says_why_and_what_the_service_logged(self):
+        # CI run 49155961939: the ask exited non-zero and the case said only
+        # ''. The ask's own error and the service's rikuri.local lines must be
+        # in the case's detail, so a failure can be read from the drill alone.
+        drill = RenameDrill(self.artifacts,
+                            mdns_out="OSError: [Errno 101] Network is unreachable\nexit=1\n",
+                            front_log_out="rikuri.local problem=this node should answer the name but cannot\n")
+        drill.rename()
+        detail = {name: (ok, why) for name, ok, why in drill.results}[self.FRONT]
+        self.assertFalse(detail[0])
+        self.assertIn("Errno 101", detail[1])
+        self.assertIn("exit=1", detail[1])
+        self.assertIn("should answer the name but cannot", detail[1])
+        self.assertLess(drill.vm_commands.index(d.MDNS_ASK), drill.vm_commands.index(d.FRONT_DOOR_LOG))
+
+    def test_the_ask_reports_its_errors_and_status(self):
+        # The ask runs isolated, keeps its error output and always prints its
+        # status, so the drill reads an output, never a bare failure.
+        self.assertIn('python3 -I - "${A%/*}" 2>&1', d.MDNS_ASK)
+        self.assertTrue(d.MDNS_ASK.endswith('; echo "exit=$?"'))
+        self.assertIn("-u rikuri-control-plane.service", d.FRONT_DOOR_LOG)
+        self.assertIn("rikuri\\.local", d.FRONT_DOOR_LOG)
+
+    def test_the_ask_leaves_by_the_nodes_own_address(self):
+        # CI run 49160562887: with no default route at that step, sendto the
+        # group failed with ENETUNREACH. The ask names the node's global
+        # address (GUEST_ADDRESS's) as its multicast interface, so it needs
+        # no route; reproduced and fixed in a netns with no default route
+        # (record §12).
+        self.assertTrue(d.MDNS_ASK.startswith('A=$(%s); ' % d.GUEST_ADDRESS))
+        self.assertIn('python3 -I - "${A%/*}" 2>&1', d.MDNS_ASK)
+        self.assertIn("IP_MULTICAST_IF, socket.inet_aton(sys.argv[1])", d.MDNS_ASK_PY)
+        # Only the service's own lines about the name, not its identity line.
+        self.assertIn("grep -E 'rikuri\\.local(: | problem=)'", d.FRONT_DOOR_LOG)
+
+    def test_the_ask_parses_only_its_own_lines(self):
+        self.assertEqual(d.mdns_answers("answer from 10.0.2.15: rikuri.local A 10.0.2.15\n"), ["10.0.2.15"])
+        self.assertEqual(d.mdns_answers("no answer for rikuri.local\n"), [])
+        self.assertEqual(d.mdns_answers("x answer from 1.2.3.4: rikuri.local A 1.2.3.4\n"), [])
+        self.assertEqual(d.mdns_answers("answer from 1.2.3.4: rikuri.locals A 1.2.3.4\n"), [])
+        self.assertTrue(d.front_door_answered(["10.0.2.15"], "10.0.2.15", "active\n"))
+        self.assertFalse(d.front_door_answered([], "10.0.2.15", "active"))
+        self.assertFalse(d.front_door_answered(["10.0.2.15"], None, "active"))
+        self.assertFalse(d.front_door_answered(["10.0.2.15"], "10.0.2.15", "activating"))
 
     def test_a_good_node_passes_every_case_and_keeps_no_secret(self):
         drill, results = self.results()
@@ -3468,7 +3611,9 @@ class RenameSteps(unittest.TestCase):
         # node refuses the owner's rename too; only the suggestion, asked
         # first, still passes.
         _, results = self.results(other_renames=True)
-        self.assertEqual([c for c in self.CASES if results[c]], [self.CASES[3]])
+        # Household task 4: the claim still succeeded, so the node, a
+        # household of one, answers rikuri.local all the same.
+        self.assertEqual([c for c in self.CASES if results[c]], [self.CASES[3], self.CASES[5]])
 
     def test_no_claim_no_rename_fails_every_case(self):
         for over in ({"rearm_out": ""}, {"rearm_out": "rearm-claim: the node is claimed\n"},
@@ -3480,6 +3625,8 @@ class RenameSteps(unittest.TestCase):
                 want = dict.fromkeys(self.CASES, False)
                 if "rename_status" in over:
                     want[self.CASES[3]] = True
+                    # Household task 4: claimed, so it answers rikuri.local.
+                    want[self.CASES[5]] = True
                 self.assertEqual(results, want)
                 if "rearm_out" in over:
                     self.assertEqual([r for r in drill.requests if r[1] in ("POST", "PUT")], [])
@@ -3489,7 +3636,9 @@ class RenameSteps(unittest.TestCase):
         # 5c.4b-2: the static name stays rikurisetup, so a second rename is
         # let through.
         self.assertEqual(results, {self.CASES[0]: False, self.CASES[1]: True, self.CASES[2]: False,
-                                   self.CASES[3]: True, self.CASES[4]: False})
+                                   self.CASES[3]: True, self.CASES[4]: False,
+                                   # Household task 4: claimed, so it answers rikuri.local.
+                                   self.CASES[5]: True})
 
     def test_no_ca_certificate_reads_nothing_over_tls(self):
         drill, results = self.results(ca=http(404, b""))
