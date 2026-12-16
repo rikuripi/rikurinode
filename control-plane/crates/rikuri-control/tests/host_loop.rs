@@ -44,6 +44,11 @@ mod tests {
     static CLAIMED: AtomicU64 = AtomicU64::new(T);
     static HEALED: AtomicU64 = AtomicU64::new(T);
     static GATED: AtomicU64 = AtomicU64::new(T);
+    static LATE: AtomicU64 = AtomicU64::new(T);
+
+    fn late() -> Option<u64> {
+        Some(LATE.load(Ordering::SeqCst))
+    }
 
     fn gated() -> Option<u64> {
         Some(GATED.load(Ordering::SeqCst))
@@ -400,6 +405,32 @@ mod tests {
         assert!(!*a.hosting.borrow());
         // After it, it tries again.
         CLAIMED.store(T + SILENT_AFTER, Ordering::SeqCst);
+        assert!(becomes(&a, true, Duration::from_secs(3)).await);
+        stop(a).await;
+    }
+
+    #[tokio::test]
+    async fn a_claim_heard_after_its_announcement_makes_it_withdraw_for_a_window() {
+        // The other device's claim lands after this node announced: what a
+        // stalled scheduler does to the test above (owner 2026-12-16: its
+        // line 397 failed once under load).
+        let h = house(1, false, late);
+        let (group, watcher) = group_port();
+        let a = start(h[0].desk.clone(), T, 1, first, group);
+        assert!(becomes(&a, true, Duration::from_secs(3)).await);
+        let mut claim = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+        claim.extend_from_slice(b"\x06rikuri\x05local\x00");
+        claim.extend_from_slice(&[0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 10, 0, 0, 9]);
+        let to = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), group);
+        watcher.send_to(&claim, to).await.unwrap();
+        // It withdraws, and does not try again within the window.
+        sleep(Duration::from_millis(600)).await;
+        assert!(!*a.hosting.borrow());
+        assert!(!announced(&watcher, [127, 0, 0, 1], Duration::from_millis(300)).await);
+        LATE.store(T + SILENT_AFTER - 1, Ordering::SeqCst);
+        sleep(Duration::from_millis(400)).await;
+        assert!(!*a.hosting.borrow());
+        LATE.store(T + SILENT_AFTER, Ordering::SeqCst);
         assert!(becomes(&a, true, Duration::from_secs(3)).await);
         stop(a).await;
     }
