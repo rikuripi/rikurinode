@@ -1,0 +1,15 @@
+Owner ran argon2_timing.py (sha256 a0577684...ab37, from b11d677) on the N150 from a Fedora live stick, 2026-12-16; output as typed back by the owner:
+argon2id timing probe (Rikuri trust-model redo, section 11 R1)
+cpu: Intel(R) N150; cpus: 4; memory: 11.4 GiB
+kernel: 7.2.11-300.fc45.x86_64; OpenSSL 4.0.3 29 Sep 2026 (Library: OpenSSL 4.0.3 29 Sep 2026)
+argon2id 256 MiB, 3 passes, 1 lane, 1 thread:
+  derivation 1: 0.992 s, peak memory 262 MiB, output as the crate's
+  derivation 2: 0.926 s, peak memory 262 MiB, output as the crate's
+  derivation 3: 0.887 s, peak memory 262 MiB, output as the crate's
+  best 0.887 s, slowest 0.992 s
+argon2id 128 MiB, 3 passes, 1 lane, 1 thread:
+  derivation 1: 0.455 s, peak memory 134 MiB, output as the crate's
+  derivation 2: 0.441 s, peak memory 134 MiB, output as the crate's
+  derivation 3: 0.452 s, peak memory 134 MiB, output as the crate's
+  best 0.441 s, slowest 0.455 s
+done: send every line above back

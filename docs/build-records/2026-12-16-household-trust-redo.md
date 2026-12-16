@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Opus 5.5, Hermes conductor build session on the VPS) for the owner |
 | **Branch** | `plan/household-trust-redo`, from `main` at `a4732d3`; worktree `/home/hermes/wt/rikurinode-household-trust-redo` |
 | **Commits** | the proposal commit (see the PR) |
-| **Status** | IN PROGRESS: verifier round 1 FAIL repaired (I2, I3, nit 1 fixed); I1, the N150 measurement: the owner chose "measure first", the probe and runbook are ready, the owner's N150 run is awaited; then the figure into §11 R1, CI, verifier round 2, the red-team pass and the owner's decisions |
+| **Status** | IN PROGRESS: verifier round 1 FAIL repaired (I2, I3, nit 1 fixed); I1, the N150 measurement: the owner chose "measure first" and ran the probe on the N150 (2026-12-16); the figure is in §11 R1; next CI on the head, verifier round 2, the red-team pass and the owner's decisions |
 | **Change type** | plan proposal (docs only) |
 
 ## Intent: the owner's words
@@ -15,6 +15,7 @@
 - Task 4 (#223) merged 2026-12-15T21:16:39Z (merge commit `5cb83cc`), so this directive is the next unfinished one (directive 3, #225, merged 2026-12-15T23:14:18Z).
 - Standing rule of 2026-12-11 (e): the master checklist (§8) is updated by this PR: task 4 merged, tasks 5 and 6 on hold, a row for this redo.
 - Owner's answer to §11.11 question 1, 2026-12-16, verbatim: "1, measure first. Prepare the timing probe and a short runbook for the N150 (argon2id 256 MiB, 3 passes; also report 128 MiB for comparison), runnable from the node's console with no extra installs, printing per-derivation time and peak memory. Then send the owner the exact steps via NEEDS_OWNER and wait; put the figure into section 11 R1 before verifier round 2 and the red-team pass." One part cannot be met as worded: the installed node has no command line or login (`docs/runbooks/install-node.md` line 124; D11), so "from the node's console" becomes the N150's own screen and keyboard started from a Fedora live stick, which has the tools already (no install, nothing on the disk changes). This is put to the owner with the steps.
+- Owner's report of the N150 run, 2026-12-16, verbatim: "ran the N150 probe (option 1). Exact output, all six outputs matched the crate: /home/hermes/conductor/state/n150-argon2-timing-2026-12-16.txt. 256 MiB/3 passes: 0.887-0.992 s, peak 262 MiB; 128 MiB: 0.441-0.455 s, peak 134 MiB. Commit it verbatim as evidence (owner-run, live stick, OpenSSL 4.0.3), put the N150 figure into section 11 R1 with the OpenSSL-to-crate ratio from the agent server, then verifier round 2 and the red-team pass."
 
 ## Task Contract
 
@@ -55,10 +56,11 @@ All are in §11.11 as open owner decisions with costs: the derivation's paramete
 - [x] D32's row has the table header's `|` count (5 = 5, as D31).
 - [x] `git diff --check` and `python3 scripts/quality/repo_hygiene.py`: clean, exit 0.
 - [x] Local full gate on `3be6b29`: all 11 steps passed (evidence log).
-- [ ] CI `Full gate (Ubuntu)` on the repaired head: Not yet proven.
+- [x] CI `Full gate (Ubuntu)` on the repaired heads: pass on `e615b6d` (run 49864931944) and on `b11d677` (run 49869015401), observed with `gh run list`/`gh pr checks`.
 - [x] CI `Full gate (Ubuntu)` on `7e12cfd`: pass (run 49857613687, as the verifier observed).
 - [ ] Verifier round 2 and red-team pass (run by the conductor, not the builder): Not yet proven.
-- [ ] The N150's argon2id figure, from the owner's run of `docs/runbooks/n150-argon2-timing.md`, written into §11 R1 before verifier round 2: Not yet proven (waiting for the owner).
+- [x] The N150's argon2id figure, from the owner's run of `docs/runbooks/n150-argon2-timing.md`, written into §11 R1 before verifier round 2: Pass (OpenSSL's argon2id, owner-run, 2026-12-16; output committed verbatim, evidence log). The crate's own N150 figure stays with the sealed-file build task (R1's runtime-truth rule).
+- [ ] CI `Full gate (Ubuntu)` on the head carrying the N150 figure: Not yet proven.
 
 ## Verifier round 1 (`7e12cfd`): FAIL, and the repair (repair cycle 1 of 2)
 
@@ -116,3 +118,32 @@ Report: `~/reviews/rikurinode/pr226-7e12cfd7c-r1.md` (openai-codex/gpt-5.6-sol).
 
   Its failure paths (`~/.hermes/cache/scratch/a2probe-fail.sh`, stand-in `openssl` commands on `PATH`): no openssl → `FAILED: the openssl command is not on this system ...`, exit 1; an openssl without argon2id → `FAILED: openssl kdf ARGON2ID exited 1` / `openssl: kdf: Unknown KDF ARGON2ID`, exit 1; a wrong output → `FAILED: the output 001122 is not the pinned crate's aeeaba09... for this cost`, exit 1. Not run on the N150 (no access); that the Fedora live stick carries the `openssl` command is expected, not verified by the agent: the probe says FAILED if not.
 - 2026-12-16, checks for this addition: `git diff --cached --check` clean; link checker over the four changed or linked documents `checked 36 relative links, 0 bad`; local full gate on the change as committed next (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, run from the worktree with it staged): exit 0, ends `full-gate: all 11 steps passed`, step 11 warning only (no token); log `~/.hermes/cache/scratch/trust-redo-gate2.log`, outside the repository.
+- 2026-12-16, the owner's run of the probe on the N150 (owner-run, not the agent's: Fedora live stick, OpenSSL 4.0.3; the agent cannot reach the N150). The output as the owner typed it back, committed unchanged as `docs/build-records/evidence/2026-12-16-household-trust-redo/n150-argon2-timing-owner-run.txt` (copied with `cp` from `/home/hermes/conductor/state/n150-argon2-timing-2026-12-16.txt`; `sha256sum` of both: `4fdc8f72415f06e7fbf2caa90eeb7ca43452e65c0f0fe1ba61d0885485036cf1`):
+
+  ```text
+  Owner ran argon2_timing.py (sha256 a0577684...ab37, from b11d677) on the N150 from a Fedora live stick, 2026-12-16; output as typed back by the owner:
+  argon2id timing probe (Rikuri trust-model redo, section 11 R1)
+  cpu: Intel(R) N150; cpus: 4; memory: 11.4 GiB
+  kernel: 7.2.11-300.fc45.x86_64; OpenSSL 4.0.3 29 Sep 2026 (Library: OpenSSL 4.0.3 29 Sep 2026)
+  argon2id 256 MiB, 3 passes, 1 lane, 1 thread:
+    derivation 1: 0.992 s, peak memory 262 MiB, output as the crate's
+    derivation 2: 0.926 s, peak memory 262 MiB, output as the crate's
+    derivation 3: 0.887 s, peak memory 262 MiB, output as the crate's
+    best 0.887 s, slowest 0.992 s
+  argon2id 128 MiB, 3 passes, 1 lane, 1 thread:
+    derivation 1: 0.455 s, peak memory 134 MiB, output as the crate's
+    derivation 2: 0.441 s, peak memory 134 MiB, output as the crate's
+    derivation 3: 0.452 s, peak memory 134 MiB, output as the crate's
+    best 0.441 s, slowest 0.455 s
+  done: send every line above back
+  ```
+
+  "output as the crate's" on all six lines means each derivation's output equalled the pinned crate's known answer (the probe prints FAILED otherwise). The crate estimate in §11 R1, computed with `awk` from this record's figures (agent server: crate 0.616 to 0.661 s and OpenSSL 0.857 s at 256 MiB; crate 0.292 to 0.305 s and OpenSSL 0.430 s at 128 MiB):
+
+  ```text
+  256 MiB: ratio 1.30 to 1.39; N150 crate estimate 0.638 to 0.765 s
+  128 MiB: ratio 1.41 to 1.47; N150 crate estimate 0.299 to 0.323 s
+  ```
+
+  An estimate only: the ratio comes from another CPU (AMD EPYC 9354P) and another OpenSSL (3.5.5). Written into §11 R1, §11.11 question 1 and D32's row; the question itself stays the owner's.
+- 2026-12-16, checks for this addition: `git diff --cached --check` clean; the link checker over the four changed or linked documents: `checked 37 relative links, 0 bad`; code fences in this record even (10). Local full gate (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, from the worktree, the change staged; log `~/.hermes/cache/scratch/trust-redo-gate3.log`, outside the repository): steps 1 to 7 passed; **step 8 failed**, exit 1: `npm_audit: FAIL GHSA-p4f5-76q4-ffq7 in vite: an advisory with no recorded exception`. That advisory ("Vite: Network-exposed development server permits remote code execution", critical, published 2026-12-16T17:26:37Z; first patched 8.3.7 for the 8.3 line, GitHub's advisory API) hits `ui/package-lock.json`'s `vite 8.3.5`, which this change does not touch: it fails every branch, `main` included, from its publication on. Steps 9 to 11 did not run. Not fixed here (outside this docs-only task's scope); it is its own routine task (bump vite in `ui/`'s lock, or the owner records an exception). CI's `Full gate (Ubuntu)` on this head is expected to fail at the same step until then.
