@@ -50,10 +50,10 @@ All are in §11.11 as open owner decisions with costs: the derivation's paramete
 
 ## Verify
 
-- [ ] Links and anchors in the changed files resolve: see the evidence log.
-- [ ] D32's row has the table header's `|` count.
-- [ ] `git diff --check` and `python3 scripts/quality/repo_hygiene.py`.
-- [ ] Local full gate on the commit.
+- [x] Links and anchors in the changed files resolve: see the evidence log.
+- [x] D32's row has the table header's `|` count (5 = 5, as D31).
+- [x] `git diff --check` and `python3 scripts/quality/repo_hygiene.py`: clean, exit 0.
+- [x] Local full gate on `3be6b29`: all 11 steps passed (evidence log).
 - [ ] CI `Full gate (Ubuntu)` on the PR head: Not yet proven.
 - [ ] Verifier pass and red-team pass (run by the conductor, not the builder): Not yet proven.
 
@@ -70,3 +70,8 @@ All are in §11.11 as open owner decisions with costs: the derivation's paramete
   ```
 
   The 19 MiB figure is lower than its share of the others suggests (cache effects at that size); it is reported as measured. Not measured on the N150 or the Pi 5.
+- 2026-12-16, links and anchors (a scratch checker using GitHub's anchor rules, `~/.hermes/cache/scratch/linkcheck.py`, over the three changed files): `checked 33 relative links, 0 bad`.
+- D32's row: 5 `|` characters outside code spans, the same as D31's and the table header's.
+- `git diff --check`: clean. `python3 scripts/quality/repo_hygiene.py` with the files staged: exit 0. The pre-commit hook's gitleaks: "no leaks found".
+- Local full gate at `3be6b29`, run from the worktree as `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` (Docker available on this host, no live node; `ui/dist` and `control-plane/target` copied from the main checkout first, step 8 rebuilt the UI): exit 0, the output ends `full-gate: all 11 steps passed`. Step 11 warned "advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked" (it only warns). Log kept outside the repository at `~/.hermes/cache/scratch/trust-redo-gate.log`.
+- PR: #226 (draft), https://github.com/rikuripi/rikurinode/pull/226.
