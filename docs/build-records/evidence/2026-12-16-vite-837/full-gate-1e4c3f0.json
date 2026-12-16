@@ -1,0 +1,33 @@
+{
+  "command": "RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh",
+  "revision": "1e4c3f09841c1a5adb8bf3a43b091e6bf50a2ee1",
+  "host": "srv2208811 (Docker and user namespaces available, no live node)",
+  "date": "2026-12-16",
+  "exit_code": 0,
+  "test_result_failed_lines": 0,
+  "host_loop_results": [
+    "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s"
+  ],
+  "key_lines": [
+    "== 1/11 pinned tools",
+    "== 2/11 AI-session guard: wired to the tools in its matcher, hooks on; policy as generated; every example and failure mode",
+    "== 3/11 the quality tools' own tests (hygiene, guard wiring, guard policy, test-safety layer), and the OS image check's",
+    "== 4/11 repository hygiene: nothing tracked that belongs on the machine; known debt forms held at their floors",
+    "== 5/11 shell lint",
+    "== 6/11 whitespace errors in every tracked file, committed or not",
+    "== 7/11 secret scan of history",
+    "== 8/11 the setup pages: locked packages, type check and build, then the render tests at phone, tablet and desktop widths (pinned images, no network after the install)",
+    "npm_audit: npm audit: 0 advisories, all recorded exceptions",
+    "  791 passed (3.0m)",
+    "== 9/11 Rust: dependencies as locked, formatted, clippy clean (warnings are errors), tests green inside the test-safety layer; then the smoke run against the built daemon",
+    "     Running tests/host_loop.rs (control-plane/target/debug/deps/host_loop-9cfb4dec00442a77)",
+    "smoke: RESULT PASS 31/31 checks",
+    "== 10/11 Rust dependencies: licences, advisories, bans and sources (control-plane/deny.toml)",
+    "advisories ok, bans ok, licenses ok, sources ok",
+    "== 11/11 the weekly advisory audit's last run on main (TEST-05: warns when older than eight days, failed or unreadable; never fails the gate)",
+    "full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked",
+    "full-gate: all 11 steps passed",
+    "exit=0"
+  ],
+  "note": "Extract of the full log (2290 lines). The negative tests' 'FAILED to ...' and 'smoke: RESULT FAIL' lines in steps 3 and 9 are expected output of tests that pass."
+}
