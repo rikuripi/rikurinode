@@ -1,0 +1,56 @@
+{
+    "auditReportVersion": 2,
+    "vulnerabilities": {
+        "vite": {
+            "name": "vite",
+            "severity": "critical",
+            "isDirect": true,
+            "via": [
+                {
+                    "source": 1253290,
+                    "name": "vite",
+                    "dependency": "vite",
+                    "title": "Vite: Network-exposed development server permits remote code execution",
+                    "url": "https://github.com/advisories/GHSA-p4f5-76q4-ffq7",
+                    "severity": "critical",
+                    "cwe": [
+                        "CWE-116"
+                    ],
+                    "cvss": {
+                        "score": 0,
+                        "vectorString": null
+                    },
+                    "range": ">=8.3.0 <8.3.7"
+                }
+            ],
+            "effects": [],
+            "range": "8.3.0 - 8.3.6",
+            "nodes": [
+                "node_modules/vite"
+            ],
+            "fixAvailable": {
+                "name": "vite",
+                "version": "8.4.4",
+                "isSemVerMajor": false
+            }
+        }
+    },
+    "metadata": {
+        "vulnerabilities": {
+            "info": 0,
+            "low": 0,
+            "moderate": 0,
+            "high": 0,
+            "critical": 1,
+            "total": 1
+        },
+        "dependencies": {
+            "prod": 1,
+            "dev": 76,
+            "optional": 27,
+            "peer": 0,
+            "peerOptional": 0,
+            "total": 76
+        }
+    }
+}
