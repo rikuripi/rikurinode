@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Opus 5.5, Hermes conductor build session on the VPS) for the owner |
 | **Branch** | `plan/household-trust-redo`, from `main` at `a4732d3`; worktree `/home/hermes/wt/rikurinode-household-trust-redo` |
 | **Commits** | the proposal commit (see the PR) |
-| **Status** | IN PROGRESS: proposal written, waiting for the verifier, the red-team pass and the owner's decisions |
+| **Status** | IN PROGRESS: verifier round 1 FAIL repaired (I2, I3, nit 1 fixed; I1, the N150 measurement, is an owner question); waiting for CI, verifier round 2, the red-team pass and the owner's decisions |
 | **Change type** | plan proposal (docs only) |
 
 ## Intent: the owner's words
@@ -18,7 +18,7 @@
 ## Task Contract
 
 1. **Outcome:** the owner can decide one redesigned household trust model in which no node holds the household's keys in the clear, a device's first trust is the owner's own check, and no node can vouch for the owner on another, with each cost and open choice stated.
-2. **Scope:** high-risk (security architecture: the CA, keys, sign-in, authority between nodes; BUILD-PROCEDURE, "Risk tiers"). Documentation only: `docs/architecture/household-https-plan.md` (new §11; P6 and P9 replaced by dated notes; dated clarifications on P1, P3, P8 and the old-node table; §8's rows for tasks 4, 5, 6 and the redo), one row D32 in `docs/architecture/platform-plan.md` §7, and this record. **Not included:** any code or test; the threat model (§11's R9 lists the T-row changes, made only on acceptance, because a proposal must not state controls as the plan's); D29 to D31's text (clarified only on acceptance); the N150 and Pi 5 argon2 measurement (no access from this server; R1 makes it part of the build task, read from the node's screen); the device-class measurements (task 1b, the owner's devices); the verifier and red-team runs (the conductor runs them).
+2. **Scope:** high-risk (security architecture: the CA, keys, sign-in, authority between nodes; BUILD-PROCEDURE, "Risk tiers"). Documentation only: `docs/architecture/household-https-plan.md` (new §11; P6 and P9 replaced by dated notes; dated clarifications on P1, P3, P8 and the old-node table; §8's rows for tasks 4, 5, 6 and the redo), one row D32 in `docs/architecture/platform-plan.md` §7, and this record. **Not included:** any code or test; the threat model (§11's R9 lists the T-row changes, made only on acceptance, because a proposal must not state controls as the plan's); D29 to D31's text (clarified only on acceptance); the N150 and Pi 5 argon2 measurement (no access from this server; R1 makes it part of the build task, read from the node's screen; **clarified at repair 1, 2026-12-16:** for the N150 this narrowed the owner's directive and is withdrawn; the missing N150 figure is put to the owner in §11.11 question 1); the device-class measurements (task 1b, the owner's devices); the verifier and red-team runs (the conductor runs them).
 3. **Done when:** §11 covers every numbered part of the directive (1, 2, 3, 3b, 4) with costs and open decisions; every claim about the tree cites a file; every outside fact cites a dated source in §11.12; the argon2 figures come from a recorded run; links and anchors resolve; D32 has its table's column count; `git diff --check` and the hygiene check pass; the local full gate; CI's `Full gate (Ubuntu)` on the PR head; then the verifier and the red-team pass (conductor), and the owner's decision.
 4. **Authority:** these three files; commit, push, a draft PR. The old node read only by absolute path (`~/ref/old-rikurinode`). Web reads for sources. A throwaway argon2 timing program in the scratch directory, built offline against the already-pinned `argon2 =0.6.0` (no new dependency, nothing added to the repository). No verifier or red-team run by the builder. The owner merges.
 5. **Limits:** one task; two repair cycles; two review rounds; a 90-minute session.
@@ -54,8 +54,19 @@ All are in §11.11 as open owner decisions with costs: the derivation's paramete
 - [x] D32's row has the table header's `|` count (5 = 5, as D31).
 - [x] `git diff --check` and `python3 scripts/quality/repo_hygiene.py`: clean, exit 0.
 - [x] Local full gate on `3be6b29`: all 11 steps passed (evidence log).
-- [ ] CI `Full gate (Ubuntu)` on the PR head: Not yet proven.
-- [ ] Verifier pass and red-team pass (run by the conductor, not the builder): Not yet proven.
+- [ ] CI `Full gate (Ubuntu)` on the repaired head: Not yet proven.
+- [x] CI `Full gate (Ubuntu)` on `7e12cfd`: pass (run 49857613687, as the verifier observed).
+- [ ] Verifier round 2 and red-team pass (run by the conductor, not the builder): Not yet proven.
+
+## Verifier round 1 (`7e12cfd`): FAIL, and the repair (repair cycle 1 of 2)
+
+Report: `~/reviews/rikurinode/pr226-7e12cfd7c-r1.md` (openai-codex/gpt-5.6-sol). Dispositions:
+
+- **I1, the N150 argon2 measurement deferred:** accepted as a finding; it cannot be fixed by this agent, which has no access to the N150. The Task Contract's exclusion of it is withdrawn as a narrowing of the owner's directive. Repair: §11.11 question 1 now states that the N150 figure the directive asks for is missing and puts the choice to the owner: (a) the owner runs a timing probe on the N150 before deciding, or (b) decides now and the sealed-file build task records it from the node's screen. Status: **NEEDS_OWNER_DECISION**; the design stays Not decided either way.
+- **I2, the signed-in device not offered as a trusted reference:** fixed. R4 step 1 makes either the node's console or a signed-in device a trusted reference (the directive's words), adds the strongest form (the signed-in device's own certificate settings), and says what neither survives (a compromised node in the household); step 3's instruction names the signed-in device first; D32's summary says "a signed-in device or a node's screen".
+- **I3, uncited attack-cost claims behind the fingerprint length:** fixed. R4 step 3 and question 8 now compute the cost from two cited sources in §11.12: NIST SP 800-107 Rev. 1 §5.1 (a λ-bit truncated digest gives λ bits of preimage resistance; quoted from the PDF, its planned withdrawal noted) and a dated hashcat 8.1.0 RTX 4090 benchmark (SHA2-256 18924.7 MH/s, 2026-12-04), with the attacker-favouring assumption stated. "Beyond any LAN attacker's reach" is gone.
+- **Nit 1, RFC 9106's p=4 omitted:** fixed. R1 quotes RFC 9106's second option with its 4 lanes and states why 1 lane costs no guessing strength here (the pinned crate runs lanes in parallel only with its `parallel` feature, which needs `rayon`, not in the tree).
+- Preventing a repeat: the builder's own rule now is to treat every owner-directive requirement as a "Done when" item that a Task Contract may not exclude; an unreachable one becomes an owner question in the PR, not an exclusion. No deterministic check fits a docs proposal of this kind.
 
 ## Evidence log
 
@@ -75,3 +86,12 @@ All are in §11.11 as open owner decisions with costs: the derivation's paramete
 - `git diff --check`: clean. `python3 scripts/quality/repo_hygiene.py` with the files staged: exit 0. The pre-commit hook's gitleaks: "no leaks found".
 - Local full gate at `3be6b29`, run from the worktree as `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` (Docker available on this host, no live node; `ui/dist` and `control-plane/target` copied from the main checkout first, step 8 rebuilt the UI): exit 0, the output ends `full-gate: all 11 steps passed`. Step 11 warned "advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked" (it only warns). Log kept outside the repository at `~/.hermes/cache/scratch/trust-redo-gate.log`.
 - PR: #226 (draft), https://github.com/rikuripi/rikurinode/pull/226.
+- 2026-12-16, repair 1, the fingerprint attack cost (`~/.hermes/cache/scratch/fpcost.py`, outside the repository, rate 18924.7e6 SHA-256/s):
+
+  ```text
+  80 bits: 6.388e+13 card-seconds, 2.024e+06 card-years, on 100 cards 20242.62 years = 242911.4 months
+  64 bits: 9.747e+08 card-seconds, 3.089e+01 card-years, on 100 cards 0.31 years = 3.7 months
+  ```
+
+- 2026-12-16, repair 1, sources fetched with `curl`: the OnlineHashCrack RTX 4090 page (HTTP 200; contains "18924.7 MH/s" and "December 4, 2026"); NIST SP 800-107 Rev. 1 PDF (HTTP 200; §5.1: "The truncated message digest of λ bits provides an expected preimage resistance of λ bits, not L bits, regardless of the hash function used."); its CSRC page (HTTP 200; "Planning Note (12/20/2022)", the planned withdrawal). The `parallel = ["dep:rayon"]` line read from the registry copy of `argon2-0.6.0/Cargo.toml`.
+- 2026-12-16, repair 1 checks: `git diff --check` clean; link checker `checked 33 relative links, 0 bad`; `safe-run.sh python3 scripts/quality/repo_hygiene.py` exit 0; D32 still 5 `|` outside code spans.
