@@ -1,0 +1,72 @@
+# Build Record — D32 proposed: the household trust model, redone at the root
+
+| | |
+|---|---|
+| **Date** | 2026-12-16 |
+| **Author / session** | Claude (Opus 5.5, Hermes conductor build session on the VPS) for the owner |
+| **Branch** | `plan/household-trust-redo`, from `main` at `a4732d3`; worktree `/home/hermes/wt/rikurinode-household-trust-redo` |
+| **Commits** | the proposal commit (see the PR) |
+| **Status** | IN PROGRESS: proposal written, waiting for the verifier, the red-team pass and the owner's decisions |
+| **Change type** | plan proposal (docs only) |
+
+## Intent: the owner's words
+
+- Owner directive 4 of 2026-12-13, verbatim: "ROOT REDO of the household trust model (after the late #216 review, ~/reviews/rikurinode/pr216-f9a0af743-r1.md, FAIL: I1 a stolen CA key reaches any network a household device joins, incl. company .local domains; I2 the device join is not MITM-safe because the CA arrives over plain HTTP with no fingerprint check). Household tasks 5 and 6 are ON HOLD, and their old plan text (P6, P9) is replaced, not patched. Finish task 4 (#223) as built. Then, as ONE design PR, docs only, nothing built: rewrite household-https-plan.md's trust model at the root: (1) the household CA key is stored on every node only encrypted under a key derived from the owner's password (argon2, parameters stated and measured on the N150), unlocked only for the moment of an owner-approved act (adding a node or device, renewing a certificate) and never kept unlocked; nodes run day to day on their own long-lived certificates (check and cite browser/OS validity limits for private CAs); state exactly what a stolen node exposes then (offline password guessing) and the password strength that requires; (2) first trust is a check the owner makes, never a download: every device flow has one short, plain step comparing the CA fingerprint in the device's own settings with a trusted screen (the node's console or a signed-in device), and evaluate delivering the CA from a signed-in device (AirDrop, share sheet, USB) instead of plain HTTP; the 8-digit code and 'allow' become a second layer only; (3) re-assess the name constraints, node-name scheme and re-key given (1), and fold in the #216 nits (failover is ~1 s with cache-flush announcements in the normal case, 3-4 min worst case; dated sources; the old-node secret-over-HTTP claim cited or removed); (3b) peer authority: what one node may do on another; no node may vouch for the owner on another node on its own word (two #223 findings: a compromised peer minted owner sessions, then faked the host claim). Design sign-in-once across nodes only if it needs the owner's password or an owner-approved, password-gated credential, never a peer's say-so; (4) list exactly what tasks 1-3 (merged) and 4 must change, as rework tasks. The design PR must pass the verifier AND a red-team pass (redteam.py, attacker glm) BEFORE the owner decides; only then do build tasks start. High-risk: the owner merges."
+- Task 4 (#223) merged 2026-12-15T21:16:39Z (merge commit `5cb83cc`), so this directive is the next unfinished one (directive 3, #225, merged 2026-12-15T23:14:18Z).
+- Standing rule of 2026-12-11 (e): the master checklist (§8) is updated by this PR: task 4 merged, tasks 5 and 6 on hold, a row for this redo.
+
+## Task Contract
+
+1. **Outcome:** the owner can decide one redesigned household trust model in which no node holds the household's keys in the clear, a device's first trust is the owner's own check, and no node can vouch for the owner on another, with each cost and open choice stated.
+2. **Scope:** high-risk (security architecture: the CA, keys, sign-in, authority between nodes; BUILD-PROCEDURE, "Risk tiers"). Documentation only: `docs/architecture/household-https-plan.md` (new §11; P6 and P9 replaced by dated notes; dated clarifications on P1, P3, P8 and the old-node table; §8's rows for tasks 4, 5, 6 and the redo), one row D32 in `docs/architecture/platform-plan.md` §7, and this record. **Not included:** any code or test; the threat model (§11's R9 lists the T-row changes, made only on acceptance, because a proposal must not state controls as the plan's); D29 to D31's text (clarified only on acceptance); the N150 and Pi 5 argon2 measurement (no access from this server; R1 makes it part of the build task, read from the node's screen); the device-class measurements (task 1b, the owner's devices); the verifier and red-team runs (the conductor runs them).
+3. **Done when:** §11 covers every numbered part of the directive (1, 2, 3, 3b, 4) with costs and open decisions; every claim about the tree cites a file; every outside fact cites a dated source in §11.12; the argon2 figures come from a recorded run; links and anchors resolve; D32 has its table's column count; `git diff --check` and the hygiene check pass; the local full gate; CI's `Full gate (Ubuntu)` on the PR head; then the verifier and the red-team pass (conductor), and the owner's decision.
+4. **Authority:** these three files; commit, push, a draft PR. The old node read only by absolute path (`~/ref/old-rikurinode`). Web reads for sources. A throwaway argon2 timing program in the scratch directory, built offline against the already-pinned `argon2 =0.6.0` (no new dependency, nothing added to the repository). No verifier or red-team run by the builder. The owner merges.
+5. **Limits:** one task; two repair cycles; two review rounds; a 90-minute session.
+
+## Plan
+
+- [x] One-sentence statement: propose D32, a root redo of the household trust model (sealed keys, owner-checked first trust, peer authority, stolen-node exposure, rework list), for the verifier, the red team and then the owner.
+- [x] Blast radius: documents only; no behaviour changes. If accepted, the later code touches `tls.rs`, `password.rs`, `owner.rs`, the join (`join_*.rs`), `household.rs`, `message.rs` and the screen: high-risk, each its own task (§11 R9).
+- [x] Current behaviour characterized before writing (facts below, read at `a4732d3`).
+- [x] Files and order: research (tree, reviews, sources, the argon2 timing) → §11 → dated notes and §8 → D32 → this record → checks → PR.
+- [x] Riskiest step: stating a protection as proven when it is not (device behaviour, N150 timing, attacker cost). Each is marked "not yet proven" or "estimate" with the measurement that would prove it.
+- [x] I will know this works when the owner can answer §11.11's nine questions without asking what they mean, every claim traces to the tree, a run or a dated source, and CI's full gate passes.
+
+## Facts read (2026-12-16, `main` at `a4732d3`)
+
+- `tls.rs`: `CA_KEY = "ca.key.der"` (line 36), `CA_DAYS = 3650`, `SERVER_DAYS = 397`, `RENEW_WITHIN_DAYS = 30` (lines 41-45); `san_names` puts the LAN address in the certificate when it is in the household's ranges (lines 318-333).
+- `join_household.rs` line 44: `pub ca_key: Vec<u8>` ("The household CA's key, PKCS#8 DER") in the `Household` message: the key travels to a new node and is stored in the clear.
+- `password.rs` lines 1-2: argon2id "with the crate's defaults (19 MiB, two passes, one lane)"; the policy is length only, at least 12 characters (`MIN_CHARS`).
+- `join_transfer.rs` line 12: ring's AES-256-GCM already used; `control-plane/Cargo.toml`: `ring = "=0.17.14"`, `argon2 = "=0.6.0"`.
+- `peer_beat.rs`: the heartbeat's payload is exactly `{"hosting": <bool>}`; `election.rs` `SILENT_AFTER = 90`; `mdns.rs` line 309: the announcement is "a cache-flush A record".
+- `image/installer/rikuri_install.py` line 216: the installer seals with `--tpm2-pcrs=` (no PCR); T19 and the S5 records: PCR 7 after the first boot; `docs/build-records/2026-12-07-s5-disk-encryption.md` findings 3 and 4 (whole box opens for any system the firmware trusts the same way; the Pi 5 has no TPM). Hence §11.2's assumption that a thief reads every file.
+- The reviews: `~/reviews/rikurinode/pr216-f9a0af743-r1.md` (I1, I2, nits 1-3) and `~/reviews/rikurinode/pr223-ecb6d5fb8-r1.md` (I1: a compromised current node claims to host and gets its ticket exchanged).
+- The old node (`~/ref/old-rikurinode` at `f1fa8c31`, 2026-10-05): `control-plane/src/bin/node_watchdog.rs` lines 1024-1054 (`resolve_bind_host` refuses a non-loopback bind without a token) and 1538-1544 (the bind): no evidence for the "secret over plain HTTP" claim, so it is withdrawn with a dated note.
+- Outside sources, read 2026-12-16 through search-result page text (§11.12): Apple 102028 and 103769, Špaček 2023-08-18, CA/B Forum SC-081v3 (cabforum/servercert PR #553), RFC 9106 §4, RFC 6762 §10.2, RFC 5280 §4.2.1.10, EFF's dice page. Apple 103769 itself was read only as quoted in the search results and the two articles that quote it; §11.12 says so.
+
+## Decisions in this proposal beyond the owner's stated parts ("please confirm")
+
+All are in §11.11 as open owner decisions with costs: the derivation's parameters; the password requirement (a node-picked five-word phrase recommended); the 824-day certificate lifetime; the LAN address in certificates; the narrower name scheme N (`<name>.rikuri.local`, every address excluded); sign-in-once not offered yet; the re-key after a theft; the fingerprint length (80 bits); the share-sheet-first delivery. Mechanism added beyond the directive's words, each listed so the verifier does not treat it as silent: a household **owner key** sealed with the CA key, which owner statements between nodes are signed with (R5), and its rotation at every "Remove a lost node" (R7); the one derivation whose second half replaces `owner.json`'s hash (R1), because otherwise the cheaper hash is the thief's target.
+
+## Verify
+
+- [ ] Links and anchors in the changed files resolve: see the evidence log.
+- [ ] D32's row has the table header's `|` count.
+- [ ] `git diff --check` and `python3 scripts/quality/repo_hygiene.py`.
+- [ ] Local full gate on the commit.
+- [ ] CI `Full gate (Ubuntu)` on the PR head: Not yet proven.
+- [ ] Verifier pass and red-team pass (run by the conductor, not the builder): Not yet proven.
+
+## Evidence log
+
+- 2026-12-16, argon2id timing on the agent server (AMD EPYC 9354P, 4 vCPUs, 15 GiB), a scratch program (`~/.hermes/cache/scratch/a2bench`, outside the repository) against the pinned `argon2 = "=0.6.0"`, `cargo build --release --offline`, `hash_password_into` with 64-byte output, best of three runs each:
+
+  ```text
+  m=19 MiB t=2 p=1: best of 3 = 0.015 s
+  m=64 MiB t=3 p=1: best of 3 = 0.145 s
+  m=128 MiB t=3 p=1: best of 3 = 0.305 s
+  m=256 MiB t=3 p=1: best of 3 = 0.661 s
+  m=256 MiB t=4 p=1: best of 3 = 0.848 s
+  ```
+
+  The 19 MiB figure is lower than its share of the others suggests (cache effects at that size); it is reported as measured. Not measured on the N150 or the Pi 5.
