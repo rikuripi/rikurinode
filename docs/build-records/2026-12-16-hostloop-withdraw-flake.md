@@ -113,6 +113,31 @@ of the failing assertion, line numbers of each binary's own file):
       (h[0].desk.beats().contains_key(UUIDS[1]) after a 500 ms sleep)
     another_device_… and a_claim_heard_after_…                               0
     two_hosts_…                                                              0
+
+Red-state replay (answers verifier r1 NOT YET PROVEN, report
+pr228-e0918d458-r1.md): each commit extracted with `git archive <c> | tar -x`
+into its own new folder under the scratch dir (mktemp -d; nothing deleted),
+ui/dist copied in, built in its own fresh CARGO_TARGET_DIR, every run
+`SAFE_RUN_ALLOW_NO_NAMESPACE=1 scripts/quality/safe-run.sh cargo test --offline
+--locked --manifest-path control-plane/Cargo.toml -p rikuri-control --test
+host_loop -- <filter>` (script: scratch hl-replay.sh, output hl-replay2.out):
+  fe20dfa red  (host_loop.rs 8edd6676…, binary 9ad546c2…) a_claim_heard_after_…:
+    exit=101 panicked at host_loop.rs:429:9, FAILED 0 passed 1 failed   (5 of 5)
+  bacfe9a fix  (host_loop.rs d6b2c10d…, binary 93dc9326…) same filter:
+    exit=0  ok. 1 passed; 0 failed                                       (5 of 5)
+  ce275c7 red  (host_loop.rs 242f9589…, binary bfe734f1…) a_group_port:
+    exit=101 panicked at host_loop.rs:185:9: group port 48298 / 47978 /
+    54384 can be handed out again, FAILED 0 passed 1 failed              (3 of 3)
+  2c203d0 fix  (host_loop.rs 79a54fa5…, binary b396a46c…) same filter:
+    exit=0  ok. 1 passed; 0 failed                                       (3 of 3)
+  e0918d4 head (host_loop.rs 79a54fa5…, binary 9fefb6c6…) whole binary:
+    exit=0  ok. 8 passed; 0 failed                                       (1 of 1)
+  Pitfall met on the way (first attempt, hl-replay.out, discarded): with ONE
+  target dir shared by all five extracted copies, every commit ran fe20dfa's
+  binary (7 tests, fails at 429 on the fix commits too, no a_group_port test),
+  because `git archive` stamps files with the commit time, older than the
+  artifacts already built, so cargo treats the source as unchanged. A replay
+  must use one fresh target per commit (or check each binary's hash differs).
 ```
 
 ## Result against "Done when" (honest)
