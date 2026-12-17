@@ -292,6 +292,23 @@ mod tests {
         )
     }
 
+    /// Whether `check` holds within `within`, looked at every 20 ms. For a
+    /// state that arrives over the network (a heartbeat over TLS): a fixed
+    /// sleep before one look fails whenever the host is slower than the
+    /// sleep, a deadline only when the state never comes.
+    async fn eventually(within: Duration, check: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + within;
+        loop {
+            if check() {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     /// Whether the group hears an announcement of `rikuri.local` at `addr`
     /// (a response whose record ends with the address) within `within`.
     async fn announced(socket: &UdpSocket, addr: [u8; 4], within: Duration) -> bool {
@@ -355,15 +372,21 @@ mod tests {
         sleep(Duration::from_millis(500)).await;
         assert!(!*a.hosting.borrow() && !*b.hosting.borrow());
         // They hear each other.
-        assert!(h[0].desk.beats().contains_key(UUIDS[1]));
-        assert!(h[1].desk.beats().contains_key(UUIDS[0]));
+        let within = Duration::from_secs(5);
+        assert!(eventually(within, || h[0].desk.beats().contains_key(UUIDS[1])).await);
+        assert!(eventually(within, || h[1].desk.beats().contains_key(UUIDS[0])).await);
         // The window passes: the earliest joined takes the name.
         TWO.store(T + 15, Ordering::SeqCst);
         assert!(becomes(&a, true, Duration::from_secs(3)).await);
         assert!(announced(&watcher, [127, 0, 0, 1], Duration::from_secs(3)).await);
+        assert!(
+            eventually(within, || {
+                h[1].desk.beats().get(UUIDS[0]).is_some_and(|b| b.hosting)
+            })
+            .await
+        );
         sleep(Duration::from_millis(500)).await;
         assert!(!*b.hosting.borrow());
-        assert!(h[1].desk.beats()[UUIDS[0]].hosting);
         // The host stops, saying goodbye; once it has been silent for the
         // window, the next one takes the name.
         assert!(!stop(a).await, "still hosting after it stopped");
