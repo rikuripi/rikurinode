@@ -5,8 +5,8 @@
 | **Date** | 2026-12-16 |
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `fix/hostloop-withdraw-flake` (worktree `~/wt/rikurinode-hostloop-flake`) |
-| **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | fe20dfa (red), bacfe9a (fix), ce275c7 (red), 2c203d0 (fix), this record |
+| **Status** | PR #228 draft; waiting for CI and the verifier |
 | **Change type** | fix (test) |
 
 ## Task Contract
@@ -35,11 +35,89 @@
 - [x] Riskiest step: weakening the test. Each old assertion's purpose is kept; see §4.
 
 ## 3. Debug
-- [x] **Reproduced:** under CPU load (evidence log), and deterministically by the new test `a_claim_heard_after_its_announcement_makes_it_withdraw_for_a_window`, written with the old checks: it waits until the node has announced, then sends the claim; the node withdraws (`!hosting` holds) and the old `announced(…, 300 ms)` check still fails, 5 of 5 runs, at the same kind of line as the flake.
-- [x] **Root cause (a class: a test that reads an unread socket queue as "what happened after"):** the test answers the node's first probe with a claim and then expects no announcement in a 300 ms window 600 ms later. The node announces 3 × 40 ms after its first probe unless it reads the claim first; the claim reaches the node's socket at once, but the node reads it only when its task is polled, and `tokio::select!` picks at random among ready branches. When the test's single-threaded runtime is held up for more than about 120 ms between the first probe and the claim being read (CPU load; the gate runs the file's tests side by side, one of them an argon2 sign-in), the node's timers are all due at once and it can send probe 2, probe 3 and its announcement before it reads the claim. It then reads the claim and withdraws correctly, but the announcement it sent sits unread in the watcher's queue, and the "300 ms window" check, which reads that queue, counts it as a new try. The withdraw path itself is right: the claim is always read by the first run (it sits in that run's socket), the run ends `Conflict`, and the loop holds off for the window.
-- [x] Siblings swept: the other tests of the file that read the watcher after a sleep (§4).
+- [x] **Reproduced:** deterministically by the new test `a_claim_heard_after_its_announcement_makes_it_withdraw_for_a_window`, written with the old checks: it waits until the node has announced, then sends the claim; the node withdraws (`!hosting` holds) and the old `announced(…, 300 ms)` check still fails, 5 of 5 runs, at the same kind of line as the flake.
+- [x] **Root cause (a class: a test that reads an unread socket queue as "what happened after"):** the test answers the node's first probe with a claim and then expects no announcement in a 300 ms window 600 ms later. The node announces 3 × 40 ms after its first probe unless it reads the claim first; the claim reaches the node's socket at once, but the node reads it only when its task is polled, and `tokio::select!` picks at random among ready branches. When the test's single-threaded runtime is held up for more than about 120 ms between the first probe and the claim being read (CPU load; the gate runs the file's tests side by side, one of them an argon2 sign-in), the node's timers are all due at once and it can send probe 2, probe 3 and its announcement before it reads the claim. It then reads the claim and withdraws correctly, but the announcement it sent sits unread in the watcher's queue, and the "300 ms window" check, which reads that queue, counts it as a new try. The withdraw path itself is right: the claim is always read by the first run (it sits in that run's socket), the run ends `Conflict`, and the loop holds off for the window. Not observed directly: no loop run caught the line-397 failure, so the held-up runtime is the mechanism the red test reproduces, not a recorded trace of the owner's failure; the group-port cause below can produce the same failure.
+- [x] Siblings swept: every check in the file that reads a watcher after a sleep. The other negative one, `without_an_address_on_the_lan_it_does_not_answer`, has a node that never starts a run, so its queue is empty and the check is not timing-bound; the rest are positive checks of packets that cannot have been sent earlier. The sweep found a second cause in the shared helper, below.
+- [x] **Second cause (found by the sweep, same file):** `group_port()` drew a port by binding 127.0.0.1:0 and dropped that socket; a port held only as a group port (224.0.0.251 with `SO_REUSEADDR`, as `responder::open` binds it) is free again for a later 127.0.0.1:0 (`hl-port-reuse.py`: binding a held group port on 127.0.0.1 succeeds; 18 of 50 000 draws equalled one of 10 held group ports, the uniform rate). The file's tests run side by side, so two of them could share one group and hear each other's packets: the claim test's watcher then hears another test's node announcing 127.0.0.1 (a failure at the old line 397 with no load at all), or `two_hosts_…`' first node hears a probe or announcement of 127.0.0.2 and withdraws (a failure at its line 339, which the before loop hit once). About 1 run in 600 by the measured rate; whether the loop's 339 failure was this or the scheduler could not be told from its output. Red: `a_group_port_stays_taken_while_the_tests_run` (binding the drawn port on 127.0.0.1 must fail), commit `ce275c7`. Fix: keep the probe socket for the binary's life (`RESERVED`), commit `2c203d0`.
+- [x] Red commits: `fe20dfa` (the claim after the announcement, old checks: fails 5 of 5 at its `announced` line while `!hosting` holds), `ce275c7` (the group port, fails 1 of 1). Fixes in their own commits: `bacfe9a`, `2c203d0`.
+- [x] Test changes and why (AGENTS.md §5): the old `sleep(600 ms)` + `!announced(300 ms)` check in the withdraw test is replaced by counting the node's probes and announcements over the whole window (claim → `T + SILENT_AFTER - 1`). Each old assertion's purpose survives and is stricter: "not hosting" is still asserted at both ends of the window; "does not try again" was "no announcement in a 300 ms slice", and is now "at most one run's worth (≤ 3 probes, ≤ 2 announcements) over the whole second", which also catches a new try that only probes. The one thing given up is "no announcement at all when the claim lands during probing", because a held-up runtime legitimately produces one; the new test covers the announced-then-withdrawn path every time, and hand mutant M4 (a claim not heard while probing) is still caught by the withdraw test through `!hosting`.
+
+## 2. Build
+- [x] Test-only; no product code changed. The claim packet is one helper (`claim_name`) for both withdraw tests.
+- [x] Security question: no auth, funds, keys or authority touched.
+
+## 4. Verify
+- [x] Hand mutants (`mutate.sh`, strict command: caught only on `test result: FAILED`), each test run alone (evidence log): M1 no hold-off, M2 hold-off ignored, M3 hold-off one second short: caught by both withdraw tests; M4 a claim not heard while probing: caught by `another_device_…`, survives `a_claim_heard_after_…` (it hears the claim after announcing, by design); M5 a claim not heard once announced: caught by `a_claim_heard_after_…`, survives `another_device_…` (its claim usually lands while probing). Every mutant is caught by the file.
+- [x] Real entry point: the tests drive `host_loop::run` with the real responder on loopback, as before; no daemon behaviour changed, so no new smoke claim (the gate's smoke step runs).
+- [x] Regression guards fail on the old code: the red commits above.
+- [ ] Independent verification: the conductor's verifier run on the PR head (not run by this session).
+
+## 5. Close Out
+- [x] Knowledge layer: the household plan's §8 row 4 notes this follow-up and its PR.
+- [x] Scrap: the diagnostic build (`hl-diag`, a temporary edit restored with `git checkout`) and the loop scripts live in the session's scratch folder, not in git.
 
 ## Evidence log
 ```
-(filled as the work happens)
+Diagnosis (temporary instrumented copy of the withdraw test, restored before
+any commit; inside safe-run.sh):
+  DIAG claim sent 4.76µs after the first probe was read
+  DIAG packet from 0.0.0.0:44179 len 40 response true tail [0, 0, 0, 120, 0, 4, 10, 0, 0, 9]
+  -> on an unloaded host the claim goes out microseconds after the probe;
+     the only queued response is the test's own claim (10.0.0.9), looped back.
+
+Red 1 (fe20dfa), 5 runs of the new test with the old checks, safe-run.sh:
+  panicked at crates/rikuri-control/tests/host_loop.rs:429:9   (x5)
+  test result: FAILED. 0 passed; 1 failed   (x5)
+
+Port reuse (scratch hl-port-reuse.py, safe-run.sh):
+  bind 127.0.0.1:<a held group port>: succeeded (the port is not reserved)
+  held=10 draws=50000 draws_equal_to_a_held_group_port=18
+
+Red 2 (ce275c7), safe-run.sh cargo test --test host_loop a_group_port:
+  panicked at crates/rikuri-control/tests/host_loop.rs:185:9:
+  group port 44701 can be handed out again
+  test result: FAILED. 0 passed; 1 failed
+
+Hand mutants (scratch hl-mutants.sh, at bacfe9a):
+  == another_device
+  M1 no hold-off (another_device): CAUGHT
+  M2 hold-off ignored (another_device): CAUGHT
+  M3 hold-off one second short (another_device): CAUGHT
+  M4 a claim not heard while probing (another_device): CAUGHT
+  M5 a claim not heard once announced (another_device): SURVIVED
+  == a_claim_heard_after
+  M1 no hold-off (a_claim_heard_after): CAUGHT
+  M2 hold-off ignored (a_claim_heard_after): CAUGHT
+  M3 hold-off one second short (a_claim_heard_after): CAUGHT
+  M4 a claim not heard while probing (a_claim_heard_after): SURVIVED
+  M5 a claim not heard once announced (a_claim_heard_after): CAUGHT
+  (0 runs without a test result: every mutant compiled)
+
+After both fixes (2c203d0), 3 runs of the whole binary, safe-run.sh:
+  test result: ok. 8 passed; 0 failed   (x3)
+
+200-run loops (scratch hl-loop.sh, inside safe-run.sh; failures by test:line
+of the failing assertion, line numbers of each binary's own file):
+  before (origin/main 5644ab3, the old binary): 200 runs, 8 busy loops on 4 cores
+    runs=200 burners=8 failed=3
+    two_hosts_that_hear_each_other_leave_the_name_to_the_earlier_joined:339  1
+    the_earliest_joined_hosts_the_next_takes_over_and_none_takes_back:302     2
+      (old 302: h[1].desk.beats()[UUIDS[0]].hosting after a 500 ms sleep)
+    another_device_holding_the_name_makes_it_withdraw_for_a_window            0
+  after (2c203d0): 4 x 50 runs side by side, 2 busy loops each, while the
+  local full gate also ran (harsher than the before loop)
+    runs=50 failed=3 / 6 / 5 / 1   (15 of 200)
+    the_earliest_joined_hosts_the_next_takes_over_and_none_takes_back:366   13
+      (= old 302, unchanged by this PR)
+    the_earliest_joined_hosts_the_next_takes_over_and_none_takes_back:358    2
+      (h[0].desk.beats().contains_key(UUIDS[1]) after a 500 ms sleep)
+    another_device_… and a_claim_heard_after_…                               0
+    two_hosts_…                                                              0
 ```
+
+## Result against "Done when" (honest)
+
+- The two withdraw tests failed 0 times in 400 loop runs (200 before on the old binary, 200 after). The loop never reproduced the owner's line-397 failure, so the before/after loop does **not** prove the fix statistically; the proof is the deterministic red runs (`fe20dfa`, `ce275c7`) and the mutants.
+- The whole binary did **not** pass 200 runs: `the_earliest_joined_hosts_…`'s heartbeat checks (each a fixed 500 ms sleep before reading `desk.beats()`, beats every 100 ms over debug-build TLS) fail under heavy load, 2 of 200 before and 15 of 200 under the harsher after conditions. This is a third timing-bound check in the same file, not touched by this PR (outside the contract's scope); proposed as the next task: wait for the beat condition with a deadline instead of a fixed sleep, with the same loop as proof.
+- The local full gate was started on `2c203d0` with `RIKURI_UI_LOCAL=1` but was still in step 2 (guard tests) when the session's time ran out, slowed by the loops; **not run to completion locally**. Run here by hand: `cargo fmt --check`, `cargo clippy --locked -p rikuri-control --all-targets -- -D warnings` (clean), the host_loop binary inside `safe-run.sh`. CI's `Full gate (Ubuntu)` on the PR is the reference.
+- Scope deviation: the second cause's fix (`group_port()`) is in the same test file's helper, found by the sweep; no other file's code changed.
