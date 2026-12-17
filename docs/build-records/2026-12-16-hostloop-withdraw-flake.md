@@ -5,8 +5,8 @@
 | **Date** | 2026-12-16 |
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `fix/hostloop-withdraw-flake` (worktree `~/wt/rikurinode-hostloop-flake`) |
-| **Commits** | fe20dfa (red), bacfe9a (fix), ce275c7 (red), 2c203d0 (fix), this record |
-| **Status** | PR #228 draft; waiting for CI and the verifier |
+| **Commits** | fe20dfa (red), bacfe9a (fix), ce275c7 (red), 2c203d0 (fix), 173c439 (repair 1, verifier r1 I1), this record |
+| **Status** | PR #228 draft; verifier round 1 FAIL (I1) repaired; waiting for CI and verifier round 2 |
 | **Change type** | fix (test) |
 
 ## Task Contract
@@ -143,6 +143,42 @@ host_loop -- <filter>` (script: scratch hl-replay.sh, output hl-replay2.out):
 ## Result against "Done when" (honest)
 
 - The two withdraw tests failed 0 times in 400 loop runs (200 before on the old binary, 200 after). The loop never reproduced the owner's line-397 failure, so the before/after loop does **not** prove the fix statistically; the proof is the deterministic red runs (`fe20dfa`, `ce275c7`) and the mutants.
-- The whole binary did **not** pass 200 runs: `the_earliest_joined_hosts_…`'s heartbeat checks (each a fixed 500 ms sleep before reading `desk.beats()`, beats every 100 ms over debug-build TLS) fail under heavy load, 2 of 200 before and 15 of 200 under the harsher after conditions. This is a third timing-bound check in the same file, not touched by this PR (outside the contract's scope); proposed as the next task: wait for the beat condition with a deadline instead of a fixed sleep, with the same loop as proof.
+- At `2c203d0` the whole binary did **not** pass 200 runs: `the_earliest_joined_hosts_…`'s heartbeat checks (each a fixed 500 ms sleep before reading `desk.beats()`, beats every 100 ms over debug-build TLS) fail under heavy load, 2 of 200 before and 15 of 200 under the harsher after conditions. The verifier failed round 1 on exactly this (I1); repair 1 below fixes it inside this PR and the whole binary then passed 200 of 200 runs, and 200 of 200 in the harsher loop.
 - The local full gate was started on `2c203d0` with `RIKURI_UI_LOCAL=1` and **failed in step 2**, under the loops' load (16 busy loops and four test binaries on 4 cores): `FAIL: test_huge_inline_code_stays_inside_the_time_budget` (`AssertionError: 11.708848476409912 not less than 8.0`), a guard timing test that this test-only change does not touch; steps 3 to 11 did not run. There was no time left to rerun it unloaded. Run here by hand: `cargo fmt --check`, `cargo clippy --locked -p rikuri-control --all-targets -- -D warnings` (clean), the host_loop binary inside `safe-run.sh`. CI's `Full gate (Ubuntu)` on the PR is the reference.
 - Scope deviation: the second cause's fix (`group_port()`) is in the same test file's helper, found by the sweep; no other file's code changed.
+
+## Repair 1 (verifier round 1, report `pr228-b3036ceaa-r1.md`, FAIL)
+
+- **I1 (Important), the whole `host_loop` binary did not pass 200 runs: fixed.** Third cause, same file and same class as the first (a check that looks once after a fixed sleep at something that arrives over the network): `the_earliest_joined_hosts_the_next_takes_over_and_none_takes_back` read `desk.beats()` once, 500 ms after the start and 500 ms after the host announced, for two positive facts (the nodes hear each other; the follower has heard the host's beat say `hosting`). Beats travel every 100 ms over debug-build TLS; under load the first one had not been recorded yet. Red run (recorded, not a commit; a deterministic red for "the host is slow" is impractical): the 4 x 50 loop on `2c203d0` failed 13 times at line 366 (`beats()[UUIDS[0]].hosting`) and twice at line 358 (`contains_key(UUIDS[1])`), and the before loop on `5644ab3` twice at the same check (old line 302).
+- **Fix, commit `173c439`:** a helper `eventually(within, check)` polls every 20 ms up to a deadline (5 s); the three beat checks wait for their condition with it. Test change and why (AGENTS.md §5): no assertion is dropped or loosened in what it asserts; each positive check now passes when the state arrives within 5 s instead of having to be there at exactly 500 ms. The negative checks keep their sleeps (`!hosting` for both while listening, `!b.hosting` while the host holds the name, now asserted *after* the follower has observably heard the host's beat, so that check is stronger, not weaker). The follower's check reads the beat with `get(..).is_some_and(..)` so a missing beat fails the wait instead of panicking on the index.
+- **Hand mutants on the new waits** (each the one test, safe-run.sh): the `hosting` wait inverted (`!b.hosting`): FAILED at host_loop.rs:382 after the deadline (5.78 s); the "hear each other" wait on a key no node has (`"nobody"`): FAILED at host_loop.rs:376 (5.60 s). So the waits still fail when the state never comes.
+- **Not done:** the remaining fixed sleeps in this file guard negative checks ("still not hosting", "did not take the name back"); a slow host can only make those pass more easily, so they are not timing-bound failures. The guard's `test_huge_inline_code_stays_inside_the_time_budget` (failed once under the loops' load, see above) is outside this task.
+
+```
+Repair 1 evidence (head 173c439; binary host_loop-9cfb4dec00442a77, copied to
+scratch hl-after3, sha256 c7083fc0c610750d82046ee29f7e0eb4be27f99f81b96ce50caaf4064a2ac601)
+
+Whole binary once, safe-run.sh:
+  test result: ok. 8 passed; 0 failed; ... finished in 3.70s
+
+Same loop as the before run (hl-loop.sh, 200 runs, 8 busy loops on 4 cores,
+inside safe-run.sh; script hl-r1.sh, 01:43:08 to 01:57:03 UTC):
+  runs=200 burners=8 failed=0
+  serial exit=0
+  (before, 5644ab3: failed=3; after 2c203d0 in the harsher loop: 15 of 200)
+
+Harsher loop (4 x 50 side by side, 2 busy loops each, inside safe-run.sh,
+01:57:03 to 02:00:54 UTC; the full gate was not running alongside this time):
+  runs=50 burners=2 failed=0   (x4: 0 of 200)
+  4x50 exit=0
+
+Local full gate on 173c439, unloaded (RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh,
+log scratch hl-gate2.log):
+  Running tests/host_loop.rs (control-plane/target/debug/deps/host_loop-9cfb4dec00442a77)
+  full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+  full-gate: all 11 steps passed
+  gate exit=0
+```
+
+- Rounds and repairs used: review round 1 (FAIL) consumed; repair 1 of 2. Round 2 is the conductor's verifier run on the pushed head.
+- Lesson kept as a check: the `eventually` helper is the file's way to wait for a positive network-borne state; its doc comment says why a single look after a sleep is not.
