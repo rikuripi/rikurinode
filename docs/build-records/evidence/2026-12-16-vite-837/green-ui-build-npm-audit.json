@@ -1,0 +1,44 @@
+{
+  "command": "RIKURI_UI_LOCAL=1 scripts/quality/ui.sh build",
+  "revision": "working tree (a4732d3 + this change)",
+  "exit_code": 0,
+  "npm_audit_checker_lines": [
+    "npm_audit: npm audit: 0 advisories, all recorded exceptions"
+  ],
+  "tail_of_output": [
+    "dist/cert.html                                        0.68 kB \u2502 gzip:  0.37 kB",
+    "dist/assets/fredoka-latin-600-normal-C4zohCW5.woff2  16.46 kB",
+    "dist/assets/inter-latin-400-normal-C38fXH4l.woff2    23.66 kB",
+    "dist/assets/inter-latin-600-normal-LgqL8muc.woff2    24.45 kB",
+    "dist/assets/cert-D_X7HbnA.css                         2.07 kB \u2502 gzip:  0.67 kB",
+    "dist/assets/Header-B4NU95sj.css                       3.90 kB \u2502 gzip:  1.29 kB",
+    "dist/assets/index-Bwx2OX5J.css                        7.46 kB \u2502 gzip:  1.31 kB",
+    "dist/assets/cert-sBrMIuSF.js                          2.44 kB \u2502 gzip:  1.20 kB",
+    "dist/assets/index-fjpkY-GR.js                        36.81 kB \u2502 gzip: 10.53 kB",
+    "dist/assets/Header-BccXLHH5.js                       54.98 kB \u2502 gzip: 20.71 kB",
+    "",
+    "\u2713 built in 429ms"
+  ],
+  "npm_audit_json": {
+    "auditReportVersion": 2,
+    "vulnerabilities": {},
+    "metadata": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "dependencies": {
+        "prod": 1,
+        "dev": 76,
+        "optional": 27,
+        "peer": 0,
+        "peerOptional": 0,
+        "total": 76
+      }
+    }
+  }
+}

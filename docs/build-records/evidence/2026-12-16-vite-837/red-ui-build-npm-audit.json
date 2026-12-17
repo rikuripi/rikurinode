@@ -1,0 +1,74 @@
+{
+  "command": "RIKURI_UI_LOCAL=1 scripts/quality/ui.sh build",
+  "revision": "a4732d3",
+  "exit_code": 1,
+  "npm_audit_checker_lines": [
+    "npm_audit: FAIL GHSA-p4f5-76q4-ffq7 in vite: an advisory with no recorded exception"
+  ],
+  "tail_of_output": [
+    "",
+    "added 53 packages in 2s",
+    "npm notice",
+    "npm notice New major version of npm available! 10.9.9 -> 12.2.3",
+    "npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3",
+    "npm notice To update run: npm install -g npm@12.2.3",
+    "npm notice",
+    "npm_audit: FAIL GHSA-p4f5-76q4-ffq7 in vite: an advisory with no recorded exception"
+  ],
+  "npm_audit_json": {
+    "auditReportVersion": 2,
+    "vulnerabilities": {
+      "vite": {
+        "name": "vite",
+        "severity": "critical",
+        "isDirect": true,
+        "via": [
+          {
+            "source": 1253290,
+            "name": "vite",
+            "dependency": "vite",
+            "title": "Vite: Network-exposed development server permits remote code execution",
+            "url": "https://github.com/advisories/GHSA-p4f5-76q4-ffq7",
+            "severity": "critical",
+            "cwe": [
+              "CWE-116"
+            ],
+            "cvss": {
+              "score": 0,
+              "vectorString": null
+            },
+            "range": ">=8.3.0 <8.3.7"
+          }
+        ],
+        "effects": [],
+        "range": "8.3.0 - 8.3.6",
+        "nodes": [
+          "node_modules/vite"
+        ],
+        "fixAvailable": {
+          "name": "vite",
+          "version": "8.4.4",
+          "isSemVerMajor": false
+        }
+      }
+    },
+    "metadata": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 1,
+        "total": 1
+      },
+      "dependencies": {
+        "prod": 1,
+        "dev": 76,
+        "optional": 27,
+        "peer": 0,
+        "peerOptional": 0,
+        "total": 76
+      }
+    }
+  }
+}
