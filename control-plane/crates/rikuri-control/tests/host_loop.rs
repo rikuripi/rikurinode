@@ -175,6 +175,19 @@ mod tests {
         (port, open(&lo().unwrap()[0], port).unwrap())
     }
 
+    #[tokio::test]
+    async fn a_group_port_stays_taken_while_the_tests_run() {
+        // The tests of this file run side by side, each on its own group
+        // port. A port held only as a group port (224.0.0.251, shared) is
+        // free again for 127.0.0.1:0, so another test could draw it and
+        // hear this one's packets (record 2026-12-16-hostloop-withdraw-flake).
+        let (port, _watcher) = group_port();
+        assert!(
+            std::net::UdpSocket::bind(("127.0.0.1", port)).is_err(),
+            "group port {port} can be handed out again"
+        );
+    }
+
     fn timing(port: u16) -> Timing {
         Timing {
             port,
