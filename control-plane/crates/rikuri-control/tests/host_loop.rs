@@ -11,6 +11,7 @@ mod common;
 mod tests {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::sync::Arc;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
 
@@ -167,11 +168,18 @@ mod tests {
         (port, kept)
     }
 
-    /// A free UDP port for the group, and a listener on it.
+    /// The 127.0.0.1 sockets that reserve each group port drawn, kept until
+    /// the binary exits: a port held only as a group port (224.0.0.251,
+    /// shared) is free again for 127.0.0.1:0, and a test running beside
+    /// could draw it and hear this one's packets.
+    static RESERVED: Mutex<Vec<std::net::UdpSocket>> = Mutex::new(Vec::new());
+
+    /// A free UDP port for the group, reserved for the run, and a listener
+    /// on it.
     fn group_port() -> (u16, UdpSocket) {
         let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
-        drop(probe);
+        RESERVED.lock().unwrap().push(probe);
         (port, open(&lo().unwrap()[0], port).unwrap())
     }
 
