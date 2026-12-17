@@ -21,7 +21,7 @@ mod tests {
     use rikuri_control::node_id;
     use rikuri_control::node_key::{self, NodeKey};
     use rikuri_control::peer_link::PeerDesk;
-    use rikuri_control::responder::{Link, Timing, open};
+    use rikuri_control::responder::{ANNOUNCEMENTS, Link, PROBES, Timing, open};
     use rikuri_control::state::StateDir;
     use rikuri_control::{api_router, serve_tls_with_peers};
     use tokio::net::{TcpListener, UdpSocket};
@@ -36,6 +36,8 @@ mod tests {
         "22222222-2222-4222-8222-222222222222",
     ];
     const T: u64 = 2_000_000_000;
+    /// The address the single-node tests answer with (`first`).
+    const OURS: [u8; 4] = [127, 0, 0, 1];
 
     // One clock per test: the tests of this file run side by side.
     static TWO: AtomicU64 = AtomicU64::new(T);
@@ -285,6 +287,42 @@ mod tests {
         false
     }
 
+    /// What the node sent to the group within `within`, counted from the
+    /// watcher's queue: its probes (queries whose record ends with `addr`)
+    /// and its announcements of `rikuri.local` at `addr` (responses, TTL
+    /// not 0). Anything else (the test's own claim, looped back) is not
+    /// counted. The queue holds everything since the watcher opened, so a
+    /// count is never split by when the test happened to be scheduled.
+    async fn sent(socket: &UdpSocket, addr: [u8; 4], within: Duration) -> (usize, usize) {
+        let deadline = Instant::now() + within;
+        let mut buf = vec![0u8; 9000];
+        let (mut probes, mut announcements) = (0, 0);
+        while let Ok(Ok((n, _))) =
+            timeout(deadline - Instant::now(), socket.recv_from(&mut buf)).await
+        {
+            let p = &buf[..n];
+            if n <= 16 || !p.ends_with(&addr) {
+                continue;
+            }
+            if p[2] & 0x80 == 0 {
+                probes += 1;
+            } else if p[n - 10..n - 6] != [0; 4] {
+                announcements += 1;
+            }
+        }
+        (probes, announcements)
+    }
+
+    /// Answers for `rikuri.local` at 10.0.0.9, as another device holding
+    /// the name does.
+    async fn claim_name(watcher: &UdpSocket, group: u16) {
+        let mut claim = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+        claim.extend_from_slice(b"\x06rikuri\x05local\x00");
+        claim.extend_from_slice(&[0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 10, 0, 0, 9]);
+        let to = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), group);
+        watcher.send_to(&claim, to).await.unwrap();
+    }
+
     #[tokio::test]
     async fn the_earliest_joined_hosts_the_next_takes_over_and_none_takes_back() {
         let h = house(2, true, two);
@@ -391,18 +429,26 @@ mod tests {
             .unwrap();
         assert_eq!(buf[2] & 0x80, 0, "the first packet is a probe");
         let _ = n;
-        let mut claim = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
-        claim.extend_from_slice(b"\x06rikuri\x05local\x00");
-        claim.extend_from_slice(&[0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 10, 0, 0, 9]);
-        let to = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), group);
-        watcher.send_to(&claim, to).await.unwrap();
-        // It withdraws, and does not try again within the window.
-        sleep(Duration::from_millis(600)).await;
+        claim_name(&watcher, group).await;
+        // It withdraws, and does not try again within the window. A run
+        // that has started may still finish probing and announce before
+        // it reads the claim (its timers all come due when the runtime was
+        // held up); that is this run, not a new try. A new try starts with
+        // probes of its own, so over the whole window the group hears at
+        // most one run's worth (the root cause of the flake at the old
+        // line 397, owner 2026-12-16; record 2026-12-16-hostloop-withdraw-flake).
+        let (probes, announcements) = sent(&watcher, OURS, Duration::from_millis(600)).await;
         assert!(!*a.hosting.borrow());
-        assert!(!announced(&watcher, [127, 0, 0, 1], Duration::from_millis(300)).await);
         CLAIMED.store(T + SILENT_AFTER - 1, Ordering::SeqCst);
-        sleep(Duration::from_millis(400)).await;
+        let (later_probes, later) = sent(&watcher, OURS, Duration::from_millis(400)).await;
         assert!(!*a.hosting.borrow());
+        let probes = 1 + probes + later_probes;
+        let announcements = announcements + later;
+        assert!(probes <= PROBES, "{probes} probes: it tried again");
+        assert!(
+            announcements <= ANNOUNCEMENTS,
+            "{announcements} announcements"
+        );
         // After it, it tries again.
         CLAIMED.store(T + SILENT_AFTER, Ordering::SeqCst);
         assert!(becomes(&a, true, Duration::from_secs(3)).await);
@@ -412,24 +458,27 @@ mod tests {
     #[tokio::test]
     async fn a_claim_heard_after_its_announcement_makes_it_withdraw_for_a_window() {
         // The other device's claim lands after this node announced: what a
-        // stalled scheduler does to the test above (owner 2026-12-16: its
-        // line 397 failed once under load).
+        // held-up scheduler can make of the test above (its old line 397
+        // failed once under load; owner 2026-12-16), here every time.
         let h = house(1, false, late);
         let (group, watcher) = group_port();
         let a = start(h[0].desk.clone(), T, 1, first, group);
         assert!(becomes(&a, true, Duration::from_secs(3)).await);
-        let mut claim = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
-        claim.extend_from_slice(b"\x06rikuri\x05local\x00");
-        claim.extend_from_slice(&[0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 10, 0, 0, 9]);
-        let to = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), group);
-        watcher.send_to(&claim, to).await.unwrap();
-        // It withdraws, and does not try again within the window.
-        sleep(Duration::from_millis(600)).await;
+        claim_name(&watcher, group).await;
+        // It withdraws, and does not try again within the window: the
+        // group hears the one run that announced, and nothing more.
+        let (probes, announcements) = sent(&watcher, OURS, Duration::from_millis(600)).await;
         assert!(!*a.hosting.borrow());
-        assert!(!announced(&watcher, [127, 0, 0, 1], Duration::from_millis(300)).await);
         LATE.store(T + SILENT_AFTER - 1, Ordering::SeqCst);
-        sleep(Duration::from_millis(400)).await;
+        let (later_probes, later) = sent(&watcher, OURS, Duration::from_millis(400)).await;
         assert!(!*a.hosting.borrow());
+        assert_eq!(probes + later_probes, PROBES, "it tried again");
+        let announcements = announcements + later;
+        assert!(
+            (1..=ANNOUNCEMENTS).contains(&announcements),
+            "{announcements} announcements"
+        );
+        // After it, it tries again.
         LATE.store(T + SILENT_AFTER, Ordering::SeqCst);
         assert!(becomes(&a, true, Duration::from_secs(3)).await);
         stop(a).await;
