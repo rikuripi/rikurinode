@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `fix/hostloop-withdraw-flake` (worktree `~/wt/rikurinode-hostloop-flake`) |
 | **Commits** | fe20dfa (red), bacfe9a (fix), ce275c7 (red), 2c203d0 (fix), 173c439 (repair 1, verifier r1 I1), this record |
-| **Status** | PR #228 draft; verifier round 1 FAIL (I1) repaired; waiting for CI and verifier round 2 |
+| **Status** | PR #228; verifier round 2 PASS at `05c253e`; routine, merged by the agent under AGENTS.md §6 once `Full gate (Ubuntu)` is green on the final head |
 | **Change type** | fix (test) |
 
 ## Task Contract
@@ -182,3 +182,12 @@ log scratch hl-gate2.log):
 
 - Rounds and repairs used: review round 1 (FAIL) consumed; repair 1 of 2. Round 2 is the conductor's verifier run on the pushed head.
 - Lesson kept as a check: the `eventually` helper is the file's way to wait for a positive network-borne state; its doc comment says why a single look after a sleep is not.
+
+## Verifier round 2 (PASS)
+
+- Reviewer: `openai-codex/gpt-5.6-sol`, one-shot Hermes process, head `05c253e140ff8424d9c8b5c880f03fc183cdf247`, base `5644ab31ac324e63348eb93a2f509361dca1f148`, 718 s.
+- Report: `~/reviews/rikurinode/pr228-05c253e14-r2.md` (prior: `~/reviews/rikurinode/pr228-b3036ceaa-r1.md`).
+- I1 (whole `host_loop` binary did not pass 200 runs): corrected. The verifier ran its own 200 runs of the complete eight-test binary under eight CPU burners inside `safe-run.sh` (4 shards x 50): `runs=200 shards=4 burners=8 failed=0 elapsed_seconds=226.837`.
+- CI `Full gate (Ubuntu)` at the reviewed head: pass, https://github.com/rikuripi/rikurinode/actions/runs/49958253148/job/153986782157 . The verifier's local gate stopped at step 8 (its process had no Docker); it reported that as steps run, not as a full-gate pass.
+- Open Important findings: none. Nits: none, so no dispositions.
+- Rounds and repairs used: two review rounds (r1 FAIL, r2 PASS), one repair of two. Only this Build Record changed after the PASS.
