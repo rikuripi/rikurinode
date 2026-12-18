@@ -13,6 +13,7 @@ mod common;
 mod tests {
     use std::sync::Arc;
 
+    use rikuri_control::boot;
     use rikuri_control::console::{ClaimLoop, Fingerprint, Input, Next, render};
     use rikuri_control::state::StateDir;
     use rustls::{ClientConfig, RootCertStore};
@@ -142,5 +143,80 @@ mod tests {
         screen.step(Input::Line("\n".to_owned()));
         let back = render(None, &Fingerprint::NotYet, screen.shown());
         assert!(!back.contains(NOT_OFFERED), "{back}");
+    }
+
+    // ---- an install an earlier build began and a power cut ended ----------
+    //
+    // Repair 1 (verifier round 1, I1): the join's own tests went with it in
+    // W1, and CI's mutants `finish_join -> Ok(true)` and `-> Ok(false)`
+    // survived. These tests carry over join_install.rs's two finish_join
+    // tests and add one through the real boot.
+
+    /// The state folder's files, without the `.lock` files.
+    fn left_in(dir: &StateDir) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.root())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.ends_with(".lock"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// A node that has started before (its second boot arms no code) and
+    /// then finds the mark an earlier build's join left: the real boot
+    /// forgets the folder and starts over as a new, unclaimed node with a
+    /// new CA. Without the mark the same boot keeps everything.
+    #[test]
+    fn a_join_cut_short_by_an_earlier_build_is_forgotten_at_the_next_boot() {
+        let scratch = Scratch::new();
+        let old_ca = boot_only(&scratch).identity.ca_der.clone();
+        let again = boot_only(&scratch);
+        assert!(again.armed.is_none(), "a second start arms no code");
+        assert!(!again.identity.ca_created);
+        assert_eq!(again.identity.ca_der, old_ca);
+        drop(again);
+        let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write(boot::JOINING, b"").unwrap();
+        let fresh = boot_only(&scratch);
+        assert!(fresh.armed.is_some(), "starts over as a new node");
+        assert!(fresh.identity.ca_created, "a new CA");
+        assert_ne!(fresh.identity.ca_der, old_ca);
+        assert!(!dir.exists(boot::JOINING), "the mark is gone");
+    }
+
+    #[test]
+    fn finish_join_forgets_every_file_but_the_locks_and_only_under_the_mark() {
+        let scratch = Scratch::new();
+        drop(boot_only(&scratch));
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let before = left_in(&dir);
+        assert!(!before.is_empty());
+        assert!(!boot::finish_join(&dir).unwrap(), "no mark: nothing to do");
+        assert_eq!(left_in(&dir), before, "no mark: everything kept");
+        dir.write(boot::JOINING, b"").unwrap();
+        let _held = dir.lock("held.lock").unwrap();
+        assert!(boot::finish_join(&dir).unwrap());
+        assert_eq!(left_in(&dir), Vec::<String>::new());
+        assert!(!boot::finish_join(&dir).unwrap());
+    }
+
+    /// The mark goes last, so a folder that cannot be forgotten whole keeps
+    /// it, finish_join reports the error, and the next try finishes.
+    #[test]
+    fn a_forget_that_stops_part_way_keeps_the_mark() {
+        let scratch = Scratch::new();
+        drop(boot_only(&scratch));
+        let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write(boot::JOINING, b"").unwrap();
+        // Named after the mark, so it is reached after the mark would be.
+        let blocker = dir.path("zz-not-a-file");
+        std::fs::create_dir(&blocker).unwrap();
+        std::fs::write(blocker.join("x"), b"x").unwrap();
+        assert!(boot::finish_join(&dir).is_err());
+        assert!(dir.exists(boot::JOINING), "the mark went before the folder");
+        std::fs::remove_dir_all(&blocker).unwrap();
+        assert!(boot::finish_join(&dir).unwrap());
+        assert!(!dir.exists(boot::JOINING));
     }
 }
