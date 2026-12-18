@@ -6,7 +6,7 @@
 | **Author / session** | builder (Claude, Hermes conductor, unattended) |
 | **Branch** | `drill/n150-update-menu` (worktree `/home/hermes/wt/rikurinode-update-drill-menu`) |
 | **Commits** | `cd238b8`, `762152c` (part 1); `63518d4`, `147734a`, `ca3d4b3`, `9265aa2` (part 2); `051e3dc` (part 3); `e65a864`, `5bc296a` (part 4); `7ed2678`, `1573fd0` and this record (mutant repairs, evidence) |
-| **Status** | PR open (draft): parts 1 to 4 built; CI's VM drill run and the verifier pending |
+| **Status** | PR #229 open (draft): parts 1 to 4 built; CI's VM drill run and the verifier pending |
 | **Change type** | feature (drill tooling) + runbook |
 
 Supersedes the draft contract of 2026-12-11 (branch
