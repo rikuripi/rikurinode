@@ -6,7 +6,7 @@
 | **Author / session** | builder (Claude, Hermes conductor, unattended) |
 | **Branch** | `drill/n150-update-menu` (worktree `/home/hermes/wt/rikurinode-update-drill-menu`) |
 | **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS: part 1 of 4 (the drill program's logic); no PR yet |
+| **Status** | PR open (draft): parts 1 to 4 built; CI's VM drill run and the verifier pending |
 | **Change type** | feature (drill tooling) + runbook |
 
 Supersedes the draft contract of 2026-12-11 (branch
@@ -120,6 +120,24 @@ asked the owner to choose A, B or C. The owner chose A.
    so can switch the node to any signed release, an older one included. The
    claim screen does not advertise `DRILL`; only the runbook names it. (Undo
    or tighten: ask for the owner's password in the menu, a separate task.)
+4. The CI drill presses keys through a QMP monitor socket QEMU opens in the
+   runner's work folder (owned by the runner's user, as the console socket
+   is), so the typed words reach tty1 as the N150's keyboard does (why: the
+   serial port would test a path the owner never uses; undo: drop
+   `Drill.update_drill` and the `-qmp` argument).
+5. The drill-broken image is the drilled release image plus the CI drill's
+   own always-failing required check, published only by a run the owner
+   starts with kind `drill-broken`, under `drill-broken-<fixed tag>`, signed
+   with the project's key, and never made into an install stick. A node only
+   reaches it if someone types its name in the drill's `BROKEN` case (which
+   takes no other name) or runs `bootc switch` by hand; the future update
+   feature must refuse `drill-broken-` names (noted for that task). (Undo:
+   remove the input, the step and the `iso` condition.)
+6. `CUT-BOOT`'s cue may be drawn over by the claim screen on tty1 (not seen
+   yet; the N150 run will show it); the runbook tells the owner to cut within
+   ten minutes of the restart either way, inside the hold's 600 s. If the
+   owner's run shows it covered, a follow-up can stop the claim screen while
+   the hold runs.
 
 ## Evidence log
 

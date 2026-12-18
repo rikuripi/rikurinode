@@ -186,6 +186,12 @@ class DrillBroken(unittest.TestCase):
             with self.subTest(kind=kind):
                 with self.assertRaises(ValueError):
                     pb.kind_tag(kind, "44.20261028.3")
+        # Either kind names only a fixed tag (hand mutant kind-unchecked-tag).
+        for kind in pb.KINDS:
+            for t in ("x", "44.20261028", "drill-broken-44.20261028.3"):
+                with self.subTest(kind=kind, t=t):
+                    with self.assertRaises(ValueError):
+                        pb.kind_tag(kind, t)
 
     def test_a_published_tag_is_a_fixed_tag_or_a_drill_broken_one(self):
         for t in ("44.20261028.3", "drill-broken-44.20261028.3"):

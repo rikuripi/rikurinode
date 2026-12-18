@@ -3948,6 +3948,56 @@ class UpdateDrillMenu(unittest.TestCase):
         # An unknown digest never matches a screen that shows none.
         self.assertFalse(d.drill_reports(self.SCREEN.replace("(sha256:aaaaaaaaaaaa)", "()"), "clean", None))
 
+    def test_press_speaks_qmp_and_stops_on_a_refusal_or_a_closed_monitor(self):
+        work = tempfile.mkdtemp(prefix="drill-qmp-", dir=os.environ.get("TMPDIR"))
+        self.addCleanup(shutil.rmtree, work)
+        drill = d.Drill("localhost/rikuri-os:ci", work, work)
+        drill.qmp, drill.key_pause = os.path.join(work, "q.sock"), 0
+
+        def serve(answer):
+            """A stand-in QEMU monitor: its greeting, then answer(command) for each line; what it got."""
+            got = []
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            if os.path.exists(drill.qmp):
+                os.unlink(drill.qmp)
+            srv.bind(drill.qmp)
+            srv.listen(1)
+
+            def run():
+                conn, _ = srv.accept()
+                try:
+                    with conn, conn.makefile("r") as lines:
+                        conn.sendall(b'{"QMP": {"version": {}}}\n')
+                        for line in lines:
+                            command = json.loads(line)
+                            got.append(command)
+                            reply = answer(command)
+                            if reply is None:
+                                return
+                            conn.sendall((reply + "\n").encode())
+                finally:
+                    srv.close()
+            t = threading.Thread(target=run)
+            t.start()
+            return got, t
+
+        got, t = serve(lambda c: '{"event": "X"}\n{"return": {}}')
+        drill.press("Dr\n")
+        t.join(5)
+        self.assertEqual(got, [{"execute": "qmp_capabilities"}, d.qmp_send_key(["shift", "d"]),
+                               d.qmp_send_key(["r"]), d.qmp_send_key(["ret"])])
+        got, t = serve(lambda c: '{"return": {}}' if c["execute"] == "qmp_capabilities"
+                       else '{"error": {"class": "GenericError", "desc": "no"}}')
+        with self.assertRaisesRegex(d.DrillFailure, "QEMU refused send-key"):
+            drill.press("D")
+        t.join(5)
+        got, t = serve(lambda c: None)
+        with self.assertRaisesRegex(d.DrillFailure, "monitor closed"):
+            drill.press("D")
+        t.join(5)
+        with self.assertRaises(d.DrillFailure):
+            drill.press("D:")   # refused before any connection
+
     def test_the_menus_checks_are_expected(self):
         for case in ("the update drill's menu opens when DRILL is typed at tty1",
                      "the update drill's FAIL-APPLY from the menu: never applied, cause clean",
