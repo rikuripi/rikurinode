@@ -162,4 +162,9 @@ M5 is_none -> is_some                       CAUGHT  all three new tests
 M6 the boot no longer calls finish_join     CAUGHT  a_join_cut_short_by_an_earlier_build_is_forgotten_at_the_next_boot
 Not mutated: dropping the install lock (no concurrent caller is left since W1; a single-threaded test cannot tell it apart).
 Script: $TMPDIR/w1w2-repair1-mutants.sh (not in git).
+Local full gate at 449a851 (record commit over be85921):
+$ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh      -> EXIT=0
+Ran 91 tests OK; Ran 271 tests OK; Ran 945 tests OK; 611 passed (2.1m); tests/single_node.rs: running 7 tests;
+smoke: RESULT PASS 29/29 checks; advisories ok, bans ok, licenses ok, sources ok; "test result: FAILED" lines: 0
+full-gate: all 11 steps passed (step 11 warns: no token, the advisory audit's last run not checked)
 ```
