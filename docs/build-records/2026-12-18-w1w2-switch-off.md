@@ -5,8 +5,8 @@
 | **Date** | 2026-12-18 |
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w1w2-switch-off` (worktree `~/wt/rikurinode-w1w2-switch-off`) |
-| **Commits** | `dc02338` (red), `01da7f3` (switch-off), `760d810` (docs), `049614d` (repair 1), this record update |
-| **Status** | PR #230 draft, waiting for CI and the verifier |
+| **Commits** | `dc02338` (red), `01da7f3` (switch-off), `760d810` (docs), `049614d` (repair 1), `70d658b` (record), `be85921` (repair 2: verifier r1 I1), this record update |
+| **Status** | PR #230 draft; verifier round 1 FAIL (I1) repaired, waiting for CI and round 2 |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
@@ -46,6 +46,11 @@ Commit `01da7f3` (the switch-off), then this record and the docs. Test code chan
 
 Repair 1 of 2 (the local full gate, step 3): `scripts/quality/tests/test_smoke.py`'s `test_the_shared_file_still_says_what_ci_probed_before` pins `smoke.json`'s `secure_routes`, which this change shortens (the two pages are refused, not served; §11 R9's W1 "Done when" names the smoke run's routes updated). The pin follows, as the PRs that added the two routes did (`5ad3c4a`, `d251057`); the smoke run still probes every page that is served.
 
+Repair 2 of 2 (verifier round 1, `~/reviews/rikurinode/pr230-70d658b20-r1.md`, reviewed head `70d658b`, openai-codex/gpt-5.6-sol), commit `be85921`:
+
+- **I1 (Important), fixed.** `boot::finish_join` (moved here from `join_household.rs`, which W1 removed) lost its tests with `join_install.rs`, and CI's changed-lines mutants `finish_join -> Ok(true)` and `-> Ok(false)` survived (run 50401619756). Test code added, with reason: `tests/single_node.rs` gains three tests: `join_install.rs`'s two `finish_join` tests carried over onto a single booted node (the mark alone drives it, no household is needed), and one through the real boot (`boot::boot`, via `boot_only`): a node that has started before, then finds the mark, boots as a new unclaimed node with a new CA and a code armed, the mark gone. No existing assertion changed. Hand mutants in the evidence log, all caught. The lesson: when a module is removed but one of its functions moves, its tests move with it; CI's changed-lines mutation run is the deterministic check that catches a moved function left untested, so read it before handing off.
+- **N1 (nit), not fixed:** `image/drill/vm_drill.py` lost its execute bit (`100755` → `100644`) in this change, not named in the plan. CI runs it through `python3`, so nothing breaks; the repair phase fixes only Important findings. Left for the owner: restore the bit in this PR or in a follow-up.
+
 ## 3. Debug
 
 N/A: a feature removal, not a defect fix (the red tests prove the refusals that replace it).
@@ -56,8 +61,9 @@ N/A: a feature removal, not a defect fix (the red tests prove the refusals that 
 - [x] A recorded run of the real daemon binary (evidence log).
 - [x] Hand mutants of the refusals (evidence log).
 - [x] The local full gate at `049614d`: all 11 steps passed (evidence log).
-- [ ] CI's `Full gate (Ubuntu)` and `image.yml`'s VM drill on the PR head: Not yet proven.
-- [ ] The independent verifier (the conductor runs it; high-risk): Not yet proven.
+- [x] CI at `70d658b`: `Full gate (Ubuntu)`, the image build and both VM drills passed; `Rust mutants` failed (two survivors, I1).
+- [ ] CI on the repaired head: Not yet proven.
+- [ ] The independent verifier: round 1 FAIL (I1, repaired in `be85921`); round 2 Not yet proven.
 
 ## 5. Close Out
 
@@ -139,4 +145,21 @@ $ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh      -> exit 0
 full-gate: all 11 steps passed
 (Step 9's "smoke: RESULT FAIL 1/1 ... /ca.crt" line is the negative test a_failed_smoke_run_exits_one.)
 Not run here: image.yml's CI VM drill (CI only). CI's Full gate (Ubuntu) is the reference run.
+
+Repair 2 (verifier r1 I1), be85921, 2026-12-18:
+$ ../scripts/quality/safe-run.sh cargo test --locked --offline -p rikuri-control --test single_node
+test tests::finish_join_forgets_every_file_but_the_locks_and_only_under_the_mark ... ok
+test tests::a_forget_that_stops_part_way_keeps_the_mark ... ok
+test tests::a_join_cut_short_by_an_earlier_build_is_forgotten_at_the_next_boot ... ok
+test result: ok. 7 passed; 0 failed
+$ ../scripts/cargo.sh clippy --workspace --all-targets --locked --offline -- -D warnings  -> Finished, exit 0
+Hand mutants of boot.rs (mutate.sh, strict wrapper: only "test result: FAILED" counts; no compile error recorded):
+M1 finish_join -> Ok(true)  (CI survivor)   CAUGHT  all three new tests
+M2 finish_join -> Ok(false) (CI survivor)   CAUGHT  all three new tests
+M3 no mark returns Ok(true)                 CAUGHT  finish_join_forgets_every_file_but_the_locks_and_only_under_the_mark
+M4 the forget call removed                  CAUGHT  all three new tests
+M5 is_none -> is_some                       CAUGHT  all three new tests
+M6 the boot no longer calls finish_join     CAUGHT  a_join_cut_short_by_an_earlier_build_is_forgotten_at_the_next_boot
+Not mutated: dropping the install lock (no concurrent caller is left since W1; a single-threaded test cannot tell it apart).
+Script: $TMPDIR/w1w2-repair1-mutants.sh (not in git).
 ```
