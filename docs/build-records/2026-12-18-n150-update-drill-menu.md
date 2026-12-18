@@ -5,8 +5,8 @@
 | **Date** | 2026-12-18 |
 | **Author / session** | builder (Claude, Hermes conductor, unattended) |
 | **Branch** | `drill/n150-update-menu` (worktree `/home/hermes/wt/rikurinode-update-drill-menu`) |
-| **Commits** | `cd238b8`, `762152c` (part 1); `63518d4`, `147734a`, `ca3d4b3`, `9265aa2` (part 2); `051e3dc` (part 3); `e65a864`, `5bc296a` (part 4); `7ed2678`, `1573fd0` and this record (mutant repairs, evidence); `c7f2398` (red), `0df4bcb` (repair 1, verifier r1 I1) |
-| **Status** | PR #229 open (draft): parts 1 to 4 built; verifier round 1 FAIL (I1), repair 1 pushed; CI's VM drill run on the repaired head and verifier round 2 pending |
+| **Commits** | `cd238b8`, `762152c` (part 1); `63518d4`, `147734a`, `ca3d4b3`, `9265aa2` (part 2); `051e3dc` (part 3); `e65a864`, `5bc296a` (part 4); `7ed2678`, `1573fd0` and this record (mutant repairs, evidence); `c7f2398` (red), `0df4bcb` (repair 1, verifier r1 I1); `4fee68c` (red), repair 2's fix and record |
+| **Status** | PR #229 open (draft): parts 1 to 4 built; verifier round 1 FAIL (I1), repairs 1 and 2 pushed; CI's VM drill run on the repaired head and verifier round 2 pending |
 | **Change type** | feature (drill tooling) + runbook |
 
 Supersedes the draft contract of 2026-12-11 (branch
@@ -403,6 +403,32 @@ asked the owner to choose A, B or C. The owner chose A.
 - **Nit 1 (`start_drill` mutant survives in CI's changed-lines run): not
   fixed here**; it needs a control change, put to the owner as "Please
   confirm" item 7.
+
+### Repair 2 (the new check's own harness bug, before round 2)
+
+- **CI's drill at `9a48459`** (image.yml run 50366160932): the menu's first
+  three checks passed again, and the new EXIT check failed on a harness
+  bug, not on the node. Its saved answers (`12-update-drill-exit.out` in
+  that run's artifacts) show the claim screen back on tty1,
+  `rikuri-claim-screen.service` `active`, and the journal lines
+  `update-drill: left the drill; nothing changed` then
+  `rikuri-update-drill.service: Deactivated successfully`; only the drill
+  unit's state read as empty, because `systemctl is-active` exits 3 for an
+  inactive unit and `Drill.vm` answers None for any non-zero exit.
+- **Fix:** the states are read with `systemctl show -p ActiveState --value`,
+  which exits 0 for a stopped unit, in a new `Drill.exit_seen`; the check
+  itself (`drill_left`) is unchanged.
+- **Test change, with reason:** `test_vm_drill.py` adds
+  `test_the_states_after_exit_are_read_with_a_command_that_answers_for_a_stopped_unit`,
+  a stand-in `vm` that answers as the VM's systemctl does (is-active: no
+  answer for a stopped unit). Nothing was loosened.
+- **Red** (commit `4fee68c`): `['', 'active'] != ['inactive', 'active']`,
+  1 failure (`19-red-repair2.out`). **Green:** `Ran 271 tests`, OK.
+- **Hand mutants** (`repair2-mutants.sh`, `20-mutants-repair2.out`): 5 of 5
+  caught (`is-active` back, the two units swapped either way, the journal
+  of another unit, no screen read).
+- **Repairs used:** 2 of 2. A further failure of this check is `BLOCKED`.
+- **Not yet proven:** the check in the real VM at the repaired head.
 
 ## Time used
 
