@@ -5,8 +5,8 @@
 | **Date** | 2026-12-18 |
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w1w2-switch-off` (worktree `~/wt/rikurinode-w1w2-switch-off`) |
-| **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `dc02338` (red), `01da7f3` (switch-off), `760d810` (docs), `049614d` (repair 1), this record update |
+| **Status** | PR #230 draft, waiting for CI and the verifier |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
@@ -55,7 +55,7 @@ N/A: a feature removal, not a defect fix (the red tests prove the refusals that 
 - [x] Targeted and workspace tests (evidence log).
 - [x] A recorded run of the real daemon binary (evidence log).
 - [x] Hand mutants of the refusals (evidence log).
-- [ ] The local full gate (evidence log when run).
+- [x] The local full gate at `049614d`: all 11 steps passed (evidence log).
 - [ ] CI's `Full gate (Ubuntu)` and `image.yml`'s VM drill on the PR head: Not yet proven.
 - [ ] The independent verifier (the conductor runs it; high-risk): Not yet proven.
 
@@ -123,4 +123,20 @@ API refusal 404 -> 401 (http.rs)               CAUGHT  tests::the_join_and_house
 JOIN not recognised at the screen (console.rs) CAUGHT  console::tests::join_is_asked_by_the_word_alone, tests::drill_after_join_or_with_the_identity_lost_starts_nothing, tests::the_screen_offers_no_join_and_refuses_it_in_words
 refusal words changed (console.rs)             CAUGHT  console::tests::the_not_offered_screen_says_so_in_plain_words_that_fit and three single_node tests
 No compile errors among them (each mutant compiled; the strict wrapper records a compile error separately and none was recorded).
+
+Local full gate, first run at 760d810: FAILED at step 3, verbatim:
+FAIL: test_the_shared_file_still_says_what_ci_probed_before (test_smoke.SharedDefinition...)
+AssertionError: Lists differ: ['/setup', '/claim', '/signin', '/home', '/name'] != ['/setup', '/claim', '/signin', '/home', '/name', '/add-node', '/household']
+Ran 271 tests ... FAILED (failures=1)      -> repair 1 (section 2), commit 049614d
+
+Local full gate at 049614d (this server: user namespaces on, Docker for ui.sh, RIKURI_UI_LOCAL=1):
+$ RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh      -> exit 0
+== 2/11 ... Ran 91 tests OK;  == 3/11 ... Ran 271 tests OK
+== 8/11 the setup pages ... Running 611 tests using 2 workers / 611 passed (2.2m)
+== 9/11 Rust ... smoke: RESULT PASS 29/29 checks
+== 10/11 advisories ok, bans ok, licenses ok, sources ok
+== 11/11 full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked
+full-gate: all 11 steps passed
+(Step 9's "smoke: RESULT FAIL 1/1 ... /ca.crt" line is the negative test a_failed_smoke_run_exits_one.)
+Not run here: image.yml's CI VM drill (CI only). CI's Full gate (Ubuntu) is the reference run.
 ```
