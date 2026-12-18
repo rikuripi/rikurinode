@@ -1,0 +1,13 @@
+test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) ... ok
+test_an_override_is_a_finding (test_check_image_root.UpdateDrill.test_an_override_is_a_finding) ... ok
+test_the_program_missing_not_executable_or_a_link (test_check_image_root.UpdateDrill.test_the_program_missing_not_executable_or_a_link) ... ok
+test_the_shipped_files_pass (test_check_image_root.UpdateDrill.test_the_shipped_files_pass) ... ok
+test_the_shipped_rule_allows_one_verb_on_one_unit_for_one_user (test_check_image_root.UpdateDrill.test_the_shipped_rule_allows_one_verb_on_one_unit_for_one_user) ... ok
+test_the_unit_enabled_anywhere_is_a_finding (test_check_image_root.UpdateDrill.test_the_unit_enabled_anywhere_is_a_finding) ... ok
+test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) ... ok
+test_the_whole_check_runs_it (test_check_image_root.UpdateDrill.test_the_whole_check_runs_it) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.104s
+
+OK

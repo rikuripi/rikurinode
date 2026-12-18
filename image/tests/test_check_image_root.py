@@ -2289,6 +2289,12 @@ class UpdateDrill(unittest.TestCase):
                 self.finds(rel + ": starts the update drill")
                 self.root.remove(rel)
         self.assertEqual(cir.check_update_drill(self.root.path), [])
+        # A unit folder the check cannot look into is a finding, never a silent pass.
+        self.root.link("usr/local/lib/systemd/system", "/etc/systemd/system")
+        self.finds("usr/local/lib/systemd/system: a link or not a folder")
+        self.root.remove("usr/local/lib/systemd/system")
+        self.root.write("usr/local/lib/systemd/system", "")
+        self.finds("usr/local/lib/systemd/system: a link or not a folder")
 
     def test_an_override_is_a_finding(self):
         for rel in ("etc/systemd/system/rikuri-update-drill.service.d", "usr/lib/systemd/system/rikuri-.service.d",

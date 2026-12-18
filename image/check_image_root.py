@@ -1224,12 +1224,61 @@ def check_boot_automount(root: str) -> list:
     return found
 
 
-DRILL_RULE_LINES: list = []
+# The update drill (owner directive 4, 2026-12-11, option A): its program; its
+# unit, root on tty1, a closed world with no [Install] and no link in any
+# .wants/.requires/.upholds folder, so nothing starts it but the claim screen's
+# DRILL; and the polkit rule that lets only the control plane's user start only
+# that unit (docs/build-records/2026-12-18-n150-update-drill-menu.md).
+DRILL = "usr/libexec/rikuri/update-drill"
+DRILL_UNIT = "usr/lib/systemd/system/rikuri-update-drill.service"
+DRILL_KEYS = {"[Unit]": {"Description": None, "Conflicts": "rikuri-claim-screen.service",
+                         "After": "rikuri-claim-screen.service"},
+              "[Service]": {"Type": "simple", "ExecStart": "/" + DRILL + " menu",
+                            "ExecStopPost": "/usr/bin/systemctl --no-block start rikuri-claim-screen.service",
+                            "StandardInput": "tty", "StandardOutput": "tty", "StandardError": "journal",
+                            "TTYPath": "/dev/tty1", "TTYReset": "yes", "TTYVHangup": "yes",
+                            "TTYVTDisallocate": "yes"}}
+DRILL_DEPENDENCY_DIRS = (".wants", ".requires", ".upholds")
+DRILL_RULE = "usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules"
+DRILL_RULE_LINES = [
+    'polkit.addRule(function (action, subject) {',
+    '    if (action.id == "org.freedesktop.systemd1.manage-units" &&',
+    '            action.lookup("unit") == "rikuri-update-drill.service" &&',
+    '            action.lookup("verb") == "start" &&',
+    '            subject.user == "rikuri-control") {',
+    '        return polkit.Result.YES;',
+    '    }',
+    '});',
+]
+DRILL_RULE_OVERRIDES = ("etc/polkit-1/rules.d/50-rikuri-update-drill.rules",)
 
 
 def check_update_drill(root: str) -> list:
-    """Red stub (the checker's rules for the update drill follow): finds nothing."""
-    return []
+    found = []
+    problem = _executable_problem(root, DRILL, "the claim screen's DRILL would start nothing")
+    if problem:
+        found.append(problem)
+    found += _unit_found(root, DRILL_UNIT, DRILL_KEYS, "is not the update drill's menu on tty1, started only "
+                                                       "on demand, giving tty1 back to the claim screen")
+    name = os.path.basename(DRILL_UNIT)
+    for d in SUBID_UNIT_DIRS:
+        if _lstat_in(root, d) is None or not os.path.isdir(os.path.join(root, d)):
+            if os.path.lexists(os.path.join(root, d)):
+                found.append("%s: a link or not a folder on the way; this check cannot see whether it starts "
+                             "the update drill" % d)
+            continue
+        for entry in sorted(os.listdir(os.path.join(root, d))):
+            rel = d + "/" + entry + "/" + name
+            if entry.endswith(DRILL_DEPENDENCY_DIRS) and os.path.lexists(os.path.join(root, rel)):
+                found.append("%s: starts the update drill without anyone typing DRILL; the image must not "
+                             "ship it" % rel)
+    found += _exact_lines(root, DRILL_RULE, DRILL_RULE_LINES, lambda line: line.startswith("//"),
+                          "the claim screen could not start the drill, or another could start more")
+    for rel in DRILL_RULE_OVERRIDES:
+        problem = _override_problem(root, rel, "overrides the drill's rule on every node")
+        if problem:
+            found.append("%s: %s" % (rel, problem))
+    return found
 
 
 def check_root(root: str, release: str, note=lambda line: None) -> list:
