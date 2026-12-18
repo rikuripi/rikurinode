@@ -2585,10 +2585,12 @@ class Drill:
 
     def exit_seen(self) -> list:
         """What drill_left judges after EXIT: tty1's screen, the drill unit's and the claim
-        screen's states, and this boot's journal of the drill unit."""
+        screen's states, and this boot's journal of the drill unit. `systemctl show` answers
+        with exit 0 for a stopped unit; `is-active` exits 3, which vm() reads as no answer
+        (repair 2)."""
         return [self.vm(TTY1_TEXT, check=False) or "",
-                self.vm("systemctl is-active rikuri-update-drill.service", check=False) or "",
-                self.vm("systemctl is-active rikuri-claim-screen.service", check=False) or "",
+                self.vm("systemctl show -p ActiveState --value rikuri-update-drill.service", check=False) or "",
+                self.vm("systemctl show -p ActiveState --value rikuri-claim-screen.service", check=False) or "",
                 self.journal("-b -u rikuri-update-drill.service")]
 
     def update_drill(self) -> None:
