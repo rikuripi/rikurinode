@@ -1,0 +1,122 @@
+# Build Record — the owner runs the N150's update drill cases from the node's own screen
+
+| | |
+|---|---|
+| **Date** | 2026-12-18 |
+| **Author / session** | builder (Claude, Hermes conductor, unattended) |
+| **Branch** | `drill/n150-update-menu` (worktree `/home/hermes/wt/rikurinode-update-drill-menu`) |
+| **Commits** | (fill at close-out) |
+| **Status** | IN PROGRESS: part 1 of 4 (the drill program's logic); no PR yet |
+| **Change type** | feature (drill tooling) + runbook |
+
+Supersedes the draft contract of 2026-12-11 (branch
+`drill/n150-update-trigger-contract`, commit `006337f`, never pushed), which
+asked the owner to choose A, B or C. The owner chose A.
+
+## Task Contract
+
+1. **Outcome:** the owner, at the N150 with its own screen and keyboard and no
+   command line, runs the four update cases of the stage 1 drill (platform
+   plan §4.1, stage 1 row): a power cut while an update is applied, a power cut
+   while the new image first boots, an update that fails to apply, and a
+   deliberately broken update that must roll back by itself; each ends with the
+   boot cause the node recorded and `bootc status`'s names shown on screen.
+2. **Scope:** owner directive 4 (2026-12-11), option A. **High-risk** (updates
+   and rollback, root code, a new console action). Parts, built in this order
+   on one branch, one PR once the whole path works:
+   1. the drill program `image/rootfs/usr/libexec/rikuri/update-drill`
+      (Python, as `boot-cause` is): the fixed case list, the release name's
+      check, the menu's words, the hold and cue steps; unit tests in
+      `image/tests/test_update_drill.py`;
+   2. its wiring: `rikuri-update-drill.service` (root, on tty1, conflicting
+      with the claim screen and starting it again on exit), a polkit rule that
+      lets the control plane's user start exactly that unit, `DRILL` on the
+      claim screen (`console.rs`) starting it, the image checker's rules;
+   3. the CI VM drill driving one case through the menu over the serial
+      console, and the runbook `docs/runbooks/n150-update-drill.md`;
+   4. `publish.yml`'s input publishing one signed, deliberately broken image
+      under a `drill-broken-…` name (the owner approved this control change in
+      directive 4).
+
+   **Not included:** the control plane's update feature, ADR 0007's general
+   root helper, any web page or API route, any network-reachable trigger, UPS
+   cases (stage 4), the Pi. **Dropped from directive 4:** the runbook's
+   "two-node case (power off the rikuri.local host)": the owner's scope
+   direction of 2026-12-17 cuts multi-node from Stage 1 (directive 2, PR #226),
+   so there is no second node or rikuri.local host to drill.
+3. **Done when:** the CI VM drill runs at least one case through the menu
+   (typed over the serial console) and sees the right boot cause; tests prove
+   the menu does nothing on any input but its exact words, the program refuses
+   any image outside `ghcr.io/rikuripi/rikurinode:<tag>` and any action off its
+   list, and acts only on words read from the physical console by the root
+   process itself; the image checker still finds no shell login; the local full
+   gate and CI's `Full gate (Ubuntu)` pass; the verifier passes; the owner
+   merges. Running the drill on the N150 is the owner's own later step and
+   closes nothing by itself (directive 5).
+4. **Authority:** files under `image/`, `control-plane/` (the console),
+   `.github/workflows/publish.yml` (part 4, owner-approved control change),
+   `docs/runbooks/`, this record, README status lines; task branch, commits,
+   push, a draft PR. Independent verifier pass required (run by the
+   conductor). No deploy, no publish run, no live node.
+5. **Limits:** one task, at most two repair cycles and two review rounds;
+   each conductor session's 90-minute budget, the time used reported at each
+   handoff.
+
+## 0. Intent
+
+- [x] Problem (owner): the stage 1 drill's update cases must be run on the
+      N150, which has no shell login (sshd off, no getty on tty1).
+- [x] Outcome: as in the contract.
+- [x] Owner approved the intent: directive 4 (2026-12-11), "the update drill,
+      option A as drafted".
+- [ ] Open questions: none blocking; the mechanism choices under "Please
+      confirm" below go into the PR body.
+
+## 0b. Spec
+
+- **Requirements (from directive 4 and the standing rule of 2026-12-11):**
+  - the menu opens only by typing `DRILL`; each step needs a typed word, never
+    Enter alone; any other input does nothing;
+  - a fixed list of actions: `bootc switch` to
+    `ghcr.io/rikuripi/rikurinode:<tag>` (the node's signature policy refuses an
+    unsigned image, CI drill case 4), reboot, and the three holds the CI drill
+    uses (`image/drill/vm_drill.py`: `FINALIZE_HOLDS`, `FINALIZE_FAILS`, the
+    first-boot hold);
+  - the screen cues when to pull the power and, after each boot, shows the
+    recorded cause (`/run/rikuri-boot-cause/this-boot.json`) and `bootc
+    status`'s booted, staged and rollback images;
+  - every failure is shown on the screen and logged to the journal, never
+    swallowed (standing rule c).
+- **Design: the root program reads the keyboard itself.** The claim screen
+  runs as `rikuri-control`, the same user as the network-facing control plane.
+  If the screen wrote a request that a root unit acted on, anyone who took over
+  the control plane could make the node switch to any signed tag (an old,
+  vulnerable release, or the broken drill image) and reboot. So the claim
+  screen only *starts* `rikuri-update-drill.service` (polkit allows that one
+  verb on that one unit to that one user); the root service takes tty1 and
+  reads every word of the menu, the release name and the confirmation from the
+  physical keyboard itself. A compromised control plane can at most show the
+  drill menu on the monitor; nothing happens unless someone types at the node.
+  - Rejected: a request file written by the screen and acted on by a root path
+    unit (above); a separate tty for the drill (the monitor shows tty1 only,
+    owner directive 11, 2026-12-11).
+- **Holds, corrected from the draft:** the draft said every hold lives in
+  `/run`. The first-boot hold must survive the reboot into the new image, so,
+  as in the CI drill, its flag is in `/var/lib/rikuri-drill/` and its drop-in
+  in `/etc/systemd/system/greenboot-healthcheck.service.d/` (ostree carries
+  `/etc` into the new deployment). It releases itself: the hold step records
+  the boot it held; at any later boot it removes its flag and drop-in and lets
+  the boot continue, and it gives up after a fixed wait (shown on screen) if
+  the power is never cut. The finalize holds stay in `/run`.
+
+## Please confirm (goes into the PR body)
+
+1. The root drill service reading the keyboard itself, started through one
+   polkit rule (why: above; undo: remove the rule and the unit).
+2. The first-boot hold's flag in `/var` and drop-in in `/etc`, removed by the
+   program itself at the next boot (why: it must outlive the reboot; undo:
+   drop case 2).
+
+## Evidence log
+
+(Entries added as each part is built.)

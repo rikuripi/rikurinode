@@ -1,0 +1,55 @@
+#!/usr/bin/python3 -I
+"""The N150's update drill (stage 1), run from the node's own screen: RED STUB.
+
+Refuses everything; the tests in image/tests/test_update_drill.py fail on it.
+Record: docs/build-records/2026-12-18-n150-update-drill-menu.md
+"""
+from __future__ import annotations
+
+import collections
+import sys
+
+REPO = "ghcr.io/rikuripi/rikurinode"
+FINALIZE_DROPIN = "/run/systemd/system/ostree-finalize-staged.service.d/99-rikuri-drill.conf"
+FINALIZE_HOLDS = ""
+FINALIZE_FAILS = ""
+HOLD_FLAG = "/var/lib/rikuri-drill/hold-first-boot"
+HOLD_DROPIN = "/etc/systemd/system/greenboot-healthcheck.service.d/10-rikuri-drill-hold.conf"
+GREENBOOT_HOLDS = ""
+CASES: dict = {}
+START = "case"
+DONE = "done"
+LEFT = "left"
+Step = collections.namedtuple("Step", "state screen actions")
+
+
+def image_ref(typed):
+    return None
+
+
+def plan(case, ref):
+    return []
+
+
+def step(state, line):
+    return Step(state, "", None)
+
+
+def execute(actions, runner):
+    return "refused"
+
+
+def hold(flag, dropin, boot, cue, now, sleep, wait_s):
+    return "refused"
+
+
+def hold_main(hold=hold, log=print):
+    return 1
+
+
+def report(this_boot_text, status_text):
+    return []
+
+
+if __name__ == "__main__":
+    sys.exit(1)
