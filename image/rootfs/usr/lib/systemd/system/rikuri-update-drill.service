@@ -1,0 +1,25 @@
+# The update drill's menu on tty1 (owner directive 4, 2026-12-11, option A).
+# Started only on demand: the claim screen's DRILL asks systemd to start it,
+# and polkit lets only the control plane's user do that, for this unit and
+# the verb start (50-rikuri-update-drill.rules). It runs as root and reads
+# every word of the drill from this console itself, so a party that took
+# over the control plane can at most show the menu on the monitor. It takes
+# tty1 from the claim screen, which starts again when the drill ends.
+# No [Install]: nothing starts it at boot.
+# Record: docs/build-records/2026-12-18-n150-update-drill-menu.md
+[Unit]
+Description=Rikuri Node update drill on tty1
+Conflicts=rikuri-claim-screen.service
+After=rikuri-claim-screen.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/rikuri/update-drill menu
+ExecStopPost=/usr/bin/systemctl --no-block start rikuri-claim-screen.service
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes

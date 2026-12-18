@@ -116,6 +116,10 @@ asked the owner to choose A, B or C. The owner chose A.
 2. The first-boot hold's flag in `/var` and drop-in in `/etc`, removed by the
    program itself at the next boot (why: it must outlive the reboot; undo:
    drop case 2).
+3. Anyone at the node's keyboard can run the drill, as option A stated, and
+   so can switch the node to any signed release, an older one included. The
+   claim screen does not advertise `DRILL`; only the runbook names it. (Undo
+   or tighten: ask for the owner's password in the menu, a separate task.)
 
 ## Evidence log
 
@@ -161,3 +165,35 @@ asked the owner to choose A, B or C. The owner chose A.
   program, no polkit rule, no `DRILL` on the claim screen (part 2); the real
   `bootc`, `systemctl` and greenboot paths run only in the CI VM drill
   (part 3).
+
+### Part 2 (in progress): DRILL on the claim screen, the unit and the rule
+
+- **Red** (commit `63518d4`): new tests on refusing stubs (`wants_drill`
+  false, `start_update_drill_call` empty): the call's byte-for-byte test, the
+  three claim-screen tests in `tests/console_join.rs` and the two bus tests in
+  `tests/rename.rs` all FAILED; the 15 earlier console tests passed
+  (`04-red-rust.out`).
+- **Test change after the red commit, with its reason:**
+  `drill_while_joining_or_with_the_identity_lost_starts_nothing` writes the
+  household file before marking the node key lost, as the screen's own
+  node-key test does: without it the daemon's mark means nothing to the
+  screen, and the test failed on its setup, not on the code.
+- **Green:** `cargo test --lib start_update_drill` 1 passed; `--test
+  console_join` 18 passed; `--test rename drill` 2 passed (`05-green-rust.out`,
+  run under `safe-run.sh` with `SAFE_RUN_ALLOW_NO_NAMESPACE=1`); `cargo fmt`,
+  `cargo clippy --locked --all-targets -- -D warnings`: clean. `image/tests`:
+  924 tests OK; `repo_hygiene.py` and `debt_ratchet.py`: exit 0.
+- **What it does:** `DRILL` (any case) on the claim screen, with the identity
+  and node key whole and no join open, calls
+  `hostname::start_update_drill_now`, which sends exactly
+  `StartUnit("rikuri-update-drill.service", "replace")` over the system bus as
+  the screen's own user; the screen shows "The update drill is starting", or
+  why systemd refused. The unit (`rikuri-update-drill.service`, root, tty1,
+  conflicting with the claim screen, starting it again on exit, no
+  `[Install]`) runs `update-drill menu`; the polkit rule
+  (`50-rikuri-update-drill.rules`) lets only `rikuri-control` start only that
+  unit.
+- **Still to do in part 2:** `check_image_root.py` rules and tests for the
+  unit and the rule (as the hostname rule has); hand mutants of the Rust
+  change; `DRILL` is deliberately not advertised on the screen (the runbook
+  tells the owner), to be listed under "please confirm".

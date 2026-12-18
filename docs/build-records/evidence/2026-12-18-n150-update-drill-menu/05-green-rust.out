@@ -1,0 +1,13 @@
+$ cargo test --locked -p rikuri-control --lib start_update_drill
+test hostname::tests::start_update_drill_is_byte_for_byte_and_names_only_the_drill_unit ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 394 filtered out; finished in 0.00s
+$ cargo test --locked -p rikuri-control --test console_join
+   Compiling rikuri-control v0.1.0 (/home/hermes/wt/rikurinode-update-drill-menu/control-plane/crates/rikuri-control)
+test tests::a_refused_drill_says_why ... ok
+test tests::drill_while_joining_or_with_the_identity_lost_starts_nothing ... ok
+test tests::drill_starts_the_unit_once_and_arms_nothing ... ok
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+$ cargo test --locked -p rikuri-control --test rename drill
+test drill_starts_the_one_unit_as_this_processs_user ... ok
+test a_refused_or_unreachable_drill_start_says_why ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.01s

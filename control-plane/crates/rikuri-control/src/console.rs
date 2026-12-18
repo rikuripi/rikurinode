@@ -101,8 +101,9 @@ pub fn wants_join(dir: &StateDir, typed: &str) -> bool {
 /// identity and node key are whole. It only starts the drill's root unit;
 /// every word of the drill itself is read by that unit from this keyboard.
 pub fn wants_drill(dir: &StateDir, typed: &str) -> bool {
-    let _ = (dir, typed);
-    false // RED STUB
+    typed.trim().eq_ignore_ascii_case("drill")
+        && !identity_lost(dir)
+        && node_key_lost(dir).is_none()
 }
 
 /// What the screen shows after `DRILL`: the drill's unit was started, or why

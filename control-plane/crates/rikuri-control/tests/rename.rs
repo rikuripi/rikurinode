@@ -75,7 +75,10 @@ async fn drill_through(answer: Answer, exists: bool) -> (Result<(), String>, See
 async fn drill_starts_the_one_unit_as_this_processs_user() {
     let (result, seen) = drill_through(Answer::ReturnOnly, true).await;
     result.unwrap();
-    assert_eq!(seen.auth, [hostname::auth_line(hostname::own_uid().unwrap())]);
+    assert_eq!(
+        seen.auth,
+        [hostname::auth_line(hostname::own_uid().unwrap())]
+    );
     assert_eq!(
         seen.messages,
         [
@@ -89,12 +92,18 @@ async fn drill_starts_the_one_unit_as_this_processs_user() {
 async fn a_refused_or_unreachable_drill_start_says_why() {
     let (result, _) = drill_through(Answer::Error(ACCESS_DENIED), true).await;
     let why = result.unwrap_err();
-    assert!(why.contains("systemd did not start rikuri-update-drill.service"), "{why}");
+    assert!(
+        why.contains("systemd did not start rikuri-update-drill.service"),
+        "{why}"
+    );
     let (result, _) = drill_through(Answer::Error(INVALID_ARGS), true).await;
     assert!(result.unwrap_err().contains(INVALID_ARGS));
     let (result, seen) = drill_through(Answer::ReturnOnly, false).await;
     let why = result.unwrap_err();
-    assert!(why.contains("systemd did not start rikuri-update-drill.service"), "{why}");
+    assert!(
+        why.contains("systemd did not start rikuri-update-drill.service"),
+        "{why}"
+    );
     assert!(seen.messages.is_empty());
 }
 

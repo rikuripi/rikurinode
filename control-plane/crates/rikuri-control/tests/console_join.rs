@@ -139,7 +139,10 @@ mod tests {
             "{:?}",
             screen.shown()
         );
-        assert_eq!(DRILL_STARTS.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+        assert_eq!(
+            DRILL_STARTS.load(std::sync::atomic::Ordering::SeqCst),
+            before + 1
+        );
         assert!(!dir.exists(claim::FILE), "DRILL armed a claim code");
         assert!(!screen.linked());
         // Other words near it are Enter, as before: they arm a code and
@@ -152,9 +155,15 @@ mod tests {
                 screen.shown()
             );
         }
-        assert_eq!(DRILL_STARTS.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+        assert_eq!(
+            DRILL_STARTS.load(std::sync::atomic::Ordering::SeqCst),
+            before + 1
+        );
         let text = render(None, &Fingerprint::NotYet, &Shown::DrillStarted);
-        assert!(text.contains("The update drill is starting on this screen"), "{text}");
+        assert!(
+            text.contains("The update drill is starting on this screen"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -193,9 +202,11 @@ mod tests {
         assert!(wants_drill(&dir, "DRILL"));
         identity::mark_lost(&dir, "ca-key.der").unwrap();
         assert!(!wants_drill(&dir, "DRILL"));
-        // The node key lost: only LEAVE does anything.
+        // The node key lost (in a household, as the screen's own test sets
+        // it up): only LEAVE does anything.
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
+        dir.write(household::FILE, b"{}").unwrap();
         key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
         assert!(!wants_drill(&dir, "DRILL"));
     }

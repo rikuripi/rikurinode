@@ -236,17 +236,12 @@ pub const DRILL_UNIT: &str = "rikuri-update-drill.service";
 /// `StartUnit(DRILL_UNIT, "replace")` on systemd's manager; never
 /// interactive, so polkit answers yes or no and never asks anyone.
 pub fn start_update_drill_call(serial: u32) -> Vec<u8> {
-    let _ = serial;
-    Vec::new() // RED STUB
-}
-
-fn _red_stub_unused() -> Vec<u8> {
     let mut body = Wire::default();
     body.string(DRILL_UNIT);
     body.align(4);
     body.string("replace");
     method_call(
-        0,
+        serial,
         "/org/freedesktop/systemd1",
         "org.freedesktop.systemd1",
         "org.freedesktop.systemd1.Manager",

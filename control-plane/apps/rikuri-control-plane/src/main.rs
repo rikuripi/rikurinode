@@ -398,7 +398,9 @@ const CLEAR: &str = "\x1b[H\x1b[2J";
 /// `DRILL` on the claim screen: asks systemd over the system bus to start
 /// the update drill's unit (owner directive 4).
 fn start_drill() -> Result<(), String> {
-    rikuri_control::hostname::start_update_drill_now(Path::new(rikuri_control::hostname::BUS_SOCKET))
+    rikuri_control::hostname::start_update_drill_now(Path::new(
+        rikuri_control::hostname::BUS_SOCKET,
+    ))
 }
 
 /// The claim screen: draws the node's address, the CA fingerprint and the
