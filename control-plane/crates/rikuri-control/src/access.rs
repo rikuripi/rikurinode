@@ -58,12 +58,6 @@ pub const ROUTES: &[Route] = &[
     route("GET", "/api/hub", Access::Owner),
     route("PUT", "/api/node/name", Access::Owner),
     route("GET", "/api/node/name/suggestion", Access::Owner),
-    // Household task 3: adding a node (D31: the password confirmed to start).
-    route("POST", "/api/household/join", Access::OwnerSteppedUp),
-    route("GET", "/api/household/join", Access::Owner),
-    route("POST", "/api/household/join/answer", Access::Owner),
-    // Household task 4: the front door's page (P3).
-    route("GET", "/api/household", Access::Owner),
 ];
 
 /// What the table says about one request.

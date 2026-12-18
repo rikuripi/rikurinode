@@ -8,16 +8,14 @@
 # current LAN address, which the daemon follows. A rename asks hostnamed over
 # the system bus, which the polkit rule 50-rikuri-hostname.rules allows for
 # this user alone.
-# Household task 4 (option B, owner 2026-12-12): the household's host answers
-# rikuri.local itself on 224.0.0.251:5353 beside systemd-resolved, sharing the
-# port, so it starts after resolved.
 # Records: docs/build-records/2026-11-06-5c1-control-plane-on-node.md,
 # docs/build-records/2026-11-10-5c2-names-and-mdns.md,
 # docs/build-records/2026-11-13-5c4b1-rename-engine.md,
-# docs/build-records/2026-12-13-household-t4b-election.md
+# docs/build-records/2026-12-18-w1w2-switch-off.md (the responder for
+# rikuri.local is gone: it no longer starts after systemd-resolved)
 [Unit]
 Description=Rikuri Node control plane
-After=network.target systemd-resolved.service
+After=network.target
 
 [Service]
 Type=exec

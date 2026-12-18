@@ -12,7 +12,6 @@ mod common;
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::mpsc;
 
     use rikuri_control::console::{ClaimLoop, Fingerprint, Input, Next, render};
     use rikuri_control::state::StateDir;
@@ -121,8 +120,8 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        let (tx, _rx) = mpsc::channel();
-        let mut screen = ClaimLoop::new(dir, tx, clock, no_drill);
+
+        let mut screen = ClaimLoop::new(dir, clock, no_drill);
         let first = render(None, &Fingerprint::NotYet, screen.shown());
         assert!(!first.contains("JOIN"), "{first}");
         assert!(!first.contains("household"), "{first}");

@@ -239,7 +239,7 @@ _HARDENING = {"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome"
               "SystemCallFilter": "@system-service"}
 _AS_ITS_USER = {"User": "rikuri-control", "Group": "rikuri-control",
                 "StateDirectory": "rikuri/control-plane", "StateDirectoryMode": "0700", "UMask": "0077"}
-CP_KEYS = {"[Unit]": {"Description": None, "After": "network.target systemd-resolved.service"},
+CP_KEYS = {"[Unit]": {"Description": None, "After": "network.target"},
            "[Service]": {"Type": "exec", **_AS_ITS_USER, "ExecStart": "/" + CP_BIN,
                          "Environment": "RIKURI_LISTEN=0.0.0.0:443 RIKURI_HTTP_LISTEN=0.0.0.0:80 "
                                         "RIKURI_STATE_DIR=/var/lib/rikuri/control-plane",

@@ -29,14 +29,6 @@ rustls-pki-types = "=1.15.1"
 secrecy = { version = "=0.10.3", features = ["serde"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-# The rikuri.local responder's socket options only (SO_REUSEADDR beside
-# systemd-resolved on 5353, the link it is bound to (SO_BINDTODEVICE, which
-# needs the "all" feature) and its group membership on that link): neither
-# std nor tokio sets them, and unsafe is
-# forbidden here. Already in the graph as tokio's own dependency, with the
-# same "all" feature. Owner approval 2026-12-12 (option 1).
-# Record: docs/build-records/2026-12-13-household-t4b-election.md
-socket2 = { version = "=0.6.5", features = ["all"] }
 subtle = { version = "=2.6.1", default-features = false }
 time = { version = "=0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "=1.53.3", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

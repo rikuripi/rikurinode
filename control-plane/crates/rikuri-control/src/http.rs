@@ -15,15 +15,15 @@
 //! loopback peer, a session for anyone else); `GET /api/hub` (5c.4a: the
 //! node's UUID and what setup still needs, for a session only); `PUT
 //! /api/node/name` (5c.4b-1: renames the node, for a session with its CSRF
-//! token; the names the checks use and the certificate follow at once);
-//! `POST /api/household/join` (household task 3: adding a node at a typed
-//! LAN address with the code its screen shows, behind a step-up), `GET
-//! /api/household/join` (where it stands) and `POST
-//! /api/household/join/answer` (the owner's answer to the 6-digit check).
+//! token; the names the checks use and the certificate follow at once).
+//! What the join and the household page served (`/api/household`,
+//! `/api/household/join`, `/api/household/join/answer`, `/add-node`,
+//! `/household`) answers a refusal saying a second node is not offered
+//! (household-https-plan.md §11 R9, W1 and W2).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::{DefaultBodyLimit, Extension, MatchedPath, Request, State};
@@ -35,25 +35,20 @@ use axum::{Json, Router};
 use secrecy::{ExposeSecret, SecretBox};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
-use tokio::sync::watch;
 use tracing::{error, info, warn};
 
 use crate::access::{self, Access, Lookup};
 use crate::address::Follower;
 use crate::claim::{self, Attempt, ClaimState};
 use crate::clock::{Floor, Reading};
-use crate::front_page::{self, HouseholdReport};
+use crate::console;
 use crate::hostname::{self, NodeName};
 use crate::hub;
-use crate::join::Code;
-use crate::join_host::{self, HostJoins, HostState};
 use crate::limiter::{self, Gate, Limiter};
-use crate::names;
 use crate::node_id;
 use crate::owner;
 use crate::pass;
 use crate::password::{self, PolicyError};
-use crate::peer_link::{PeerDesk, PeerError};
 use crate::restart;
 use crate::session::{self, Record, Store};
 use crate::state::StateDir;
@@ -107,15 +102,6 @@ pub struct Inner {
     /// Step-up's own (#186 H7): only a signed-in caller reaches it.
     stepup_limiter: tokio::sync::Mutex<Limiter>,
     grants: Mutex<Grants>,
-    /// Household task 3: adding a node from this node's page, one attempt
-    /// at a time.
-    joins: Arc<HostJoins>,
-    /// Household task 4: whether this node hosts `rikuri.local`, given by
-    /// the loop that hosts it (`host_loop.rs`); unset, it never does.
-    front_door: OnceLock<watch::Receiver<bool>>,
-    /// Household task 4: what this node heard from the household's other
-    /// nodes, for the front door's page (P3); unset, that page is refused.
-    peers: OnceLock<Arc<PeerDesk>>,
 }
 
 #[derive(Clone)]
@@ -139,7 +125,6 @@ impl App {
     ) -> Self {
         let mut claim_limiter = Limiter::new(claim::DELAY_AFTER, claim::DELAY_CAP);
         claim_limiter.sync(claim_wrong_tries);
-        let joins = HostJoins::for_node(dir.clone(), hostname_file.clone(), read_clock);
         App(Arc::new(Inner {
             started,
             dir,
@@ -164,32 +149,7 @@ impl App {
                 SIGNIN_DELAY_CAP,
             )),
             grants: Mutex::new(Grants::default()),
-            joins,
-            front_door: OnceLock::new(),
-            peers: OnceLock::new(),
         }))
-    }
-
-    /// From now on this node admits the household's front door,
-    /// `rikuri.local`, while `hosting` says it hosts the name (P3, P8).
-    /// Given once; a second call changes nothing and returns false.
-    pub fn open_front_door(&self, hosting: watch::Receiver<bool>) -> bool {
-        self.0.front_door.set(hosting).is_ok()
-    }
-
-    /// From now on `GET /api/household` answers from `desk`: the registry
-    /// on disk and the heartbeats its listener records (P3). Given once; a
-    /// second call changes nothing and returns false.
-    pub fn serve_household(&self, desk: Arc<PeerDesk>) -> bool {
-        self.0.peers.set(desk).is_ok()
-    }
-
-    /// Whether this node hosts `rikuri.local` now.
-    fn hosts_front_door(&self) -> bool {
-        self.0
-            .front_door
-            .get()
-            .is_some_and(|hosting| *hosting.borrow())
     }
 
     /// The time, read through the floor (#186 H6), or none when the clock
@@ -262,9 +222,45 @@ fn api_routes() -> Router<App> {
         .route("/api/hub", get(hub_handler))
         .route("/api/node/name", put(rename))
         .route("/api/node/name/suggestion", get(suggestion))
-        .route("/api/household/join", post(join_start).get(join_state))
-        .route("/api/household/join/answer", post(join_answer))
-        .route("/api/household", get(household_handler))
+}
+
+/// What the join and the household page served (household tasks 3 and 4),
+/// switched off since a second node is not offered in Stage 1 (owner's
+/// scope direction, 2026-12-17; household-https-plan.md §11 R9, W1 and W2):
+/// to anyone, with any method, a refusal that says so, before any sign-in
+/// check, since signing in would not change it.
+const NOT_OFFERED_API: &[&str] = &[
+    "/api/household",
+    "/api/household/join",
+    "/api/household/join/answer",
+];
+/// The pages they had, refused in the same words.
+const NOT_OFFERED_PAGES: &[&str] = &["/add-node", "/household"];
+
+fn not_offered_routes() -> Router<App> {
+    let mut router = Router::new();
+    for &path in NOT_OFFERED_API {
+        router = router.route(
+            path,
+            axum::routing::any(|| async {
+                refuse(StatusCode::NOT_FOUND, console::NOT_OFFERED).into_response()
+            }),
+        );
+    }
+    for &path in NOT_OFFERED_PAGES {
+        router = router.route(
+            path,
+            get(|| async {
+                (
+                    StatusCode::NOT_FOUND,
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    format!("{}\n", console::NOT_OFFERED),
+                )
+                    .into_response()
+            }),
+        );
+    }
+    router
 }
 
 /// `routes` behind the API's checks, then the secure page: what
@@ -280,6 +276,7 @@ pub fn guarded(routes: Router<App>, app: App) -> Router {
         // The secure page: read-only, so outside the origin check; a POST to
         // it is the method router's 405.
         .merge(ui::secure_routes())
+        .merge(not_offered_routes())
         .layer(middleware::from_fn_with_state(app.clone(), host_check))
         .layer(middleware::map_response(no_store))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
@@ -380,15 +377,11 @@ fn peer_class(req: &Request) -> String {
 }
 
 async fn host_check(State(app): State<App>, req: Request, next: Next) -> Response {
-    let allowed = header_str(req.headers(), header::HOST).is_some_and(|h| {
-        app.0.follower.names().host_allowed(h)
-            || (names::is_front_door(h) && app.hosts_front_door())
-    });
+    let allowed = header_str(req.headers(), header::HOST)
+        .is_some_and(|h| app.0.follower.names().host_allowed(h));
     if !allowed {
         warn!(peer = %peer_class(&req), "request for a host that is not this node refused");
-        // Household task 4: the connection ends with the refusal, so a
-        // browser that kept it after `rikuri.local` moved asks the name
-        // afresh on its next try, rather than this node again (P3, P8).
+        // The connection ends with the refusal.
         let mut refused =
             refuse(StatusCode::MISDIRECTED_REQUEST, "host is not this node").into_response();
         refused
@@ -401,10 +394,8 @@ async fn host_check(State(app): State<App>, req: Request, next: Next) -> Respons
 
 async fn origin_check(State(app): State<App>, req: Request, next: Next) -> Response {
     if is_mutation(req.method()) {
-        let allowed = header_str(req.headers(), header::ORIGIN).is_some_and(|o| {
-            app.0.follower.names().origin_allowed(o)
-                || (names::origin_is_front_door(o) && app.hosts_front_door())
-        });
+        let allowed = header_str(req.headers(), header::ORIGIN)
+            .is_some_and(|o| app.0.follower.names().origin_allowed(o));
         if !allowed {
             warn!(peer = %peer_class(&req), "mutation from an origin that is not this node refused");
             return refuse(StatusCode::FORBIDDEN, "origin is not this node").into_response();
@@ -1159,158 +1150,6 @@ async fn hub_handler(
     )))
 }
 
-/// Household task 4 (P3): the household's nodes and what this node heard
-/// from each. Refused, never guessed, when this node does not serve the
-/// household, its clock cannot be read or its registry is damaged.
-async fn household_handler(
-    State(app): State<App>,
-    Extension(_owner): Extension<Authenticated>,
-) -> Result<Json<HouseholdReport>, Refusal> {
-    let Some(desk) = app.0.peers.get() else {
-        return Err(refuse(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "this node does not serve the household",
-        ));
-    };
-    let now = desk.clock().map_err(|_| {
-        warn!("the household page was refused: the clock cannot be read");
-        refuse(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "the node's clock cannot be read",
-        )
-    })?;
-    let me = desk.me().map_err(|e| {
-        warn!(error = %e, "the household page was refused: this node's ID cannot be read");
-        internal(e)
-    })?;
-    let members = match desk.registry() {
-        Ok(registry) => Some(registry.members()),
-        Err(PeerError::NoHousehold) => None,
-        Err(e) => {
-            warn!(error = %e, "the household page was refused: the registry cannot be read");
-            return Err(internal(e));
-        }
-    };
-    Ok(Json(front_page::report(
-        me,
-        members.as_deref(),
-        &desk.beats(),
-        app.hosts_front_door(),
-        now,
-    )))
-}
-
-// ---- handlers: adding a node (household task 3) --------------------------
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(deny_unknown_fields)]
-struct JoinStart {
-    address: String,
-    code: String,
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(deny_unknown_fields)]
-struct JoinAnswer {
-    same: bool,
-}
-
-// Where adding a node stands, for the page. (A plain comment: ts-rs copies a
-// doc comment into the generated type.)
-#[derive(Serialize, Debug, PartialEq, Eq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(tag = "state", rename_all = "lowercase")]
-enum JoinReport {
-    Idle,
-    Connecting,
-    Check { check: String },
-    Confirmed,
-    Proven,
-    Added { name: String },
-    Unsure { name: String, why: String },
-    Refused { why: String },
-}
-
-/// Starts adding the node at the typed address with the code its screen
-/// shows. Needs a step-up for this action (D31: the password confirmed),
-/// consumed only once the address and the code are read, so a typing
-/// mistake does not ask for the password again.
-async fn join_start(
-    State(app): State<App>,
-    Extension(auth): Extension<Authenticated>,
-    headers: HeaderMap,
-    Json(body): Json<JoinStart>,
-) -> Result<Response, Refusal> {
-    let target = join_host::parse_target(&body.address)
-        .map_err(|e| refuse(StatusCode::BAD_REQUEST, &e.to_string()))?;
-    let code = Code::parse(&body.code).ok_or_else(|| {
-        refuse(
-            StatusCode::BAD_REQUEST,
-            "type the 8-digit code the new node's screen shows",
-        )
-    })?;
-    let token = headers
-        .get(stepup::HEADER)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let action = Action::normalize("POST", "/api/household/join");
-    let granted = app
-        .0
-        .grants
-        .lock()
-        .map_err(|_| internal("step-up grants unavailable"))?
-        .consume(token, &action, &auth.record.id_sha256, Instant::now());
-    if !granted {
-        warn!("adding a node refused: no step-up for this action");
-        return Err(refuse(StatusCode::FORBIDDEN, "step-up required"));
-    }
-    match app.0.joins.start(target.to_string(), code) {
-        Ok(_) => Ok(StatusCode::ACCEPTED.into_response()),
-        Err(e) => {
-            warn!(error = %e, "adding a node refused");
-            Err(refuse(StatusCode::CONFLICT, &e.to_string()))
-        }
-    }
-}
-
-/// Where adding a node stands: the latest attempt since this node started,
-/// running or ended, or `idle`.
-async fn join_state(
-    State(app): State<App>,
-    Extension(_auth): Extension<Authenticated>,
-) -> Json<JoinReport> {
-    Json(match app.0.joins.state() {
-        None => JoinReport::Idle,
-        Some(HostState::Connecting) => JoinReport::Connecting,
-        Some(HostState::Check(check)) => JoinReport::Check { check },
-        Some(HostState::Confirmed) => JoinReport::Confirmed,
-        Some(HostState::Proven) => JoinReport::Proven,
-        Some(HostState::Added(name)) => JoinReport::Added { name },
-        Some(HostState::Unsure { name, why }) => JoinReport::Unsure { name, why },
-        Some(HostState::Refused(why)) => JoinReport::Refused { why },
-    })
-}
-
-/// The owner's answer to the check: the same digits on both screens, or not.
-async fn join_answer(
-    State(app): State<App>,
-    Extension(_auth): Extension<Authenticated>,
-    Json(body): Json<JoinAnswer>,
-) -> Result<StatusCode, Refusal> {
-    match app.0.joins.confirm(body.same) {
-        Ok(()) => {
-            info!(same = body.same, "the owner answered the join's check");
-            Ok(StatusCode::NO_CONTENT)
-        }
-        Err(e) => {
-            warn!(error = %e, "an answer to the join's check refused");
-            Err(refuse(StatusCode::CONFLICT, &e.to_string()))
-        }
-    }
-}
-
 // ---- the plain router ----------------------------------------------------
 
 async fn ca_certificate(State(app): State<App>) -> Response {
@@ -1427,23 +1266,6 @@ mod tests {
             (
                 "NameSuggestion.ts",
                 NameSuggestion::export_to_string(&cfg).unwrap(),
-            ),
-            // Household task 3: adding a node.
-            ("JoinStart.ts", JoinStart::export_to_string(&cfg).unwrap()),
-            ("JoinAnswer.ts", JoinAnswer::export_to_string(&cfg).unwrap()),
-            ("JoinReport.ts", JoinReport::export_to_string(&cfg).unwrap()),
-            // Household task 4: the front door's page.
-            (
-                "NodeState.ts",
-                crate::front_page::NodeState::export_to_string(&cfg).unwrap(),
-            ),
-            (
-                "HouseholdNode.ts",
-                crate::front_page::HouseholdNode::export_to_string(&cfg).unwrap(),
-            ),
-            (
-                "HouseholdReport.ts",
-                crate::front_page::HouseholdReport::export_to_string(&cfg).unwrap(),
             ),
         ] {
             let committed = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
