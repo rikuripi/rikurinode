@@ -1,0 +1,408 @@
+FFFFFFFFFFFF.FFFFFFFFFFFFFFFF
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) (why="any of the node's units")
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2335, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": not exactly")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: not exactly', got []
+
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) (why='every verb but stop')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2335, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": not exactly")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: not exactly', got []
+
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) (why='a group')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2335, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": not exactly")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: not exactly', got []
+
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) (why='either, not all')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2335, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": not exactly")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: not exactly', got []
+
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) (why='another answer')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2335, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": not exactly")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: not exactly', got []
+
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) (why='yes for everything else')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2335, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": not exactly")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: not exactly', got []
+
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding) (why='commented out')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2335, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": not exactly")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: not exactly', got []
+
+======================================================================
+FAIL: test_a_wider_or_missing_rule_is_a_finding (test_check_image_root.UpdateDrill.test_a_wider_or_missing_rule_is_a_finding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2337, in test_a_wider_or_missing_rule_is_a_finding
+    self.finds(DRILL_RULE + ": missing")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules: missing', got []
+
+======================================================================
+FAIL: test_an_override_is_a_finding (test_check_image_root.UpdateDrill.test_an_override_is_a_finding) (rel='etc/systemd/system/rikuri-update-drill.service.d')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2299, in test_an_override_is_a_finding
+    self.finds(rel + ": overrides the unit")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'etc/systemd/system/rikuri-update-drill.service.d: overrides the unit', got []
+
+======================================================================
+FAIL: test_an_override_is_a_finding (test_check_image_root.UpdateDrill.test_an_override_is_a_finding) (rel='usr/lib/systemd/system/rikuri-.service.d')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2299, in test_an_override_is_a_finding
+    self.finds(rel + ": overrides the unit")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-.service.d: overrides the unit', got []
+
+======================================================================
+FAIL: test_an_override_is_a_finding (test_check_image_root.UpdateDrill.test_an_override_is_a_finding) (rel='etc/systemd/system/rikuri-update-drill.service')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2299, in test_an_override_is_a_finding
+    self.finds(rel + ": overrides the unit")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'etc/systemd/system/rikuri-update-drill.service: overrides the unit', got []
+
+======================================================================
+FAIL: test_the_program_missing_not_executable_or_a_link (test_check_image_root.UpdateDrill.test_the_program_missing_not_executable_or_a_link)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2254, in test_the_program_missing_not_executable_or_a_link
+    self.finds(DRILL + ": missing")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/libexec/rikuri/update-drill: missing', got []
+
+======================================================================
+FAIL: test_the_shipped_rule_allows_one_verb_on_one_unit_for_one_user (test_check_image_root.UpdateDrill.test_the_shipped_rule_allows_one_verb_on_one_unit_for_one_user)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2307, in test_the_shipped_rule_allows_one_verb_on_one_unit_for_one_user
+    self.assertEqual(cir.DRILL_RULE_LINES, [
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+        'polkit.addRule(function (action, subject) {',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+        '    }',
+        ^^^^^^^^
+        '});'])
+        ^^^^^^^
+AssertionError: Lists differ: [] != ['polkit.addRule(function (action, subject[295 chars]});']
+
+Second list contains 8 additional elements.
+First extra element 0:
+'polkit.addRule(function (action, subject) {'
+
+- []
++ ['polkit.addRule(function (action, subject) {',
++  '    if (action.id == "org.freedesktop.systemd1.manage-units" &&',
++  '            action.lookup("unit") == "rikuri-update-drill.service" &&',
++  '            action.lookup("verb") == "start" &&',
++  '            subject.user == "rikuri-control") {',
++  '        return polkit.Result.YES;',
++  '    }',
++  '});']
+
+======================================================================
+FAIL: test_the_unit_enabled_anywhere_is_a_finding (test_check_image_root.UpdateDrill.test_the_unit_enabled_anywhere_is_a_finding) (rel='usr/lib/systemd/system/multi-user.target.wants/rikuri-update-drill.service')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2289, in test_the_unit_enabled_anywhere_is_a_finding
+    self.finds(rel + ": starts the update drill")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/multi-user.target.wants/rikuri-update-drill.service: starts the update drill', got []
+
+======================================================================
+FAIL: test_the_unit_enabled_anywhere_is_a_finding (test_check_image_root.UpdateDrill.test_the_unit_enabled_anywhere_is_a_finding) (rel='etc/systemd/system/getty.target.wants/rikuri-update-drill.service')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2289, in test_the_unit_enabled_anywhere_is_a_finding
+    self.finds(rel + ": starts the update drill")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'etc/systemd/system/getty.target.wants/rikuri-update-drill.service: starts the update drill', got []
+
+======================================================================
+FAIL: test_the_unit_enabled_anywhere_is_a_finding (test_check_image_root.UpdateDrill.test_the_unit_enabled_anywhere_is_a_finding) (rel='usr/lib/systemd/system/sysinit.target.requires/rikuri-update-drill.service')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2289, in test_the_unit_enabled_anywhere_is_a_finding
+    self.finds(rel + ": starts the update drill")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/sysinit.target.requires/rikuri-update-drill.service: starts the update drill', got []
+
+======================================================================
+FAIL: test_the_unit_enabled_anywhere_is_a_finding (test_check_image_root.UpdateDrill.test_the_unit_enabled_anywhere_is_a_finding) (rel='etc/systemd/system/basic.target.upholds/rikuri-update-drill.service')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2289, in test_the_unit_enabled_anywhere_is_a_finding
+    self.finds(rel + ": starts the update drill")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'etc/systemd/system/basic.target.upholds/rikuri-update-drill.service: starts the update drill', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='another program')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='another verb')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='a serial line anyone could plug in')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='words from a socket')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='both reading tty1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='the claim screen not coming back is hidden')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='a key the unit does not have')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='a later value replaces it')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1) (why='started at every boot')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2278, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": ")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: ', got []
+
+======================================================================
+FAIL: test_the_unit_is_exactly_the_drill_on_tty1 (test_check_image_root.UpdateDrill.test_the_unit_is_exactly_the_drill_on_tty1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2280, in test_the_unit_is_exactly_the_drill_on_tty1
+    self.finds(DRILL_UNIT + ": missing")
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2241, in finds
+    self.assertTrue(any(fragment in f for f in found),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "expected a finding with %r, got %r" % (fragment, found))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : expected a finding with 'usr/lib/systemd/system/rikuri-update-drill.service: missing', got []
+
+======================================================================
+FAIL: test_the_whole_check_runs_it (test_check_image_root.UpdateDrill.test_the_whole_check_runs_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_check_image_root.py", line 2250, in test_the_whole_check_runs_it
+    self.assertTrue(any(DRILL_UNIT + ": missing" in f for f in self.root.check()))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.091s
+
+FAILED (failures=28)

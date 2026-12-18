@@ -1224,6 +1224,14 @@ def check_boot_automount(root: str) -> list:
     return found
 
 
+DRILL_RULE_LINES: list = []
+
+
+def check_update_drill(root: str) -> list:
+    """Red stub (the checker's rules for the update drill follow): finds nothing."""
+    return []
+
+
 def check_root(root: str, release: str, note=lambda line: None) -> list:
     return (check_os_release(root, release) + check_greenboot(root) + check_unapplied_update(root)
             + check_trigger_at_shutdown(root) + check_boot_automount(root) + check_sshd_off(root)
@@ -1231,6 +1239,7 @@ def check_root(root: str, release: str, note=lambda line: None) -> list:
             + check_grubenv_flush(root)
             + check_containers_user(root)
             + check_subid_wanted(root) + check_control_plane(root) + check_mdns_links(root)
+            + check_update_drill(root)
             + check_quadlet_health(root) + check_signature_policy(root) + check_no_private_keys(root, note))
 
 
