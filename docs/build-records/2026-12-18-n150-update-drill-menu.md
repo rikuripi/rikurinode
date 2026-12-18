@@ -5,8 +5,8 @@
 | **Date** | 2026-12-18 |
 | **Author / session** | builder (Claude, Hermes conductor, unattended) |
 | **Branch** | `drill/n150-update-menu` (worktree `/home/hermes/wt/rikurinode-update-drill-menu`) |
-| **Commits** | `cd238b8`, `762152c` (part 1); `63518d4`, `147734a`, `ca3d4b3`, `9265aa2` (part 2); `051e3dc` (part 3); `e65a864`, `5bc296a` (part 4); `7ed2678`, `1573fd0` and this record (mutant repairs, evidence) |
-| **Status** | PR #229 open (draft): parts 1 to 4 built; CI's VM drill run and the verifier pending |
+| **Commits** | `cd238b8`, `762152c` (part 1); `63518d4`, `147734a`, `ca3d4b3`, `9265aa2` (part 2); `051e3dc` (part 3); `e65a864`, `5bc296a` (part 4); `7ed2678`, `1573fd0` and this record (mutant repairs, evidence); `c7f2398` (red), `0df4bcb` (repair 1, verifier r1 I1) |
+| **Status** | PR #229 open (draft): parts 1 to 4 built; verifier round 1 FAIL (I1), repair 1 pushed; CI's VM drill run on the repaired head and verifier round 2 pending |
 | **Change type** | feature (drill tooling) + runbook |
 
 Supersedes the draft contract of 2026-12-11 (branch
@@ -138,6 +138,18 @@ asked the owner to choose A, B or C. The owner chose A.
    ten minutes of the restart either way, inside the hold's 600 s. If the
    owner's run shows it covered, a follow-up can stop the claim screen while
    the hold runs.
+7. (From verifier round 1, nit 1.) CI's `Rust mutants (changed lines)` is
+   red on one survivor: `start_drill` in `main.rs` replaced with `Ok(())`.
+   It is the claim screen's one-line call to systemd over the real system
+   bus, which no `cargo test` may reach (the same reason as the four entries
+   already in `control-plane/.cargo/mutants.toml`); the VM drill's "the
+   update drill's menu opens when DRILL is typed at tty1" kills it (under
+   the mutant, DRILL starts nothing and the menu never opens). The fix the
+   repository's rules allow is a fifth `exclude_re` entry naming that check,
+   but that list is pinned by `test_workflows.py` and is a control change,
+   so it is not made here. Options: (a) approve the entry as a follow-up
+   (the check goes green); (b) leave the check red on this PR and merge on
+   the VM drill's evidence; (c) ask for a different design.
 
 ## Evidence log
 
@@ -348,6 +360,45 @@ asked the owner to choose A, B or C. The owner chose A.
   it had no token to read the last run (it never fails the gate)
   (`15-full-gate.out`, the step lines and every test summary). CI's
   `Full gate (Ubuntu)` remains the reference run.
+
+### Verifier round 1 and repair 1
+
+- **Round 1:** FAIL at `f00da7c` (openai-codex/gpt-5.6-sol,
+  `~/reviews/rikurinode/pr229-f00da7cb4-r1.md`). One Important finding, one
+  nit. Repairs used after this: 1 of 2; review rounds: 1 of 2.
+- **I1 (VM drill red after EXIT): fixed.** CI's drill (image.yml run
+  50355141039) passed the menu's first three checks, then timed out after
+  120 s waiting for "Left the drill" on tty1. Its saved screen
+  (`12-update-drill-tty1.out` in that run's artifacts) shows the claim
+  screen back ("Rikuri Node ... This node has an owner"): the menu did
+  leave, but the unit's `TTYVTDisallocate=yes` clears tty1 as the program
+  ends and `ExecStopPost` starts the claim screen at once, so the goodbye
+  line is never left on the screen. The runbook already says "the claim
+  screen comes back"; the product code is unchanged. The VM step's wrong
+  assertion was replaced by a stronger one, a fourth expected check, "the
+  update drill's EXIT brings the claim screen back": tty1 shows the claim
+  screen and not the menu, `rikuri-update-drill.service` is `inactive` (not
+  `failed`), `rikuri-claim-screen.service` is `active`, and this boot's
+  journal of the drill unit has `update-drill: left the drill; nothing
+  changed` (`drill_left` in `vm_drill.py`; the four answers are kept as
+  `12-update-drill-exit.out`).
+  - **Test changes, with reasons:** `test_vm_drill.py` adds
+    `test_leaving_the_menu_is_the_claim_screen_back_and_the_drill_logged_and_stopped`
+    and the new check in `EXPECTED`'s two pins. Nothing was loosened: the
+    old wait asked for a line the screen cannot hold; the new check asks
+    for four observed facts instead of one.
+  - **Red** (commit `c7f2398`, `drill_left` a stub that refuses): 3
+    failures (`16-red-repair1.out`). **Green** (`0df4bcb`):
+    `safe-run.sh python3 -m unittest image.tests.test_vm_drill`, `Ran 270
+    tests`, OK.
+  - **Hand mutants** (`repair1-mutants.sh`, `17-mutants-repair1.out`): 10
+    of 10 caught (each of the five conditions dropped or loosened, the
+    `strip()`s, `and`→`or`, the check removed from `EXPECTED`).
+  - **Not yet proven:** the new check in the real VM; CI's drill run on the
+    repaired head shows it.
+- **Nit 1 (`start_drill` mutant survives in CI's changed-lines run): not
+  fixed here**; it needs a control change, put to the owner as "Please
+  confirm" item 7.
 
 ## Time used
 
