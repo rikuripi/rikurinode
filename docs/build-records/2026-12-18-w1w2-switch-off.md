@@ -6,7 +6,7 @@
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w1w2-switch-off` (worktree `~/wt/rikurinode-w1w2-switch-off`) |
 | **Commits** | `dc02338` (red), `01da7f3` (switch-off), `760d810` (docs), `049614d` (repair 1), `70d658b` (record), `be85921` (repair 2: verifier r1 I1), this record update |
-| **Status** | PR #230 draft; verifier round 1 FAIL (I1) repaired, waiting for CI and round 2 |
+| **Status** | PR #230 ready for review; verifier round 2 PASS at `b57fcf3`; the owner merges (high-risk) |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
@@ -62,8 +62,9 @@ N/A: a feature removal, not a defect fix (the red tests prove the refusals that 
 - [x] Hand mutants of the refusals (evidence log).
 - [x] The local full gate at `049614d`: all 11 steps passed (evidence log).
 - [x] CI at `70d658b`: `Full gate (Ubuntu)`, the image build and both VM drills passed; `Rust mutants` failed (two survivors, I1).
-- [ ] CI on the repaired head: Not yet proven.
-- [ ] The independent verifier: round 1 FAIL (I1, repaired in `be85921`); round 2 Not yet proven.
+- [x] CI on the repaired head `b57fcf3`: `Full gate (Ubuntu)`, the image build, both VM drills, the guard tests and all eight `Rust mutants` shards passed; changed-lines mutants 15 caught, 0 missed, 8 unviable (https://github.com/rikuripi/rikurinode/actions/runs/50409160475).
+- [x] The independent verifier (openai-codex/gpt-5.6-sol): round 1 FAIL (I1, report `~/reviews/rikurinode/pr230-70d658b20-r1.md`), repaired in `be85921`; round 2 PASS at `b57fcf333390677e85814135f71ed3008db2c20c` (report `~/reviews/rikurinode/pr230-b57fcf333-r2.md`): both `finish_join` survivors now caught, no production code changed after round 1. Used: 2 of 2 review rounds, 2 of 2 repair cycles.
+- Nit disposition, N1 (`image/drill/vm_drill.py` mode `100755` → `100644`): not fixed. After the PASS only Build Records may change, and CI runs the file through `python3`. Left for the owner: restore the bit in a follow-up PR.
 
 ## 5. Close Out
 
