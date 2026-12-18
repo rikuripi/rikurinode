@@ -338,7 +338,7 @@ class DrillFailure(Exception):
 
 
 def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str,
-              tpm_sock=None, console=None) -> list:
+              tpm_sock=None, console=None, qmp=None) -> list:
     """The drill's VM. `tpm_sock`: its software TPM's socket (S5 step 3). `console`: a socket on
     which the drill can type at the serial console (the first boot's passphrase prompt); the
     console is logged to `serial_log` either way."""
@@ -349,6 +349,8 @@ def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str,
         serial = ["-serial", "file:" + serial_log]
     tpm = ["-chardev", "socket,id=chrtpm,path=" + tpm_sock, "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
            "-device", "tpm-tis,tpmdev=tpm0"] if tpm_sock else []
+    # `qmp`: the monitor socket the drill presses keys through (the update drill's menu on tty1).
+    monitor = ["-qmp", "unix:%s,server=on,wait=off" % qmp] if qmp else []
     return ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host",
             "-smp", "2", "-m", "4096",
             "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + OVMF_CODE,
@@ -360,7 +362,7 @@ def qemu_argv(disk: str, vars_fd: str, serial_log: str, port: int, pidfile: str,
             "-netdev", "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:%d-:22,hostfwd=tcp:127.0.0.1:%d-:80,"
             "hostfwd=tcp:127.0.0.1:%d-:443,guestfwd=tcp:%s-cmd:nc -N %s"
             % (port, HTTP_PORT, HTTPS_PORT, MIRROR_IN_VM, sp.REG.replace(":", " ")),
-            "-device", "virtio-net-pci,netdev=n0"] + tpm + serial + [
+            "-device", "virtio-net-pci,netdev=n0"] + tpm + serial + monitor + [
             "-display", "none", "-daemonize", "-pidfile", pidfile]
 
 
@@ -416,6 +418,41 @@ def install_argv(image: str, workdir: str, target: str, volume: str) -> list:
             "--root-ssh-authorized-keys", "/output/key.pub",
             "--karg", "console=ttyS0", "--karg", "systemd.wants=sshd.service"] + [
         word for karg in ri.luks_kargs(volume) for word in ("--karg", karg)] + ["/target"]
+
+
+# Keys on the VM's keyboard for the update drill's menu (QMP send-key qcodes): the drill presses
+# them as the owner would at the N150, so they reach tty1, where the menu reads, never the serial
+# port. A character with no key here is refused, never dropped.
+QMP_KEYS = {".": ["dot"], "-": ["minus"], "_": ["shift", "minus"], " ": ["spc"], "\n": ["ret"]}
+
+
+def qmp_keys(text: str) -> list:
+    """One key press (a list of qcodes held together) for each character of text."""
+    keys = []
+    for c in text:
+        if c in QMP_KEYS:
+            keys.append(list(QMP_KEYS[c]))
+        elif c.isascii() and (c.islower() or c.isdigit()):
+            keys.append([c])
+        elif c.isascii() and c.isupper():
+            keys.append(["shift", c.lower()])
+        else:
+            raise DrillFailure("no key for %r on the VM's keyboard" % c)
+    return keys
+
+
+def qmp_send_key(keys) -> dict:
+    return {"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": k} for k in keys]}}
+
+
+def drill_reports(screen: str, cause: str, digest) -> bool:
+    """tty1 shows the update drill's menu with the cause the node recorded for its last
+    restart and the booted image's digest, as update-drill's report() writes them."""
+    if not digest:
+        return False
+    text = " ".join(screen.split())
+    return ("UPDATE DRILL (stage 1)" in text and ("Why the node last restarted: %s " % cause) in text + " "
+            and re.search(r"booted: \S+ \(%s\)" % re.escape(digest[:19]), text) is not None)
 
 
 def ssh_argv(key: str, port: int, command: str) -> list:
@@ -1266,7 +1303,11 @@ EXPECTED = frozenset({"first boot", "no shell login by default",
                       "the boot cause after a clean shutdown, the update not applied",
                       "the boot cause after a power cut, with its time",
                       # docs/build-records/2026-11-19-boot-cause-sentence.md:
-                      "the owner is told the power cut, with its time"})
+                      "the owner is told the power cut, with its time",
+                      # docs/build-records/2026-12-18-n150-update-drill-menu.md:
+                      "the update drill's menu opens when DRILL is typed at tty1",
+                      "the update drill's FAIL-APPLY from the menu: never applied, cause clean",
+                      "the update drill's menu shows the recorded cause and the booted image"})
 
 
 def verdict(results, error) -> int:
@@ -1297,6 +1338,8 @@ class Drill:
         self.tpm, self.tpms = None, []
         self.passphrase = self.volume = None
         self.console = os.path.join(workdir, "console.sock")
+        self.qmp = None         # this start's monitor socket (start_vm), for the update drill's keys
+        self.key_pause = 0.05   # seconds between key presses, as a person types
         self.prompt_wait = 600  # seconds the first boot may take to ask for the passphrase
         self.unlock_wait = 120  # seconds the volume may take to open once the passphrase is typed
 
@@ -1340,8 +1383,10 @@ class Drill:
         # Only the first start's console takes typing: its boot asks for the recovery passphrase,
         # since the volume is sealed to the TPM only once the VM runs (seal).
         console = self.console if self.starts == 1 else None
+        self.qmp = os.path.join(self.workdir, "qmp-%d.sock" % self.starts)
         self.run(qemu_argv(self.disk, self.vars, serial, PORT, self.pidfile,
-                           tpm_sock=self.start_tpm(), console=console), sudo=True)
+                           tpm_sock=self.start_tpm(), console=console, qmp=self.qmp), sudo=True)
+        self.run(["chown", str(os.getuid()), self.qmp], sudo=True)   # QEMU runs as root
         if console:
             self.run(["chown", str(os.getuid()), console], sudo=True)   # QEMU runs as root
         self.log("VM started (%s)" % os.path.basename(serial))
@@ -2484,6 +2529,86 @@ class Drill:
         self.check("case 5, a signed update staged", signed_staged(rc, status),
                    "bootc switch exit %d; staged: %s; the spec follows: %s" % (rc, staged(status), spec_image(status)))
 
+    # --- the N150 update drill's menu, typed at tty1 -----------------------------
+    def press(self, text: str) -> None:
+        """Press the keys for text on the VM's keyboard (QMP send-key): they reach tty1, the
+        console the monitor shows, as the owner's keyboard does at the N150."""
+        keys = qmp_keys(text)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(30)
+            s.connect(self.qmp)
+            replies = s.makefile("r", encoding="utf-8", errors="replace")
+
+            def ask(command) -> None:
+                s.sendall((json.dumps(command) + "\n").encode("ascii"))
+                while True:
+                    line = replies.readline()
+                    if not line:
+                        raise DrillFailure("QEMU's monitor closed while pressing keys")
+                    reply = json.loads(line)
+                    if "error" in reply:
+                        raise DrillFailure("QEMU refused %s: %s" % (command["execute"], reply["error"]))
+                    if "return" in reply:
+                        return
+            replies.readline()   # QEMU's greeting
+            ask({"execute": "qmp_capabilities"})
+            for k in keys:
+                ask(qmp_send_key(k))
+                time.sleep(self.key_pause)
+
+    def tty1_shows(self, text: str, what: str, timeout: float = 120) -> str:
+        """Wait until tty1 holds text; tty1's whole screen."""
+        seen = [""]
+
+        def shows():
+            seen[0] = self.vm(TTY1_TEXT, check=False) or ""
+            return text in " ".join(seen[0].split())
+        try:
+            wait_until(shows, timeout=timeout, interval=self.screen_pause, what=what)
+        except DrillFailure:
+            self.keep("12-update-drill-tty1.out", seen[0])
+            raise
+        return seen[0]
+
+    def update_drill(self) -> None:
+        """FAIL-APPLY run through the update drill's menu, as the runbook tells the owner:
+        DRILL typed on the claim screen, the case, the release name, START; then, after the
+        boot, DRILL again shows the recorded cause and the booted image. The release is the
+        signed image case 5 staged (a release the node's policy admits); its finalize fails,
+        so the node stays on the installed image (docs/runbooks/n150-update-drill.md)."""
+        lines = self.record_lines()
+        before = len(self.boot_causes_now())
+        self.press("DRILL\n")
+        menu = self.tty1_shows("UPDATE DRILL (stage 1)", "the update drill's menu on tty1")
+        unit = self.vm("systemctl show -p ActiveState -p User rikuri-update-drill.service", check=False) or ""
+        self.check("the update drill's menu opens when DRILL is typed at tty1",
+                   "ActiveState=active" in unit, "tty1 shows the menu; the unit: %s" % " ".join(unit.split()))
+        self.press("FAIL-APPLY\n")
+        self.tty1_shows("Type the release name", "the menu to ask for the release name")
+        self.press(SIGNED_REF.rsplit(":", 1)[1] + "\n")
+        self.tty1_shows("Type START", "the menu to ask for START")
+        old = self.boot_id()
+        self.press("START\n")
+        self.wait_up(old_boot=old, timeout=1800)
+        entries = self.boot_causes_now()[before:]
+        digest = self.booted_digest()
+        journal = self.journal("-b")
+        record = self.vm("cat /var/lib/rikuri/update-not-applied", check=False) or ""
+        stays = digest is not None and digest == self.installed[1]
+        new_line = len(record.splitlines()) > lines
+        self.keep("12-update-drill-boot.out", "\n".join([menu, json.dumps(entries, indent=1), self.status(), record]))
+        self.check("the update drill's FAIL-APPLY from the menu: never applied, cause clean",
+                   stays and causes(entries) == ["clean"] and NEVER_APPLIED in journal and new_line,
+                   "on the installed image: %s; causes recorded: %s; 'never applied' logged: %s; a new record "
+                   "line: %s" % (stays, causes(entries), NEVER_APPLIED in journal, new_line))
+        self.press("DRILL\n")
+        shown = self.tty1_shows("UPDATE DRILL (stage 1)", "the update drill's menu after the boot")
+        self.keep("12-update-drill-after.out", shown)
+        self.check("the update drill's menu shows the recorded cause and the booted image",
+                   drill_reports(shown, "clean", digest), " ".join(shown.split())[:300])
+        self.press("EXIT\n")
+        self.tty1_shows("Left the drill", "the menu to leave")
+
     def post_mortem(self) -> None:
         """What the VM can still say after a failure: every boot's greenboot and check lines."""
         try:
@@ -2554,6 +2679,8 @@ def main(argv=None) -> int:
         drill.case4()
         drill.case5()
         drill.rename()
+        # Last of all: the update drill's menu, typed at tty1, reboots the node once.
+        drill.update_drill()
     except (DrillFailure, subprocess.TimeoutExpired) as e:
         error = str(e)
         drill.check("drill", False, error)

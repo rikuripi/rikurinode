@@ -2266,6 +2266,8 @@ class UpdateDrill(unittest.TestCase):
             ("TTYPath=/dev/tty1", "TTYPath=/dev/ttyS0", "a serial line anyone could plug in"),
             ("StandardInput=tty", "StandardInput=socket", "words from a socket"),
             ("Conflicts=rikuri-claim-screen.service\n", "", "both reading tty1"),
+            ("Conflicts=rikuri-claim-screen.service\n", "Conflicts=rikuri-smoke.service\n",
+             "the claim screen not stopped, so both read tty1"),
             ("ExecStopPost=", "ExecStopPost=-", "the claim screen not coming back is hidden"),
             ("Type=simple\n", "Type=simple\nExecStartPre=/bin/true\n", "a key the unit does not have"),
             ("TTYPath=/dev/tty1\n", "TTYPath=/dev/tty1\nTTYPath=/dev/tty2\n", "a later value replaces it"),

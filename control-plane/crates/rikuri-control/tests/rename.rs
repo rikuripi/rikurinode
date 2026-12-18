@@ -88,6 +88,23 @@ async fn drill_starts_the_one_unit_as_this_processs_user() {
     );
 }
 
+/// The bus sees the user the caller names, whatever user the test runs as:
+/// inside safe-run's namespace this process is uid 0, so the test above alone
+/// cannot tell the caller's uid from a constant 0 (hand mutant call-uid-zero).
+#[tokio::test]
+async fn the_drill_start_authenticates_as_the_given_user() {
+    let scratch = Scratch::new();
+    let bus = Bus::start(
+        bus_socket(&scratch),
+        hostname_file(&scratch),
+        Answer::ReturnOnly,
+    );
+    hostname::start_update_drill(&bus.path, 1000, LIMIT)
+        .await
+        .unwrap();
+    assert_eq!(bus.seen().auth, [hostname::auth_line(1000)]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_or_unreachable_drill_start_says_why() {
     let (result, _) = drill_through(Answer::Error(ACCESS_DENIED), true).await;
