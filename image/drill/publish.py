@@ -54,6 +54,24 @@ def fixed_tag(t: str) -> str:
     return tag(*parts)
 
 
+KINDS = ("release", "drill-broken")
+
+
+def kind_tag(kind: str, t: str) -> str:
+    """Red stub."""
+    raise ValueError("not yet")
+
+
+def published_tag(t: str) -> str:
+    """Red stub."""
+    raise ValueError("not yet")
+
+
+def broken_containerfile(base: str) -> str:
+    """Red stub."""
+    raise ValueError("not yet")
+
+
 def rerun_refusal(attempt: str):
     """None on a run's first attempt; else why it stops."""
     if attempt == "1":
