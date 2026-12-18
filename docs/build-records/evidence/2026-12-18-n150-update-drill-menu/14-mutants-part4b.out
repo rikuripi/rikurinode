@@ -1,0 +1,6 @@
+baseline (publish): green
+kind-unchecked-tag: CAUGHT
+baseline (vm drill): green
+press-error-ignored: CAUGHT
+press-closed-ignored: CAUGHT
+press-no-caps: CAUGHT
