@@ -396,6 +396,10 @@ asked the owner to choose A, B or C. The owner chose A.
     `strip()`s, `and`→`or`, the check removed from `EXPECTED`).
   - **Not yet proven:** the new check in the real VM; CI's drill run on the
     repaired head shows it.
+  - **Local gate:** `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at
+    `b4b1aff` (repair 1 and this record), on this server: **all 11 steps
+    passed**, exit 0 (`18-full-gate-repair1.out`). CI's `Full gate (Ubuntu)`
+    remains the reference run.
 - **Nit 1 (`start_drill` mutant survives in CI's changed-lines run): not
   fixed here**; it needs a control change, put to the owner as "Please
   confirm" item 7.
