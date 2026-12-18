@@ -6,7 +6,7 @@
 | **Author / session** | builder (Claude, Hermes conductor, unattended) |
 | **Branch** | `drill/n150-update-menu` (worktree `/home/hermes/wt/rikurinode-update-drill-menu`) |
 | **Commits** | `cd238b8`, `762152c` (part 1); `63518d4`, `147734a`, `ca3d4b3`, `9265aa2` (part 2); `051e3dc` (part 3); `e65a864`, `5bc296a` (part 4); `7ed2678`, `1573fd0` and this record (mutant repairs, evidence); `c7f2398` (red), `0df4bcb` (repair 1, verifier r1 I1); `4fee68c` (red), repair 2's fix and record |
-| **Status** | PR #229 open (draft): parts 1 to 4 built; verifier round 1 FAIL (I1), repairs 1 and 2 pushed; CI's VM drill run on the repaired head and verifier round 2 pending |
+| **Status** | PR #229 open, ready for the owner's merge (high-risk): parts 1 to 4 built; verifier round 1 FAIL (I1), repairs 1 and 2; verifier round 2 PASS at `fbcf224`; VM drill and `Full gate (Ubuntu)` green there; nit 1 (one Rust mutant) open as "Please confirm" item 7 |
 | **Change type** | feature (drill tooling) + runbook |
 
 Supersedes the draft contract of 2026-12-11 (branch
@@ -430,6 +430,32 @@ asked the owner to choose A, B or C. The owner chose A.
 - **Repairs used:** 2 of 2. A further failure of this check is `BLOCKED`.
 - **Local gate** at `ad5275d`: all 11 steps passed, exit 0 (`21-full-gate-repair2.out`).
 - **Not yet proven:** the check in the real VM at the repaired head.
+  (Now proven: see round 2 below.)
+
+### Verifier round 2
+
+- **Round 2:** PASS at `fbcf224` (openai-codex/gpt-5.6-sol, base `8e63949`,
+  `~/reviews/rikurinode/pr229-fbcf224a6-r2.md`). Review rounds used: 2 of
+  2; repairs used: 2 of 2.
+- **I1: closed.** CI's VM drill at the repaired head (image.yml run
+  50372604769, job "Boot the image in a VM and run the rollback drill",
+  pass, 16m12s) printed `vm-drill: PASS the update drill's EXIT brings the
+  claim screen back: tty1: Rikuri Node ...; drill unit: inactive; claim
+  screen: active; journal: rikuri-update-drill.service: Deactivated
+  successfully`.
+- **`Full gate (Ubuntu)`** at `fbcf224`: pass (run 50372604713).
+- **Nit 1 (the `start_drill -> Ok(())` mutant in `main.rs`): open, for the
+  owner.** CI's `Rust mutants (changed lines)` (run 50372606058) is still
+  red on that one mutant alone; no new survivor. The reviewer rates it a
+  nit: the VM drill exercises that bridge. Killing it in `cargo test` is not
+  possible; the choice is "Please confirm" item 7 (approve a fifth
+  `exclude_re` entry in `control-plane/.cargo/mutants.toml` as a follow-up,
+  merge with that check red, or another design).
+- **Reviewer's local note:** its own Rust mutation rerun was blocked by the
+  one-shot approval policy (a scratch cleanup command); it relied on CI's
+  run at the same head, as above.
+- **Status:** ready for the owner's merge (high-risk). Only this record
+  changed after the PASS.
 
 ## Time used
 
