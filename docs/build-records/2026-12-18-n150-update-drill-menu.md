@@ -193,7 +193,108 @@ asked the owner to choose A, B or C. The owner chose A.
   `[Install]`) runs `update-drill menu`; the polkit rule
   (`50-rikuri-update-drill.rules`) lets only `rikuri-control` start only that
   unit.
-- **Still to do in part 2:** `check_image_root.py` rules and tests for the
+- **Still to do in part 2 (done 2026-12-18, second session, below):** `check_image_root.py` rules and tests for the
   unit and the rule (as the hostname rule has); hand mutants of the Rust
   change; `DRILL` is deliberately not advertised on the screen (the runbook
   tells the owner), to be listed under "please confirm".
+
+### Part 2, completed: the image checker's rules
+
+- **Red** (commit `ca3d4b3`): `UpdateDrill` in
+  `image/tests/test_check_image_root.py` on a stub `check_update_drill` that
+  finds nothing (wired into `check_root`) and an empty `DRILL_RULE_LINES`:
+  `Ran 8 tests`, `FAILED (failures=28)`; every other `image/tests` test passed
+  (`06-red-checker.out`).
+- **Green** (commit `9265aa2`): `check_update_drill` holds the program
+  (executable, not a link), the unit as a closed world (exact keys, no
+  `[Install]`, no override or drop-in), no link to the unit in any
+  `.wants`/`.requires`/`.upholds` folder of any unit directory, a unit
+  directory that is a link or not a folder as a finding (never a silent
+  pass), and the polkit rule's exact lines with no `/etc` override:
+  `Ran 8 tests`, `OK` (`07-green-checker.out`); all of `image/tests`: 932 OK.
+- **Test changes after the red commit, with their reasons:** the unit-folder
+  link/file case was added with the code that finds it (a closed-world gap I
+  found while writing it); `Conflicts=rikuri-smoke.service` was added after
+  the hand mutant `unit-no-conflicts` survived (the test only removed the
+  line). No assertion was loosened.
+- **Hand mutants** (`part2-mutants.sh`, `08-mutants-part2.out`; re-runs in
+  `part2b-3-mutants.sh`, `10-mutants-part2b-3.out`): checker 14 of 14 caught
+  after the re-runs; the first run's `link-dir-followed` was **invalid** (its
+  old text also occurs in `check_mdns_links`, line 921, which `mutate.sh`
+  mutated instead, as the first match), re-run with the drill's own context:
+  caught. Rust (strict: a compile error is not a catch, a timeout is):
+  14 of 14 caught after one repair: `call-uid-zero` (the bus call
+  authenticating as uid 0 instead of the caller's) survived because
+  `safe-run.sh` runs the tests as uid 0 in its namespace, so the test that
+  compares with `own_uid()` cannot tell them apart;
+  `the_drill_start_authenticates_as_the_given_user` (`tests/rename.rs`) now
+  calls `start_update_drill` with uid 1000 and checks the bus saw 1000:
+  caught on the re-run.
+
+### Part 3: the CI VM drill drives the menu; the runbook
+
+- **Design: keys on the VM's keyboard, not the serial port.** The menu reads
+  tty1, as on the N150. The drill's VM gets a QMP monitor socket of its own
+  for each start (`-qmp unix:<workdir>/qmp-<n>.sock,server=on,wait=off`,
+  handed to the runner's user like the console socket), and
+  `Drill.press` sends one `send-key` per character (`qmp_keys`: letters,
+  digits, `.`, `-`, `_`, space, Enter; any other character is refused, never
+  dropped). It reads the screen from `/dev/vcs1` over the drill's SSH, as the
+  claim screen's check already does.
+- **The case:** `Drill.update_drill`, last of all (after `rename`), runs
+  `FAIL-APPLY` exactly as the runbook tells the owner: `DRILL` on the claim
+  screen (and the unit must then be active), `FAIL-APPLY`, the signed
+  release case 5 staged (`44.20261029.1`, a release the node's policy
+  admits), `START`; after the boot: the node on the installed image, the
+  recorded cause `clean`, "was never applied" in the journal and a new line
+  in the unapplied-update record; then `DRILL` again must show the cause and
+  the booted image's digest (`drill_reports`), and `EXIT` must leave. Three
+  new expected checks; the drill fails without any of them.
+- **Red** (not committed separately; run against stubs in the working tree,
+  then replaced: an oversight, recorded here as AGENTS.md §5 allows for a new
+  feature): `UpdateDrillMenu` `FAILED (failures=8, errors=1)`
+  (`09-red-vm-drill.out`).
+- **Green:** `image/tests` 938 OK.
+- **Test change after the red run, with its reason:** `StartVm`'s chown list
+  now expects each start's QMP socket handed to the runner's user (start_vm
+  does one more chown per start); the console's chown and its order after
+  QEMU are still asserted, and the new chowns too.
+- **Hand mutants** (`part2b-3-mutants.sh`, `10-mutants-part2b-3.out`).
+- **The runbook** `docs/runbooks/n150-update-drill.md`: one section per case,
+  each with what to type, when to pull the power and the expected two lines.
+  Only `FAIL-APPLY` is proven through the menu by CI; the runbook says which
+  parts are not yet seen on the N150 (the claim screen may draw over
+  `CUT-BOOT`'s cue: the runbook tells the owner to cut within ten minutes of
+  the restart anyway, inside the hold's 600 s).
+- **Not yet proven:** the VM drill's run on this branch (image.yml, job
+  drill, on the PR): the menu's three checks exist only as code until that
+  run shows them; `CUT-APPLY`, `CUT-BOOT` and `BROKEN` through the menu are
+  the owner's N150 run.
+
+### Part 4: a publish of kind drill-broken
+
+- **Design:** `publish.yml` takes one `workflow_dispatch` input, `kind`
+  (`release`, the default, or `drill-broken`), passed to steps only through
+  the environment or an `if:`. With `drill-broken`, after the build, check,
+  proof and VM drill of the normal image, one step builds the broken image
+  `FROM` it in an empty context (`publish.py broken`: the CI drill's own
+  `containerfile_broken`, a required greenboot check that always fails,
+  label `rikuri.drill=broken`), checks the label, and records its ID as the
+  image built, so the push's ID check covers it; the tag is
+  `drill-broken-<fixed tag>` (`publish.py tag --kind`), signed and read
+  anonymously by the same jobs; the `iso` job runs only for `release`, so no
+  install stick is ever made of it. `published_tag` admits a fixed tag or
+  `drill-broken-` + a fixed tag, nothing else.
+- **Red** (commit `e65a864`): `DrillBroken` in `image/tests/test_publish.py`
+  on stubs that raise: `FAILED (errors=4)` (`11-red-publish.out`).
+- **Control test changes (owner-approved control change, directive 4), with
+  reasons:** `scripts/quality/tests/test_workflows.py`:
+  `test_started_only_by_hand` now pins the one input exactly;
+  `test_every_job_runs_only_on_main` pins `iso`'s `if:` with `inputs.kind ==
+  'release'`; `test_every_os_image_build_is_the_root_context...` admits
+  exactly one other build line, the broken image's, only in `publish.yml`;
+  new `test_the_kind_reaches_a_step_only_through_the_environment` pins every
+  use of `inputs.` and the broken step's order (after the drill, before the
+  push) and its ID record. `Ran 78 tests`, OK.
+- **Not yet proven:** a publish run of kind `drill-broken` (the owner starts
+  publishes; this change runs none).

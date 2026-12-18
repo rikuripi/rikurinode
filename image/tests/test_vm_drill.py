@@ -3942,6 +3942,11 @@ class UpdateDrillMenu(unittest.TestCase):
         self.assertFalse(d.drill_reports(self.SCREEN.replace("booted:  ", "staged:  "), "clean", DIGEST))
         self.assertFalse(d.drill_reports("", "clean", DIGEST))
         self.assertFalse(d.drill_reports(self.SCREEN, "clean", None))
+        # The cause is a whole word: a longer one that starts with it is another cause.
+        self.assertFalse(d.drill_reports(self.SCREEN.replace("restarted: clean", "restarted: cleanup"),
+                                         "clean", DIGEST))
+        # An unknown digest never matches a screen that shows none.
+        self.assertFalse(d.drill_reports(self.SCREEN.replace("(sha256:aaaaaaaaaaaa)", "()"), "clean", None))
 
     def test_the_menus_checks_are_expected(self):
         for case in ("the update drill's menu opens when DRILL is typed at tty1",

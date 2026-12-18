@@ -1,0 +1,20 @@
+baseline (checker): green
+link-dir-followed: CAUGHT
+unit-no-conflicts: CAUGHT
+baseline (vm drill): green
+qmp-not-passed: CAUGHT
+qmp-not-chowned: CAUGHT
+qmp-wait: CAUGHT
+keys-no-shift: CAUGHT
+keys-drop-unknown: CAUGHT
+keys-non-ascii: CAUGHT
+keys-dot: CAUGHT
+report-no-menu: CAUGHT
+report-no-cause: CAUGHT
+report-cause-prefix: SURVIVED
+report-no-digest: CAUGHT
+report-any-line: CAUGHT
+report-none-digest: SURVIVED
+expected-dropped: CAUGHT
+baseline (rust): green
+call-uid-zero: CAUGHT

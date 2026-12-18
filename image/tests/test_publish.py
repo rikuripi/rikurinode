@@ -216,7 +216,8 @@ class DrillBroken(unittest.TestCase):
         self.assertEqual(out.getvalue(), broken + "\n")
         with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
             pb.main(["tag", "--fedora", "44", "--date", "20261028", "--run", "3", "--attempt", "1"])
-        self.assertIn(sp.IMAGE_REPO + ":" + broken, pb.sign_argv("/c", broken, DIGEST))
+        self.assertIn("--sign-container-identity=" + sp.IMAGE_REPO + ":" + broken,
+                      pb.sign_argv("/c", broken, DIGEST))
         fake = Fake()
         with mock.patch.object(pb.subprocess, "run", fake), mock.patch.dict(os.environ, {"PATH": "/usr/bin"},
                                                                              clear=True), mock.patch("sys.stdout"):

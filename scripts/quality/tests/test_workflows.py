@@ -261,10 +261,15 @@ class ControlPlaneInTheImage(unittest.TestCase):
         joined = re.sub(r"\\\n\s*", " ", text)
         return [line.strip() for line in joined.splitlines() if "podman build" in line]
 
+    # The update drill's deliberately broken image (owner directive 4, 2026-12-11): built only FROM
+    # the image the publish built and drilled, in a context holding nothing but its Containerfile.
+    DRILL_BROKEN_BUILD = ('sudo podman build --pull=never --tag "$IMAGE" -f "$RUNNER_TEMP/broken/Containerfile" '
+                          '"$RUNNER_TEMP/broken"')
+
     def test_every_os_image_build_is_the_root_context_with_the_image_containerfile(self):
         for path in (IMAGE, PUBLISH):
             builds = self.builds(read(path))
-            os_image = [b for b in builds if "image/installer" not in b]
+            os_image = [b for b in builds if "image/installer" not in b and b != self.DRILL_BROKEN_BUILD]
             self.assertTrue(os_image, path)
             for build in os_image:
                 with self.subTest(path=os.path.basename(path), build=build):
@@ -273,6 +278,9 @@ class ControlPlaneInTheImage(unittest.TestCase):
                 with self.subTest(path=os.path.basename(path), build=build):
                     self.assertNotIn("--build-context", build)
                     self.assertFalse(re.search(r"\simage$", build), "the old context, image/ alone")
+        self.assertEqual([b for b in self.builds(read(IMAGE)) if b == self.DRILL_BROKEN_BUILD], [])
+        self.assertEqual([b for b in self.builds(read(PUBLISH)) if b == self.DRILL_BROKEN_BUILD],
+                         [self.DRILL_BROKEN_BUILD])
 
     def test_a_push_that_changes_the_control_plane_runs_the_image_workflow(self):
         on = block(read(IMAGE), "on")
@@ -333,13 +341,35 @@ class Publish(unittest.TestCase):
         self.text = read(PUBLISH)
 
     def test_started_only_by_hand(self):
-        self.assertEqual(block(self.text, "on"), ["workflow_dispatch:"])
+        # Its one input chooses a release or the update drill's deliberately broken image
+        # (owner directive 4, 2026-12-11; docs/build-records/2026-12-18-n150-update-drill-menu.md).
+        self.assertEqual(block(self.text, "on"), [
+            "workflow_dispatch:", "inputs:", "kind:",
+            'description: "release, or drill-broken (the update drill\'s deliberately broken image)"',
+            "type: choice", "options: [release, drill-broken]", "default: release"])
+
+    def test_the_kind_reaches_a_step_only_through_the_environment(self):
+        uses = [line.strip() for line in self.text.splitlines() if "inputs." in line]
+        self.assertEqual(uses, ["KIND: ${{ inputs.kind }}", "if: inputs.kind == 'drill-broken'",
+                                "if: github.ref == 'refs/heads/main' && inputs.kind == 'release'"])
+        build = "\n".join(job(self.text, "build"))
+        self.assertIn('publish.py tag --kind "$KIND"', build)
+        # The broken image is made after the drill and before the push, and its ID is what is pushed.
+        order = [build.index(s) for s in ("vm_drill.py", "publish.py broken", "podman push")]
+        self.assertEqual(order, sorted(order))
+        broken = [s for s in steps(job(self.text, "build")) if "publish.py broken" in s]
+        self.assertEqual(len(broken), 1)
+        self.assertIn("if: inputs.kind == 'drill-broken'", broken[0])
+        self.assertIn('> "$RUNNER_TEMP/built-id"', broken[0])
 
     def test_every_job_runs_only_on_main(self):
         jobs = [m.group(1) for m in re.finditer(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", self.text.split("\njobs:", 1)[1])]
         self.assertEqual(jobs, list(self.JOBS))
         for name in self.JOBS:
-            self.assertIn("    if: github.ref == 'refs/heads/main'", job(self.text, name), name)
+            # iso: and only for a release, never the update drill's deliberately broken image.
+            want = ("    if: github.ref == 'refs/heads/main' && inputs.kind == 'release'" if name == "iso"
+                    else "    if: github.ref == 'refs/heads/main'")
+            self.assertIn(want, job(self.text, name), name)
 
     def test_permissions_per_job(self):
         self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
