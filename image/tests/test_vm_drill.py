@@ -4024,6 +4024,34 @@ class UpdateDrillMenu(unittest.TestCase):
         # Whitespace around systemctl's answer is not a different state.
         self.assertTrue(d.drill_left(self.CLAIM, "inactive\n", "active\n", self.LEFT))
 
+    def test_the_states_after_exit_are_read_with_a_command_that_answers_for_a_stopped_unit(self):
+        # Repair 2: CI's run at 9a48459 read the stopped drill unit's state as "" because
+        # `systemctl is-active` exits 3 for an inactive unit and Drill.vm answers None for
+        # any non-zero exit. The stand-in answers as the VM's systemctl does.
+        work = tempfile.mkdtemp(prefix="drill-exit-", dir=os.environ.get("TMPDIR"))
+        self.addCleanup(shutil.rmtree, work)
+        drill = d.Drill("localhost/rikuri-os:ci", work, work)
+        states = {"rikuri-update-drill.service": "inactive", "rikuri-claim-screen.service": "active"}
+
+        def vm(command, check=True, timeout=300, stdin=None):
+            if command == d.TTY1_TEXT:
+                return self.CLAIM
+            if command.startswith("journalctl "):
+                return self.LEFT + "\n" if "-u rikuri-update-drill.service" in command else ""
+            words = command.split()
+            if words[:2] == ["systemctl", "is-active"]:
+                state = states[words[-1]]
+                return state + "\n" if state == "active" else None   # exit 3 otherwise
+            if words[:4] == ["systemctl", "show", "-p", "ActiveState"] and "--value" in words:
+                return states[words[-1]] + "\n"
+            return None
+        drill.vm = vm
+        seen = drill.exit_seen()
+        self.assertEqual([s.strip() for s in seen[1:3]], ["inactive", "active"])
+        self.assertTrue(d.drill_left(*seen))
+        states["rikuri-update-drill.service"] = "failed"
+        self.assertFalse(d.drill_left(*drill.exit_seen()))
+
     def test_the_menus_checks_are_expected(self):
         for case in ("the update drill's menu opens when DRILL is typed at tty1",
                      "the update drill's FAIL-APPLY from the menu: never applied, cause clean",

@@ -2583,6 +2583,14 @@ class Drill:
             raise
         return seen[0]
 
+    def exit_seen(self) -> list:
+        """What drill_left judges after EXIT: tty1's screen, the drill unit's and the claim
+        screen's states, and this boot's journal of the drill unit."""
+        return [self.vm(TTY1_TEXT, check=False) or "",
+                self.vm("systemctl is-active rikuri-update-drill.service", check=False) or "",
+                self.vm("systemctl is-active rikuri-claim-screen.service", check=False) or "",
+                self.journal("-b -u rikuri-update-drill.service")]
+
     def update_drill(self) -> None:
         """FAIL-APPLY run through the update drill's menu, as the runbook tells the owner:
         DRILL typed on the claim screen, the case, the release name, START; then, after the
@@ -2623,10 +2631,7 @@ class Drill:
         seen = ["", "", "", ""]
 
         def left():
-            seen[:] = [self.vm(TTY1_TEXT, check=False) or "",
-                       self.vm("systemctl is-active rikuri-update-drill.service", check=False) or "",
-                       self.vm("systemctl is-active rikuri-claim-screen.service", check=False) or "",
-                       self.journal("-b -u rikuri-update-drill.service")]
+            seen[:] = self.exit_seen()
             return drill_left(*seen)
         try:
             wait_until(left, timeout=120, interval=self.screen_pause, what="the claim screen after EXIT")
