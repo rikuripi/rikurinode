@@ -1,0 +1,22 @@
+baseline (publish): green
+kind-any: CAUGHT
+kind-prefix-always: CAUGHT
+kind-prefix-never: CAUGHT
+kind-unchecked-tag: SURVIVED
+published-any: CAUGHT
+published-prefix-ci: CAUGHT
+base-unchecked: CAUGHT
+base-anchor: CAUGHT
+main-tag-kind: CAUGHT
+main-kind-optional: CAUGHT
+sign-fixed-only: CAUGHT
+accepted-fixed-only: CAUGHT
+baseline (workflows): green
+iso-for-broken: CAUGHT
+kind-inline: CAUGHT
+broken-always: CAUGHT
+broken-id-kept: CAUGHT
+broken-context-repo: CAUGHT
+second-input: CAUGHT
+report-cause-prefix: CAUGHT
+report-none-digest: CAUGHT

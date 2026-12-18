@@ -1,0 +1,108 @@
+FFFFFFFFE
+======================================================================
+ERROR: test_the_vm_takes_key_presses_only_on_a_monitor_socket_of_the_runs_own (test_vm_drill.UpdateDrillMenu.test_the_vm_takes_key_presses_only_on_a_monitor_socket_of_the_runs_own)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3890, in test_the_vm_takes_key_presses_only_on_a_monitor_socket_of_the_runs_own
+    self.assertEqual(argv[argv.index("-qmp") + 1], "unix:/w/qmp-3.sock,server=on,wait=off")
+                          ~~~~~~~~~~^^^^^^^^
+ValueError: list.index(x): x not in list
+
+======================================================================
+FAIL: test_a_character_with_no_key_is_refused_never_dropped (test_vm_drill.UpdateDrillMenu.test_a_character_with_no_key_is_refused_never_dropped) (text='drill:')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3911, in test_a_character_with_no_key_is_refused_never_dropped
+    with self.assertRaises(d.DrillFailure):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: DrillFailure not raised
+
+======================================================================
+FAIL: test_a_character_with_no_key_is_refused_never_dropped (test_vm_drill.UpdateDrillMenu.test_a_character_with_no_key_is_refused_never_dropped) (text='é')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3911, in test_a_character_with_no_key_is_refused_never_dropped
+    with self.assertRaises(d.DrillFailure):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: DrillFailure not raised
+
+======================================================================
+FAIL: test_a_character_with_no_key_is_refused_never_dropped (test_vm_drill.UpdateDrillMenu.test_a_character_with_no_key_is_refused_never_dropped) (text='a/b')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3911, in test_a_character_with_no_key_is_refused_never_dropped
+    with self.assertRaises(d.DrillFailure):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: DrillFailure not raised
+
+======================================================================
+FAIL: test_a_character_with_no_key_is_refused_never_dropped (test_vm_drill.UpdateDrillMenu.test_a_character_with_no_key_is_refused_never_dropped) (text='\t')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3911, in test_a_character_with_no_key_is_refused_never_dropped
+    with self.assertRaises(d.DrillFailure):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: DrillFailure not raised
+
+======================================================================
+FAIL: test_each_character_is_one_key_press (test_vm_drill.UpdateDrillMenu.test_each_character_is_one_key_press)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3899, in test_each_character_is_one_key_press
+    self.assertEqual(d.qmp_keys("DRILL\n"), [["shift", "d"], ["shift", "r"], ["shift", "i"], ["shift", "l"],
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                             ["shift", "l"], ["ret"]])
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [['shift', 'd'], ['shift', 'r'], ['shift',[42 chars]et']]
+
+Second list contains 6 additional elements.
+First extra element 0:
+['shift', 'd']
+
+- []
++ [['shift', 'd'],
++  ['shift', 'r'],
++  ['shift', 'i'],
++  ['shift', 'l'],
++  ['shift', 'l'],
++  ['ret']]
+
+======================================================================
+FAIL: test_the_menu_reports_the_cause_and_the_booted_image (test_vm_drill.UpdateDrillMenu.test_the_menu_reports_the_cause_and_the_booted_image)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3925, in test_the_menu_reports_the_cause_and_the_booted_image
+    self.assertTrue(d.drill_reports(self.SCREEN, "clean", DIGEST))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_the_menus_checks_are_expected (test_vm_drill.UpdateDrillMenu.test_the_menus_checks_are_expected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3937, in test_the_menus_checks_are_expected
+    self.assertIn(case, d.EXPECTED)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: "the update drill's menu opens when DRILL is typed at tty1" not found in frozenset({'case 4, an unsigned update refused', 'the containers range after reboots', 'only SSH, 80 and 443 listen outside', "mDNS only on the node's interface, with a container's bridge up", 'a wrong claim code is refused and the node stays unclaimed', 'the claimed node answers rikuri.local beside systemd-resolved', 'the control plane runs as its own user', "a client without the node's CA is refused", 'the boot cause after a clean shutdown, the update not applied', 'the node suggests the first free name', 'the certificate screen over HTTP', 'case 1, a failing update', "the certificate follows the node's address without a restart", 'mDNS listens on 5353, LLMNR does not', 'the new name only, at once and with no restart', 'case 2e, an update cancelled during the shutdown', 'the firewall opens 80, 443 and mDNS', "the SetupHub over HTTPS only, with only the node's CA", "the claim screen shows the node's address", "mDNS on the node's interface", 'case 3, a power cut during the update', 'the claim screen on tty1, with no login there', 'case 5, a signed update staged', 'case 2b, finalize fails', 'the boot cause at the first boot', 'the boot cause after an update and its rollback', 'the containers range', "the EFI partition's automount on /boot is masked", "case 1b, power cuts in a new image's trial", "the secure page over HTTPS with only the node's CA", 'no shell login by default', 'the secure page never over HTTP', "the control plane reads the node's name in its sandbox", 'the owner is told the power cut, with its time', "case 3b, a power cut seconds after the node's grubenv write", 'the containers range at the first boot', 'no claim code in the journal', "the owner's pages never over HTTP", "the owner's pages over HTTPS with only the node's CA", 'case 2d, an update downloaded only', 'the boot cause after a power cut, with its time', 'the hub refuses a browser without a session', 'the CA certificate over HTTP', "HTTPS as rikurisetup.local with only the node's CA", 'first boot', 'the node is named rikurisetup', 'the new name only, after a restart', 'the new image counted from its first boot', 'a named node is not renamed again', 'the owner renames the node, and no other user can', "greenboot's control plane check", "the API over HTTPS with only the node's CA"})
+
+======================================================================
+FAIL: test_the_send_key_command (test_vm_drill.UpdateDrillMenu.test_the_send_key_command)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hermes/wt/rikurinode-update-drill-menu/image/tests/test_vm_drill.py", line 3915, in test_the_send_key_command
+    self.assertEqual(d.qmp_send_key(["shift", "d"]),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     {"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "shift"},
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                                     {"type": "qcode", "data": "d"}]}})
+                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {} != {'execute': 'send-key', 'arguments': {'key[69 chars]'}]}}
+- {}
++ {'arguments': {'keys': [{'data': 'shift', 'type': 'qcode'},
++                         {'data': 'd', 'type': 'qcode'}]},
++  'execute': 'send-key'}
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.003s
+
+FAILED (failures=8, errors=1)

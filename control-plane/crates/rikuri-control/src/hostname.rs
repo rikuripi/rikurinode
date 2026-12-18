@@ -224,6 +224,52 @@ pub fn set_static_hostname_call(name: &NodeName, serial: u32) -> Vec<u8> {
     )
 }
 
+// ---- the update drill (owner directive 4, 2026-12-11, option A) -----------
+
+/// The one unit the claim screen may start: the update drill's menu, a root
+/// service on tty1 that reads every word of the drill from the keyboard
+/// itself. Polkit lets only the control plane's user start it (the image's
+/// rule), and nothing else. Record:
+/// docs/build-records/2026-12-18-n150-update-drill-menu.md
+pub const DRILL_UNIT: &str = "rikuri-update-drill.service";
+
+/// `StartUnit(DRILL_UNIT, "replace")` on systemd's manager; never
+/// interactive, so polkit answers yes or no and never asks anyone.
+pub fn start_update_drill_call(serial: u32) -> Vec<u8> {
+    let mut body = Wire::default();
+    body.string(DRILL_UNIT);
+    body.align(4);
+    body.string("replace");
+    method_call(
+        serial,
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "StartUnit",
+        Some(("ss", body.0)),
+    )
+}
+
+/// Asks systemd, through the bus at `socket`, as the user `uid`, to start
+/// [`DRILL_UNIT`]. `Ok` only on systemd's method return to that call.
+pub async fn start_update_drill(socket: &Path, uid: u32, limit: Duration) -> Result<(), BusError> {
+    call(socket, uid, start_update_drill_call(CALL_SERIAL), limit).await
+}
+
+/// The claim screen's `DRILL` (it has no runtime of its own): this
+/// process's user and [`BUS_TIMEOUT`], on a runtime made for the one call.
+/// Why it failed, in words, for the screen.
+pub fn start_update_drill_now(socket: &Path) -> Result<(), String> {
+    let uid = own_uid().map_err(|e| format!("this process's user cannot be read: {e}"))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("no runtime for the call: {e}"))?;
+    runtime
+        .block_on(start_update_drill(socket, uid, BUS_TIMEOUT))
+        .map_err(|e| format!("systemd did not start {DRILL_UNIT}: {e}"))
+}
+
 // ---- is a name in use? (5c.4b-2) -------------------------------------------
 
 /// systemd-resolved's flags (org.freedesktop.resolve1(5)): ask mDNS only,
@@ -753,6 +799,47 @@ mod tests {
         ]);
         assert_eq!(want.len(), 128);
         assert_eq!(hello(1), want);
+    }
+
+    #[test]
+    fn start_update_drill_is_byte_for_byte_and_names_only_the_drill_unit() {
+        let want = cat(&[
+            b"l\x01\x00\x01",
+            &le(44),
+            &le(2),
+            &le(160),
+            // 16: the path
+            b"\x01\x01o\x00",
+            &le(25),
+            b"/org/freedesktop/systemd1\0",
+            &[0; 6],
+            // 56: the destination
+            b"\x06\x01s\x00",
+            &le(24),
+            b"org.freedesktop.systemd1\0",
+            &[0; 7],
+            // 96: the interface
+            b"\x02\x01s\x00",
+            &le(32),
+            b"org.freedesktop.systemd1.Manager\0",
+            &[0; 7],
+            // 144: the member
+            b"\x03\x01s\x00",
+            &le(9),
+            b"StartUnit\0",
+            &[0; 6],
+            // 168: the body's signature, ending at 176
+            b"\x08\x01g\x00",
+            b"\x02ss\0",
+            // 176: the body: the unit, padding to 4, and the mode
+            &le(27),
+            b"rikuri-update-drill.service\0",
+            &le(7),
+            b"replace\0",
+        ]);
+        assert_eq!(want.len(), 220);
+        assert_eq!(start_update_drill_call(2), want);
+        assert_eq!(&start_update_drill_call(9)[8..12], &le(9), "the serial");
     }
 
     #[test]

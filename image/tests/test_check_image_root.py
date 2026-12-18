@@ -81,6 +81,10 @@ MDNS = "usr/lib/systemd/resolved.conf.d/90-rikuri-mdns.conf"
 HOSTNAME = "etc/hostname"
 # The rename's polkit rule (docs/build-records/2026-11-13-5c4b1-rename-engine.md).
 HOSTNAME_RULE = "usr/share/polkit-1/rules.d/50-rikuri-hostname.rules"
+# The update drill (docs/build-records/2026-12-18-n150-update-drill-menu.md).
+DRILL = "usr/libexec/rikuri/update-drill"
+DRILL_UNIT = "usr/lib/systemd/system/rikuri-update-drill.service"
+DRILL_RULE = "usr/share/polkit-1/rules.d/50-rikuri-update-drill.rules"
 # mDNS only on links with hardware behind them (docs/build-records/2026-11-10-plat01-mdns-allow-list.md).
 MDNS_LINKS = "usr/libexec/rikuri/mdns-links"
 MDNS_LINKS_UNIT = "usr/lib/systemd/system/rikuri-mdns-links.service"
@@ -224,6 +228,10 @@ class Root:
             for rel in (MDNS_LINKS_UNIT, MDNS_LINKS_TEMPLATE, MDNS_LINKS_RULE):
                 self.write_bytes(rel, shipped_file(rel))
             self.link(MDNS_LINKS_WANTS, "../rikuri-mdns-links.service")
+        if os.path.exists(os.path.join(HERE, "..", "rootfs", DRILL_UNIT)):
+            self.write_bytes(DRILL, shipped_file(DRILL), mode=0o755)
+            for rel in (DRILL_UNIT, DRILL_RULE):
+                self.write_bytes(rel, shipped_file(rel))
         self.write("etc/ssh/sshd_config", "PermitRootLogin no\n")
 
     def _fresh(self, rel):
@@ -2217,6 +2225,130 @@ class BootCause(unittest.TestCase):
                     os.remove(full)
         self.assertEqual(cir.check_boot_cause(self.root.path), [])
         self.assertIn("usr/lib/systemd/system/rikuri-.service.d", cir.BOOT_CAUSE_OVERRIDES)
+
+
+class UpdateDrill(unittest.TestCase):
+    """The update drill's program, its unit (root, tty1, never enabled) and the
+    polkit rule that lets only the control plane's user start only that unit
+    (owner directive 4, docs/build-records/2026-12-18-n150-update-drill-menu.md)."""
+
+    def setUp(self):
+        self.root = Root()
+        self.addCleanup(self.root.cleanup)
+
+    def finds(self, fragment):
+        found = cir.check_update_drill(self.root.path)
+        self.assertTrue(any(fragment in f for f in found),
+                        "expected a finding with %r, got %r" % (fragment, found))
+
+    def test_the_shipped_files_pass(self):
+        self.assertEqual(cir.check_update_drill(self.root.path), [])
+        self.assertEqual(self.root.check(), [])
+
+    def test_the_whole_check_runs_it(self):
+        self.root.remove(DRILL_UNIT)
+        self.assertTrue(any(DRILL_UNIT + ": missing" in f for f in self.root.check()))
+
+    def test_the_program_missing_not_executable_or_a_link(self):
+        self.root.remove(DRILL)
+        self.finds(DRILL + ": missing")
+        self.root.write_bytes(DRILL, shipped_file(DRILL), mode=0o644)
+        self.finds(DRILL + ": not executable")
+        self.root.link(DRILL, "/bin/true")
+        self.finds(DRILL + ": missing")
+
+    def test_the_unit_is_exactly_the_drill_on_tty1(self):
+        good = shipped_file(DRILL_UNIT).decode("utf-8")
+        cases = (
+            ("ExecStart=/usr/libexec/rikuri/update-drill menu", "ExecStart=/usr/bin/bash", "another program"),
+            ("ExecStart=/usr/libexec/rikuri/update-drill menu", "ExecStart=/usr/libexec/rikuri/update-drill show",
+             "another verb"),
+            ("TTYPath=/dev/tty1", "TTYPath=/dev/ttyS0", "a serial line anyone could plug in"),
+            ("StandardInput=tty", "StandardInput=socket", "words from a socket"),
+            ("Conflicts=rikuri-claim-screen.service\n", "", "both reading tty1"),
+            ("Conflicts=rikuri-claim-screen.service\n", "Conflicts=rikuri-smoke.service\n",
+             "the claim screen not stopped, so both read tty1"),
+            ("ExecStopPost=", "ExecStopPost=-", "the claim screen not coming back is hidden"),
+            ("Type=simple\n", "Type=simple\nExecStartPre=/bin/true\n", "a key the unit does not have"),
+            ("TTYPath=/dev/tty1\n", "TTYPath=/dev/tty1\nTTYPath=/dev/tty2\n", "a later value replaces it"),
+            ("TTYReset=yes", "TTYReset=yes\n\n[Install]\nWantedBy=multi-user.target", "started at every boot"),
+        )
+        for old, new, why in cases:
+            with self.subTest(why=why):
+                self.assertIn(old, good)
+                self.root.write_bytes(DRILL_UNIT, good.replace(old, new, 1).encode("utf-8"))
+                self.finds(DRILL_UNIT + ": ")
+        self.root.remove(DRILL_UNIT)
+        self.finds(DRILL_UNIT + ": missing")
+
+    def test_the_unit_enabled_anywhere_is_a_finding(self):
+        for rel in ("usr/lib/systemd/system/multi-user.target.wants/rikuri-update-drill.service",
+                    "etc/systemd/system/getty.target.wants/rikuri-update-drill.service",
+                    "usr/lib/systemd/system/sysinit.target.requires/rikuri-update-drill.service",
+                    "etc/systemd/system/basic.target.upholds/rikuri-update-drill.service"):
+            with self.subTest(rel=rel):
+                self.root.link(rel, "../rikuri-update-drill.service")
+                self.finds(rel + ": starts the update drill")
+                self.root.remove(rel)
+        self.assertEqual(cir.check_update_drill(self.root.path), [])
+        # A unit folder the check cannot look into is a finding, never a silent pass.
+        self.root.link("usr/local/lib/systemd/system", "/etc/systemd/system")
+        self.finds("usr/local/lib/systemd/system: a link or not a folder")
+        self.root.remove("usr/local/lib/systemd/system")
+        self.root.write("usr/local/lib/systemd/system", "")
+        self.finds("usr/local/lib/systemd/system: a link or not a folder")
+
+    def test_an_override_is_a_finding(self):
+        for rel in ("etc/systemd/system/rikuri-update-drill.service.d", "usr/lib/systemd/system/rikuri-.service.d",
+                    "etc/systemd/system/rikuri-update-drill.service"):
+            with self.subTest(rel=rel):
+                full = os.path.join(self.root.path, rel)
+                self.root.write(rel + "/50-x.conf" if rel.endswith(".d") else rel, "[Service]\nExecStart=\n")
+                self.finds(rel + ": overrides the unit")
+                if os.path.isdir(full):
+                    shutil.rmtree(full)
+                else:
+                    os.remove(full)
+        self.assertEqual(cir.check_update_drill(self.root.path), [])
+
+    def test_the_shipped_rule_allows_one_verb_on_one_unit_for_one_user(self):
+        self.assertEqual(cir.DRILL_RULE_LINES, [
+            'polkit.addRule(function (action, subject) {',
+            '    if (action.id == "org.freedesktop.systemd1.manage-units" &&',
+            '            action.lookup("unit") == "rikuri-update-drill.service" &&',
+            '            action.lookup("verb") == "start" &&',
+            '            subject.user == "rikuri-control") {',
+            '        return polkit.Result.YES;',
+            '    }',
+            '});'])
+        lines = [l for l in shipped_file(DRILL_RULE).decode("utf-8").splitlines()
+                 if l.strip() and not l.startswith("//")]
+        self.assertEqual(lines, cir.DRILL_RULE_LINES)
+
+    def test_a_wider_or_missing_rule_is_a_finding(self):
+        good = shipped_file(DRILL_RULE).decode("utf-8")
+        for old, new, why in (
+                ('action.lookup("unit") == "rikuri-update-drill.service"',
+                 'action.lookup("unit").indexOf("rikuri-") == 0', "any of the node's units"),
+                ('action.lookup("verb") == "start"', 'action.lookup("verb") != "stop"', "every verb but stop"),
+                ('subject.user == "rikuri-control"', 'subject.isInGroup("wheel")', "a group"),
+                ('"org.freedesktop.systemd1.manage-units" &&\n',
+                 '"org.freedesktop.systemd1.manage-units" ||\n', "either, not all"),
+                ("polkit.Result.YES", "polkit.Result.AUTH_ADMIN", "another answer"),
+                ("    }\n});", "    }\n    return polkit.Result.YES;\n});", "yes for everything else"),
+                ("polkit.addRule(", "// polkit.addRule(", "commented out")):
+            with self.subTest(why=why):
+                self.assertIn(old, good)
+                self.root.write(DRILL_RULE, good.replace(old, new, 1))
+                self.finds(DRILL_RULE + ": not exactly")
+        self.root.remove(DRILL_RULE)
+        self.finds(DRILL_RULE + ": missing")
+        self.root.write(DRILL_RULE, good)
+        rel = "etc/polkit-1/rules.d/50-rikuri-update-drill.rules"
+        self.root.write(rel, "")
+        self.finds(rel + ": overrides")
+        self.root.remove(rel)
+        self.assertEqual(cir.check_update_drill(self.root.path), [])
 
 
 if __name__ == "__main__":

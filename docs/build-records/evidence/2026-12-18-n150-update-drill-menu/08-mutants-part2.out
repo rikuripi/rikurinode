@@ -1,0 +1,30 @@
+baseline (checker): green
+whole-check-unwired: CAUGHT
+program-unchecked: CAUGHT
+unit-unchecked: CAUGHT
+no-upholds: CAUGHT
+no-requires: CAUGHT
+wants-never-found: CAUGHT
+link-dir-silent: CAUGHT
+link-dir-followed: SURVIVED
+unit-dirs-one: CAUGHT
+rule-unchecked: CAUGHT
+rule-override-none: CAUGHT
+rule-any-verb: CAUGHT
+unit-tty2: CAUGHT
+unit-no-conflicts: SURVIVED
+baseline (rust): green
+drill-any-word: CAUGHT
+drill-no-trim: CAUGHT
+drill-case-exact: CAUGHT
+drill-identity-lost: CAUGHT
+drill-node-key-lost: CAUGHT
+drill-while-joining: CAUGHT
+drill-not-called: CAUGHT
+drill-ok-as-problem: CAUGHT
+drill-why-hidden: CAUGHT
+drill-falls-through: CAUGHT
+call-mode: CAUGHT
+call-unit: CAUGHT
+call-error-swallowed: CAUGHT
+call-uid-zero: SURVIVED

@@ -23,6 +23,18 @@ to (later, by the node's control plane). Workflow: `.github/workflows/publish.ym
 
    The run's summary page shows the fixed name and the image's digest. The fourth job keeps the install stick's file as the run's artifact **install-media**, for 90 days (`docs/runbooks/install-node.md`).
 
+## The update drill's broken image
+
+The N150's update drill (`docs/runbooks/n150-update-drill.md`, case
+`BROKEN`) needs one signed release that is broken on purpose. To make it, do
+the same as **Publish**, but before the second **Run workflow** set **kind**
+to **drill-broken**. The run builds and drills the image as usual, then adds
+a health check that always fails, and publishes and signs that image under
+`drill-broken-<fixed name>` (for example `drill-broken-45.20261218.12`). It
+makes no install stick: the fourth job is skipped. Leave **kind** on
+**release** for every other publish. Owner directive 4 (2026-12-11); record:
+`docs/build-records/2026-12-18-n150-update-drill-menu.md`.
+
 ## The first publish only: make the package public
 
 The package starts private, so on the first publish the third job fails and

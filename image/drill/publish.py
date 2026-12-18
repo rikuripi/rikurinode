@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The steps of publishing the node's OS image: stage 1 change 2b.
 
-    publish.py tag      --fedora 44 --date 20261028 --run 3 --attempt 1
+    publish.py tag      --kind release|drill-broken --fedora 44 --date 20261028 --run 3 --attempt 1
+    publish.py broken   --base <local image>   (the drill-broken image's Containerfile, on stdout)
     publish.py same     --digest <d> --image-id <id> --authfile <f>
     publish.py refused  --digest <d> --authfile <f>
     publish.py sign     --cosign <cosign> --tag <t> --digest <d>
@@ -54,6 +55,38 @@ def fixed_tag(t: str) -> str:
     return tag(*parts)
 
 
+# Owner directive 4 (2026-12-11): a publish of kind drill-broken pushes one signed image whose
+# required health check always fails, for the N150 update drill's case BROKEN; its tag starts
+# with BROKEN_PREFIX, so it can never be taken for a release. Never made into an install stick.
+# Record: docs/build-records/2026-12-18-n150-update-drill-menu.md
+KINDS = ("release", "drill-broken")
+BROKEN_PREFIX = "drill-broken-"
+LOCAL_IMAGE = re.compile(r"[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9._-]*\Z")
+
+
+def kind_tag(kind: str, t: str) -> str:
+    """The tag a publish of `kind` pushes for the fixed tag t."""
+    if kind not in KINDS:
+        raise ValueError("not a kind of publish: %r (one of %s)" % (kind, ", ".join(KINDS)))
+    return (BROKEN_PREFIX if kind == "drill-broken" else "") + fixed_tag(t)
+
+
+def published_tag(t: str) -> str:
+    """A fixed tag, or a drill-broken one; ValueError otherwise."""
+    if t.startswith(BROKEN_PREFIX):
+        return BROKEN_PREFIX + fixed_tag(t[len(BROKEN_PREFIX):])
+    return fixed_tag(t)
+
+
+def broken_containerfile(base: str) -> str:
+    """The deliberately broken image: the built one plus a required check that always fails,
+    as the CI drill's case 1 makes it (vm_drill.containerfile_broken)."""
+    if not LOCAL_IMAGE.match(base):
+        raise ValueError("not a local image name: %r" % base)
+    import vm_drill   # here, not at the top: only the build job's broken step needs the drill's module
+    return vm_drill.containerfile_broken(base)
+
+
 def rerun_refusal(attempt: str):
     """None on a run's first attempt; else why it stops."""
     if attempt == "1":
@@ -90,7 +123,7 @@ def read_argv(digest: str, ref: str, authfile) -> list:
 
 
 def sign_argv(cosign: str, release_tag: str, digest: str) -> list:
-    return sp.sign_argv(cosign, "env://COSIGN_PRIVATE_KEY", IMAGE_REPO + ":" + fixed_tag(release_tag),
+    return sp.sign_argv(cosign, "env://COSIGN_PRIVATE_KEY", IMAGE_REPO + ":" + published_tag(release_tag),
                         digest_ref(digest), http=False)
 
 
@@ -134,8 +167,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("tag")
+    p.add_argument("--kind", required=True, choices=KINDS)
     for a in ("--fedora", "--date", "--run", "--attempt"):
         p.add_argument(a, required=True)
+    p = sub.add_parser("broken")
+    p.add_argument("--base", required=True)
     p = sub.add_parser("same")
     for a in ("--digest", "--image-id", "--authfile"):
         p.add_argument(a, required=True)
@@ -155,10 +191,13 @@ def main(argv=None) -> int:
         refusal = rerun_refusal(args.attempt)
         if refusal:
             sys.exit(refusal)
-        print(tag(args.fedora, args.date, args.run))
+        print(kind_tag(args.kind, tag(args.fedora, args.date, args.run)))
+        return 0
+    if args.cmd == "broken":
+        sys.stdout.write(broken_containerfile(args.base))
         return 0
     if args.cmd == "sign":
-        r = subprocess.run(sign_argv(args.cosign, fixed_tag(args.tag), args.digest), env=sign_env(os.environ),
+        r = subprocess.run(sign_argv(args.cosign, published_tag(args.tag), args.digest), env=sign_env(os.environ),
                            capture_output=True, text=True)
         if r.returncode:
             sys.exit("publish: cosign failed (exit %d):\n%s" % (r.returncode, (r.stdout + r.stderr).strip()))
@@ -180,7 +219,7 @@ def main(argv=None) -> int:
     if args.cmd == "refused":
         return read_as_node(args.digest, digest_ref(args.digest), args.authfile, sp.NO_SIGNATURE)
     return (read_as_node(args.digest, digest_ref(args.digest), args.authfile, None)
-            | read_as_node(args.digest, IMAGE_REPO + ":" + fixed_tag(args.tag), args.authfile, None))
+            | read_as_node(args.digest, IMAGE_REPO + ":" + published_tag(args.tag), args.authfile, None))
 
 
 if __name__ == "__main__":

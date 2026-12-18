@@ -1,0 +1,6 @@
+$ scripts/quality/safe-run.sh python3 -m unittest image.tests.test_vm_drill  (repair 2 red, at the red commit)
+FAIL: test_the_states_after_exit_are_read_with_a_command_that_answers_for_a_stopped_unit (image.tests.test_vm_drill.UpdateDrillMenu.test_the_states_after_exit_are_read_with_a_command_that_answers_for_a_stopped_unit)
+AssertionError: Lists differ: ['', 'active'] != ['inactive', 'active']
+Ran 271 tests in 30.387s
+FAILED (failures=1)
+exit: 1

@@ -1,0 +1,37 @@
+$ python3 -m unittest discover -s image/tests -p 'test_update_drill.py' -v
+test_broken_only_switches_and_reboots (test_update_drill.Cases.test_broken_only_switches_and_reboots) ... ok
+test_broken_takes_only_a_drill_broken_image_and_the_others_never_do (test_update_drill.Cases.test_broken_takes_only_a_drill_broken_image_and_the_others_never_do) ... ok
+test_cut_apply_holds_finalize_in_run_with_the_cue_then_reboots (test_update_drill.Cases.test_cut_apply_holds_finalize_in_run_with_the_cue_then_reboots) ... ok
+test_cut_boot_arms_the_first_boot_hold_then_reboots (test_update_drill.Cases.test_cut_boot_arms_the_first_boot_hold_then_reboots) ... ok
+test_fail_apply_makes_finalize_fail_then_reboots (test_update_drill.Cases.test_fail_apply_makes_finalize_fail_then_reboots) ... ok
+test_off_the_list_nothing (test_update_drill.Cases.test_off_the_list_nothing) ... ok
+test_the_case_list_is_fixed (test_update_drill.Cases.test_the_case_list_is_fixed) ... ok
+test_main_hold_exits_0_whatever_goes_wrong (test_update_drill.Hold.test_main_hold_exits_0_whatever_goes_wrong) ... ok
+test_no_flag_releases_at_once (test_update_drill.Hold.test_no_flag_releases_at_once) ... ok
+test_the_boot_after_the_cut_releases_and_says_power_came_back (test_update_drill.Hold.test_the_boot_after_the_cut_releases_and_says_power_came_back) ... ok
+test_the_held_boot_cues_records_itself_and_gives_up_after_the_wait (test_update_drill.Hold.test_the_held_boot_cues_records_itself_and_gives_up_after_the_wait) ... ok
+test_the_held_boot_stops_waiting_when_the_flag_goes (test_update_drill.Hold.test_the_held_boot_stops_waiting_when_the_flag_goes) ... ok
+test_the_held_boot_writes_its_id_into_the_flag_before_cueing (test_update_drill.Hold.test_the_held_boot_writes_its_id_into_the_flag_before_cueing) ... ok
+test_a_plain_tag_names_the_projects_image (test_update_drill.ImageRef.test_a_plain_tag_names_the_projects_image) ... ok
+test_anything_that_could_leave_the_repository_is_refused (test_update_drill.ImageRef.test_anything_that_could_leave_the_repository_is_refused) ... ok
+test_the_longest_tag_is_128_characters (test_update_drill.ImageRef.test_the_longest_tag_is_128_characters) ... ok
+test_a_refused_name_says_so_and_stays (test_update_drill.Menu.test_a_refused_name_says_so_and_stays) ... ok
+test_after_done_or_left_nothing_more_happens (test_update_drill.Menu.test_after_done_or_left_nothing_more_happens) ... ok
+test_broken_with_an_ordinary_name_is_refused_at_the_name (test_update_drill.Menu.test_broken_with_an_ordinary_name_is_refused_at_the_name) ... ok
+test_each_step_asks_for_its_own_word (test_update_drill.Menu.test_each_step_asks_for_its_own_word) ... ok
+test_enter_alone_and_any_other_word_do_nothing (test_update_drill.Menu.test_enter_alone_and_any_other_word_do_nothing) ... ok
+test_exit_leaves_from_every_step_with_nothing_done (test_update_drill.Menu.test_exit_leaves_from_every_step_with_nothing_done) ... ok
+test_surrounding_spaces_and_the_newline_are_ignored (test_update_drill.Menu.test_surrounding_spaces_and_the_newline_are_ignored) ... ok
+test_the_whole_path_ends_in_the_cases_actions (test_update_drill.Menu.test_the_whole_path_ends_in_the_cases_actions) ... ok
+test_names_the_cause_and_the_three_images (test_update_drill.Report.test_names_the_cause_and_the_three_images) ... ok
+test_says_when_it_cannot_tell (test_update_drill.Report.test_says_when_it_cannot_tell) ... ok
+test_a_write_that_fails_stops_before_the_reboot (test_update_drill.Runner.test_a_write_that_fails_stops_before_the_reboot) ... ok
+test_an_action_off_the_list_is_refused (test_update_drill.Runner.test_an_action_off_the_list_is_refused) ... ok
+test_runs_in_order_and_writes_files (test_update_drill.Runner.test_runs_in_order_and_writes_files) ... ok
+test_stops_at_the_first_failure_and_names_it (test_update_drill.Runner.test_stops_at_the_first_failure_and_names_it) ... ok
+test_the_default_list_is_exactly_the_three_files (test_update_drill.Runner.test_the_default_list_is_exactly_the_three_files) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 0.012s
+
+OK

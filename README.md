@@ -51,6 +51,15 @@ Once a week the node runs the control plane's own smoke run against itself
 page and API answer probed by its marker, as CI's smoke run probes the built
 daemon, from the same list; a failed run leaves its unit failed, with the
 failing check in the journal (the hub does not show it yet).
+For stage 1's update drill on the N150, typing `DRILL` on the claim screen
+opens a drill menu on the node's own screen
+([runbook](docs/runbooks/n150-update-drill.md)): four fixed cases (a power cut
+while an update is applied, a power cut during a new release's first boot, an
+update that fails to apply, a deliberately broken release that must roll back
+by itself), each needing typed words, then showing the cause the node recorded
+and the releases it runs; CI's VM drill runs the failed-apply case through
+that menu, and a publish can make the signed broken release the last case
+needs. The owner has not run it on the N150 yet.
 Its Bitcoin, Lightning and backup steps come with later updates.
 Nothing here is ready to run on a node. The
 [platform and architecture plan](docs/architecture/platform-plan.md) says how

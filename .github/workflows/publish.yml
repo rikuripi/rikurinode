@@ -19,6 +19,15 @@ name: Publish the OS image
 
 on:
   workflow_dispatch:
+    inputs:
+      # Owner directive 4 (2026-12-11): drill-broken publishes, signed, one deliberately broken
+      # image (a required check that always fails) as drill-broken-<tag>, for the N150's update
+      # drill (docs/runbooks/n150-update-drill.md); no install stick is made from it.
+      kind:
+        description: "release, or drill-broken (the update drill's deliberately broken image)"
+        type: choice
+        options: [release, drill-broken]
+        default: release
 
 permissions: {}
 
@@ -58,8 +67,10 @@ jobs:
           persist-credentials: false
       - name: Name this publish (a re-run is refused; it would move the fixed tag)
         id: tag
+        env:
+          KIND: ${{ inputs.kind }}
         run: |
-          tag="$(python3 -I image/drill/publish.py tag --fedora "$FEDORA_RELEASE" --date "$(date -u +%Y%m%d)" \
+          tag="$(python3 -I image/drill/publish.py tag --kind "$KIND" --fedora "$FEDORA_RELEASE" --date "$(date -u +%Y%m%d)" \
             --run "$GITHUB_RUN_NUMBER" --attempt "$GITHUB_RUN_ATTEMPT")"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "### Publishing $PUBLISHED:$tag from $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -109,6 +120,17 @@ jobs:
           path: ${{ runner.temp }}/drill-evidence
           if-no-files-found: warn
           retention-days: 90
+      - name: Make the update drill's deliberately broken image from the drilled one (drill-broken only)
+        if: inputs.kind == 'drill-broken'
+        run: |
+          mkdir "$RUNNER_TEMP/broken"
+          python3 -I image/drill/publish.py broken --base "$IMAGE" > "$RUNNER_TEMP/broken/Containerfile"
+          sudo podman build --pull=never --tag "$IMAGE" -f "$RUNNER_TEMP/broken/Containerfile" "$RUNNER_TEMP/broken"
+          [ "$(sudo podman image inspect --format '{{index .Labels "rikuri.drill"}}' "$IMAGE")" = broken ] \
+            || { echo "the drill-broken image lacks its label" >&2; exit 1; }
+          sudo podman image inspect --format '{{.Id}}' "$IMAGE" > "$RUNNER_TEMP/built-id"
+          echo "- made the deliberately broken image (a required check that always fails) from the drilled one" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Push it under its fixed tag (unsigned until the sign job)
         id: push
         env:
@@ -200,7 +222,8 @@ jobs:
   iso:
     name: Build the USB installer from the signed digest, with no credential
     needs: [build, sign, anonymous]
-    if: github.ref == 'refs/heads/main'
+    # Never a stick of the update drill's deliberately broken image.
+    if: github.ref == 'refs/heads/main' && inputs.kind == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

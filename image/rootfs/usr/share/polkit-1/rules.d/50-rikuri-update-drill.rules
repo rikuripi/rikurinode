@@ -1,0 +1,13 @@
+// Rikuri Node (owner directive 4, 2026-12-11): the control plane's user, and
+// only it, may start the update drill's unit, and do nothing else with it or
+// any other unit. The unit itself reads every word of the drill from the
+// node's own keyboard. Polkit's defaults stay in force for everything else.
+// Record: docs/build-records/2026-12-18-n150-update-drill-menu.md
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+            action.lookup("unit") == "rikuri-update-drill.service" &&
+            action.lookup("verb") == "start" &&
+            subject.user == "rikuri-control") {
+        return polkit.Result.YES;
+    }
+});

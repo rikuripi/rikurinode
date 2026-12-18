@@ -11,6 +11,7 @@ Record: docs/build-records/2026-10-28-publish-signed-image.md
 """
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
@@ -171,6 +172,63 @@ def reads(ref):
 
 def is_cosign(a):
     return a[1:2] == ["sign"]
+
+
+class DrillBroken(unittest.TestCase):
+    """Owner directive 4 (2026-12-11): a publish may make one signed, deliberately broken
+    image for the N150's update drill (case BROKEN), named drill-broken-<fixed tag>, so it
+    can never be taken for a release (docs/build-records/2026-12-18-n150-update-drill-menu.md)."""
+
+    def test_the_kind_names_the_tag(self):
+        self.assertEqual(pb.kind_tag("release", "44.20261028.3"), "44.20261028.3")
+        self.assertEqual(pb.kind_tag("drill-broken", "44.20261028.3"), "drill-broken-44.20261028.3")
+        for kind in ("", "broken", "Drill-Broken", "release "):
+            with self.subTest(kind=kind):
+                with self.assertRaises(ValueError):
+                    pb.kind_tag(kind, "44.20261028.3")
+        # Either kind names only a fixed tag (hand mutant kind-unchecked-tag).
+        for kind in pb.KINDS:
+            for t in ("x", "44.20261028", "drill-broken-44.20261028.3"):
+                with self.subTest(kind=kind, t=t):
+                    with self.assertRaises(ValueError):
+                        pb.kind_tag(kind, t)
+
+    def test_a_published_tag_is_a_fixed_tag_or_a_drill_broken_one(self):
+        for t in ("44.20261028.3", "drill-broken-44.20261028.3"):
+            self.assertEqual(pb.published_tag(t), t)
+        for t in ("drill-broken-", "drill-broken-x", "drill-44.20261028.3", "drill-broken-drill-broken-44.20261028.3",
+                  "xdrill-broken-44.20261028.3", "DRILL-BROKEN-44.20261028.3", "drill-broken-44.20261028.3\n"):
+            with self.subTest(t=t):
+                with self.assertRaises(ValueError):
+                    pb.published_tag(t)
+
+    def test_the_broken_image_fails_its_required_check_and_says_so(self):
+        text = pb.broken_containerfile("localhost/rikuri-os:publish")
+        self.assertTrue(text.startswith("FROM localhost/rikuri-os:publish\n"))
+        self.assertIn("/etc/greenboot/check/required.d/99-drill-fail.sh", text)
+        self.assertIn("exit 1", text)
+        self.assertIn("LABEL rikuri.drill=broken\n", text)
+        for base in ("", "localhost/rikuri-os:publish\nRUN rm -rf /", "a b", "$(true)"):
+            with self.subTest(base=base):
+                with self.assertRaises(ValueError):
+                    pb.broken_containerfile(base)
+
+    def test_main_names_signs_and_reads_a_drill_broken_tag(self):
+        broken = "drill-broken-" + TAG
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            self.assertEqual(pb.main(["tag", "--kind", "drill-broken", "--fedora", "44", "--date", "20261028",
+                                      "--run", "3", "--attempt", "1"]), 0)
+        self.assertEqual(out.getvalue(), broken + "\n")
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            pb.main(["tag", "--fedora", "44", "--date", "20261028", "--run", "3", "--attempt", "1"])
+        self.assertIn("--sign-container-identity=" + sp.IMAGE_REPO + ":" + broken,
+                      pb.sign_argv("/c", broken, DIGEST))
+        fake = Fake()
+        with mock.patch.object(pb.subprocess, "run", fake), mock.patch.dict(os.environ, {"PATH": "/usr/bin"},
+                                                                             clear=True), mock.patch("sys.stdout"):
+            self.assertEqual(pb.main(["accepted", "--digest", DIGEST, "--tag", broken]), 0)
+        self.assertEqual(fake.reads(), ["docker://" + REF, "docker://" + sp.IMAGE_REPO + ":" + broken])
 
 
 class Main(unittest.TestCase):

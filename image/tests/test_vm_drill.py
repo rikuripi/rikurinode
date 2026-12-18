@@ -966,7 +966,13 @@ class Verdict(unittest.TestCase):
             # docs/build-records/2026-11-20-boot-cause-rollback-rule.md:
             "the new image counted from its first boot", "case 1b, power cuts in a new image's trial",
             # docs/build-records/2026-11-24-no-shell-login.md:
-            "no shell login by default"})
+            "no shell login by default",
+            # docs/build-records/2026-12-18-n150-update-drill-menu.md (the update drill's menu):
+            "the update drill's menu opens when DRILL is typed at tty1",
+            "the update drill's FAIL-APPLY from the menu: never applied, cause clean",
+            "the update drill's menu shows the recorded cause and the booted image",
+            # repair 1 (verifier r1 I1):
+            "the update drill's EXIT brings the claim screen back"})
 
     def test_all_passed_and_no_error_is_zero(self):
         self.assertEqual(d.verdict(self.ALL, None), 0)
@@ -1083,10 +1089,19 @@ class StartVm(unittest.TestCase):
         self.assertIn("path=" + console, ",".join(qemus[0]))
         self.assertNotIn("con0", " ".join(qemus[1]))
         self.assertIn("file:" + os.path.join(self.work, "serial-2.log"), qemus[1])
-        # QEMU runs as root: the console is handed to the drill's own user, the first start only
+        # QEMU runs as root: the console is handed to the drill's own user, the first start only;
+        # each start's monitor socket too (the update drill's key presses; changed with the
+        # 2026-12-18 update drill's record: start_vm now also hands over that socket)
         chowns = [(argv, sudo) for argv, sudo in drill.calls if argv[0] == "chown"]
-        self.assertEqual(chowns, [(["chown", str(os.getuid()), console], True)])
+        qmp1, qmp2 = (os.path.join(self.work, "qmp-%d.sock" % n) for n in (1, 2))
+        self.assertEqual(chowns, [(["chown", str(os.getuid()), qmp1], True),
+                                  (["chown", str(os.getuid()), console], True),
+                                  (["chown", str(os.getuid()), qmp2], True)])
+        self.assertIn("unix:%s,server=on,wait=off" % qmp1, qemus[0])
+        self.assertIn("unix:%s,server=on,wait=off" % qmp2, qemus[1])
+        self.assertEqual(drill.qmp, qmp2)
         self.assertLess(drill.calls.index((qemus[0], True)), drill.calls.index(chowns[0]))
+        self.assertLess(drill.calls.index((qemus[0], True)), drill.calls.index(chowns[1]))
 
 
 class StartTpm(unittest.TestCase):
@@ -3876,6 +3891,173 @@ class JournalSearch(unittest.TestCase):
                 self.assertEqual(source.count(line), 1)
                 mutated = source.replace(line, line + fallback)
                 self.assertNotEqual(self.bindings(mutated, name), [self.BOUND_ONCE[name]])
+
+
+class UpdateDrillMenu(unittest.TestCase):
+    """The N150 update drill's menu driven in the VM as the owner would at the node:
+    keys pressed on the VM's keyboard (QMP send-key), so they reach tty1, not the
+    serial port; the screen read from /dev/vcs1
+    (docs/build-records/2026-12-18-n150-update-drill-menu.md)."""
+
+    def test_the_vm_takes_key_presses_only_on_a_monitor_socket_of_the_runs_own(self):
+        argv = d.qemu_argv(disk="/w/disk.raw", vars_fd="/w/vars.fd", serial_log="/w/serial.log",
+                           port=2222, pidfile="/w/qemu.pid", qmp="/w/qmp-3.sock")
+        self.assertEqual(argv[argv.index("-qmp") + 1], "unix:/w/qmp-3.sock,server=on,wait=off")
+        self.assertEqual(argv.count("-qmp"), 1)
+        self.assertNotIn("-monitor", argv)
+        plain = d.qemu_argv(disk="/w/disk.raw", vars_fd="/w/vars.fd", serial_log="/w/serial.log",
+                            port=2222, pidfile="/w/qemu.pid")
+        self.assertNotIn("-qmp", plain)
+        self.assertEqual(argv[argv.index("-display") + 1], "none")
+
+    def test_each_character_is_one_key_press(self):
+        self.assertEqual(d.qmp_keys("DRILL\n"), [["shift", "d"], ["shift", "r"], ["shift", "i"], ["shift", "l"],
+                                                 ["shift", "l"], ["ret"]])
+        self.assertEqual(d.qmp_keys("FAIL-APPLY"), [["shift", "f"], ["shift", "a"], ["shift", "i"],
+                                                    ["shift", "l"], ["minus"], ["shift", "a"], ["shift", "p"],
+                                                    ["shift", "p"], ["shift", "l"], ["shift", "y"]])
+        self.assertEqual(d.qmp_keys("44.20261029.1"), [["4"], ["4"], ["dot"], ["2"], ["0"], ["2"], ["6"], ["1"],
+                                                       ["0"], ["2"], ["9"], ["dot"], ["1"]])
+        self.assertEqual(d.qmp_keys("a_z 0"), [["a"], ["shift", "minus"], ["z"], ["spc"], ["0"]])
+
+    def test_a_character_with_no_key_is_refused_never_dropped(self):
+        for text in ("drill:", "é", "a/b", "\t"):
+            with self.subTest(text=text):
+                with self.assertRaises(d.DrillFailure):
+                    d.qmp_keys(text)
+
+    def test_the_send_key_command(self):
+        self.assertEqual(d.qmp_send_key(["shift", "d"]),
+                         {"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "shift"},
+                                                                         {"type": "qcode", "data": "d"}]}})
+
+    SCREEN = ("  Why the node last restarted: clean".ljust(80)
+              + "  booted:   ghcr.io/rikuripi/rikurinode:44.1 (sha256:aaaaaaaaaaaa)".ljust(80)
+              + "  staged:   none".ljust(80) + "  rollback: none".ljust(80)
+              + "  UPDATE DRILL (stage 1). Type one word and press Enter:".ljust(80))
+
+    def test_the_menu_reports_the_cause_and_the_booted_image(self):
+        self.assertTrue(d.drill_reports(self.SCREEN, "clean", DIGEST))
+        self.assertFalse(d.drill_reports(self.SCREEN, "power-cut", DIGEST))
+        self.assertFalse(d.drill_reports(self.SCREEN, "clean", "sha256:" + "b" * 64))
+        self.assertFalse(d.drill_reports(self.SCREEN.replace("UPDATE DRILL", "UPDATE"), "clean", DIGEST))
+        self.assertFalse(d.drill_reports(self.SCREEN.replace("booted:  ", "staged:  "), "clean", DIGEST))
+        self.assertFalse(d.drill_reports("", "clean", DIGEST))
+        self.assertFalse(d.drill_reports(self.SCREEN, "clean", None))
+        # The cause is a whole word: a longer one that starts with it is another cause.
+        self.assertFalse(d.drill_reports(self.SCREEN.replace("restarted: clean", "restarted: cleanup"),
+                                         "clean", DIGEST))
+        # An unknown digest never matches a screen that shows none.
+        self.assertFalse(d.drill_reports(self.SCREEN.replace("(sha256:aaaaaaaaaaaa)", "()"), "clean", None))
+
+    def test_press_speaks_qmp_and_stops_on_a_refusal_or_a_closed_monitor(self):
+        work = tempfile.mkdtemp(prefix="drill-qmp-", dir=os.environ.get("TMPDIR"))
+        self.addCleanup(shutil.rmtree, work)
+        drill = d.Drill("localhost/rikuri-os:ci", work, work)
+        drill.qmp, drill.key_pause = os.path.join(work, "q.sock"), 0
+
+        def serve(answer):
+            """A stand-in QEMU monitor: its greeting, then answer(command) for each line; what it got."""
+            got = []
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            if os.path.exists(drill.qmp):
+                os.unlink(drill.qmp)
+            srv.bind(drill.qmp)
+            srv.listen(1)
+
+            def run():
+                conn, _ = srv.accept()
+                try:
+                    with conn, conn.makefile("r") as lines:
+                        conn.sendall(b'{"QMP": {"version": {}}}\n')
+                        for line in lines:
+                            command = json.loads(line)
+                            got.append(command)
+                            reply = answer(command)
+                            if reply is None:
+                                return
+                            conn.sendall((reply + "\n").encode())
+                finally:
+                    srv.close()
+            t = threading.Thread(target=run)
+            t.start()
+            return got, t
+
+        got, t = serve(lambda c: '{"event": "X"}\n{"return": {}}')
+        drill.press("Dr\n")
+        t.join(5)
+        self.assertEqual(got, [{"execute": "qmp_capabilities"}, d.qmp_send_key(["shift", "d"]),
+                               d.qmp_send_key(["r"]), d.qmp_send_key(["ret"])])
+        got, t = serve(lambda c: '{"return": {}}' if c["execute"] == "qmp_capabilities"
+                       else '{"error": {"class": "GenericError", "desc": "no"}}')
+        with self.assertRaisesRegex(d.DrillFailure, "QEMU refused send-key"):
+            drill.press("D")
+        t.join(5)
+        got, t = serve(lambda c: None)
+        with self.assertRaisesRegex(d.DrillFailure, "monitor closed"):
+            drill.press("D")
+        t.join(5)
+        with self.assertRaises(d.DrillFailure):
+            drill.press("D:")   # refused before any connection
+
+    # Repair 1 (verifier r1 I1): the unit's TTYVTDisallocate clears tty1 when the menu
+    # ends and the claim screen draws again at once, so "Left the drill" is never left
+    # on the screen; leaving is proven by what the owner then sees and by systemd and
+    # the journal (docs/build-records/2026-12-18-n150-update-drill-menu.md).
+    CLAIM = ("Rikuri Node".ljust(80) + "  This node has an owner. Sign in on the setup page".ljust(80))
+    LEFT = "[  99.1] rikuri01 update-drill[2117]: update-drill: left the drill; nothing changed"
+
+    def test_leaving_the_menu_is_the_claim_screen_back_and_the_drill_logged_and_stopped(self):
+        self.assertTrue(d.drill_left(self.CLAIM, "inactive", "active", self.LEFT))
+        # The menu still on the screen, or no claim screen drawn.
+        self.assertFalse(d.drill_left(self.SCREEN + self.CLAIM, "inactive", "active", self.LEFT))
+        self.assertFalse(d.drill_left("", "inactive", "active", self.LEFT))
+        # The drill's unit still running, or failed; the claim screen not running.
+        self.assertFalse(d.drill_left(self.CLAIM, "active", "active", self.LEFT))
+        self.assertFalse(d.drill_left(self.CLAIM, "failed", "active", self.LEFT))
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "inactive", self.LEFT))
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "activating", self.LEFT))
+        # The drill never said it left with nothing changed (it stopped, or said nothing).
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "active", ""))
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "active",
+                                      "update-drill: the keyboard closed; nothing more done"))
+        # Whitespace around systemctl's answer is not a different state.
+        self.assertTrue(d.drill_left(self.CLAIM, "inactive\n", "active\n", self.LEFT))
+
+    def test_the_states_after_exit_are_read_with_a_command_that_answers_for_a_stopped_unit(self):
+        # Repair 2: CI's run at 9a48459 read the stopped drill unit's state as "" because
+        # `systemctl is-active` exits 3 for an inactive unit and Drill.vm answers None for
+        # any non-zero exit. The stand-in answers as the VM's systemctl does.
+        work = tempfile.mkdtemp(prefix="drill-exit-", dir=os.environ.get("TMPDIR"))
+        self.addCleanup(shutil.rmtree, work)
+        drill = d.Drill("localhost/rikuri-os:ci", work, work)
+        states = {"rikuri-update-drill.service": "inactive", "rikuri-claim-screen.service": "active"}
+
+        def vm(command, check=True, timeout=300, stdin=None):
+            if command == d.TTY1_TEXT:
+                return self.CLAIM
+            if command.startswith("journalctl "):
+                return self.LEFT + "\n" if "-u rikuri-update-drill.service" in command else ""
+            words = command.split()
+            if words[:2] == ["systemctl", "is-active"]:
+                state = states[words[-1]]
+                return state + "\n" if state == "active" else None   # exit 3 otherwise
+            if words[:4] == ["systemctl", "show", "-p", "ActiveState"] and "--value" in words:
+                return states[words[-1]] + "\n"
+            return None
+        drill.vm = vm
+        seen = drill.exit_seen()
+        self.assertEqual([s.strip() for s in seen[1:3]], ["inactive", "active"])
+        self.assertTrue(d.drill_left(*seen))
+        states["rikuri-update-drill.service"] = "failed"
+        self.assertFalse(d.drill_left(*drill.exit_seen()))
+
+    def test_the_menus_checks_are_expected(self):
+        for case in ("the update drill's menu opens when DRILL is typed at tty1",
+                     "the update drill's FAIL-APPLY from the menu: never applied, cause clean",
+                     "the update drill's menu shows the recorded cause and the booted image",
+                     "the update drill's EXIT brings the claim screen back"):
+            self.assertIn(case, d.EXPECTED)
 
 
 if __name__ == "__main__":
