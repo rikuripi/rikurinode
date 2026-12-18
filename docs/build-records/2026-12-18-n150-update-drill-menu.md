@@ -5,7 +5,7 @@
 | **Date** | 2026-12-18 |
 | **Author / session** | builder (Claude, Hermes conductor, unattended) |
 | **Branch** | `drill/n150-update-menu` (worktree `/home/hermes/wt/rikurinode-update-drill-menu`) |
-| **Commits** | (fill at close-out) |
+| **Commits** | `cd238b8`, `762152c` (part 1); `63518d4`, `147734a`, `ca3d4b3`, `9265aa2` (part 2); `051e3dc` (part 3); `e65a864`, `5bc296a` (part 4); `7ed2678`, `1573fd0` and this record (mutant repairs, evidence) |
 | **Status** | PR open (draft): parts 1 to 4 built; CI's VM drill run and the verifier pending |
 | **Change type** | feature (drill tooling) + runbook |
 
@@ -277,7 +277,21 @@ asked the owner to choose A, B or C. The owner chose A.
   now expects each start's QMP socket handed to the runner's user (start_vm
   does one more chown per start); the console's chown and its order after
   QEMU are still asserted, and the new chowns too.
-- **Hand mutants** (`part2b-3-mutants.sh`, `10-mutants-part2b-3.out`).
+- **Hand mutants** (`part2b-3-mutants.sh`, `10-mutants-part2b-3.out`; re-runs
+  in `part4-mutants.sh`/`13-mutants-part4.out` and `part4b-mutants.sh`/
+  `14-mutants-part4b.out`): 14 mutants of the QMP argument, the key map and
+  `drill_reports`, and the expected set: 12 caught at once; `report-cause-prefix`
+  (the cause not checked as a whole word) and `report-none-digest` (an unknown
+  digest matching an empty one) survived, and two assertions were added for
+  them: both caught on the re-run. `Drill.press`, the QMP client, got a test
+  against a stand-in monitor on a real Unix socket (the exchange, a refusal, a
+  closed monitor, a character with no key); its mutants: error ignored,
+  closed monitor ignored, no `qmp_capabilities`: 3 of 3 caught. Two were not
+  run, with reasons: skipping QEMU's greeting is equivalent (the reply loop
+  skips every line without `return` or `error`, the greeting included);
+  returning on the first line of any kind leaves replies unread but cannot
+  reorder keys (QMP runs commands in order), and a stand-in cannot see it
+  without timing.
 - **The runbook** `docs/runbooks/n150-update-drill.md`: one section per case,
   each with what to type, when to pull the power and the expected two lines.
   Only `FAIL-APPLY` is proven through the menu by CI; the runbook says which
@@ -316,3 +330,26 @@ asked the owner to choose A, B or C. The owner chose A.
   push) and its ID record. `Ran 78 tests`, OK.
 - **Not yet proven:** a publish run of kind `drill-broken` (the owner starts
   publishes; this change runs none).
+- **Hand mutants** (`part4-mutants.sh`, `13-mutants-part4.out`;
+  `part4b-mutants.sh`, `14-mutants-part4b.out`): `publish.py` 12 mutants (the
+  kind check, the prefix, the tag check, `published_tag`, the base name check
+  and its anchor, `--kind` required, sign and read with the drill-broken tag):
+  11 caught at once; `kind-unchecked-tag` (a kind naming an unchecked tag)
+  survived, a test was added, caught on the re-run. `publish.yml` 6 mutants
+  against the shape tests (the `iso` condition dropped, the input inlined in
+  a script, the broken step always on, its ID not recorded, the repository
+  as its context, a second input): 6 of 6 caught.
+
+### The local gate
+
+- `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` at `7ed2678` plus the
+  mutant-result commit (no code change between) on this server (no live
+  node): **all 11 steps passed**, exit 0; the advisory-audit step warned that
+  it had no token to read the last run (it never fails the gate)
+  (`15-full-gate.out`, the step lines and every test summary). CI's
+  `Full gate (Ubuntu)` remains the reference run.
+
+## Time used
+
+Two conductor sessions on 2026-12-18 (the first built parts 1 and 2's Rust;
+the second, about 40 minutes, the rest).
