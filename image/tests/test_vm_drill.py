@@ -970,7 +970,9 @@ class Verdict(unittest.TestCase):
             # docs/build-records/2026-12-18-n150-update-drill-menu.md (the update drill's menu):
             "the update drill's menu opens when DRILL is typed at tty1",
             "the update drill's FAIL-APPLY from the menu: never applied, cause clean",
-            "the update drill's menu shows the recorded cause and the booted image"})
+            "the update drill's menu shows the recorded cause and the booted image",
+            # repair 1 (verifier r1 I1):
+            "the update drill's EXIT brings the claim screen back"})
 
     def test_all_passed_and_no_error_is_zero(self):
         self.assertEqual(d.verdict(self.ALL, None), 0)
@@ -3998,10 +4000,35 @@ class UpdateDrillMenu(unittest.TestCase):
         with self.assertRaises(d.DrillFailure):
             drill.press("D:")   # refused before any connection
 
+    # Repair 1 (verifier r1 I1): the unit's TTYVTDisallocate clears tty1 when the menu
+    # ends and the claim screen draws again at once, so "Left the drill" is never left
+    # on the screen; leaving is proven by what the owner then sees and by systemd and
+    # the journal (docs/build-records/2026-12-18-n150-update-drill-menu.md).
+    CLAIM = ("Rikuri Node".ljust(80) + "  This node has an owner. Sign in on the setup page".ljust(80))
+    LEFT = "[  99.1] rikuri01 update-drill[2117]: update-drill: left the drill; nothing changed"
+
+    def test_leaving_the_menu_is_the_claim_screen_back_and_the_drill_logged_and_stopped(self):
+        self.assertTrue(d.drill_left(self.CLAIM, "inactive", "active", self.LEFT))
+        # The menu still on the screen, or no claim screen drawn.
+        self.assertFalse(d.drill_left(self.SCREEN + self.CLAIM, "inactive", "active", self.LEFT))
+        self.assertFalse(d.drill_left("", "inactive", "active", self.LEFT))
+        # The drill's unit still running, or failed; the claim screen not running.
+        self.assertFalse(d.drill_left(self.CLAIM, "active", "active", self.LEFT))
+        self.assertFalse(d.drill_left(self.CLAIM, "failed", "active", self.LEFT))
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "inactive", self.LEFT))
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "activating", self.LEFT))
+        # The drill never said it left with nothing changed (it stopped, or said nothing).
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "active", ""))
+        self.assertFalse(d.drill_left(self.CLAIM, "inactive", "active",
+                                      "update-drill: the keyboard closed; nothing more done"))
+        # Whitespace around systemctl's answer is not a different state.
+        self.assertTrue(d.drill_left(self.CLAIM, "inactive\n", "active\n", self.LEFT))
+
     def test_the_menus_checks_are_expected(self):
         for case in ("the update drill's menu opens when DRILL is typed at tty1",
                      "the update drill's FAIL-APPLY from the menu: never applied, cause clean",
-                     "the update drill's menu shows the recorded cause and the booted image"):
+                     "the update drill's menu shows the recorded cause and the booted image",
+                     "the update drill's EXIT brings the claim screen back"):
             self.assertIn(case, d.EXPECTED)
 
 

@@ -455,6 +455,11 @@ def drill_reports(screen: str, cause: str, digest) -> bool:
             and re.search(r"booted: \S+ \(%s\)" % re.escape(digest[:19]), text) is not None)
 
 
+def drill_left(screen: str, drill_state: str, claim_state: str, journal: str) -> bool:
+    """Red stub (repair 1): refuses every answer until the check is written."""
+    return False
+
+
 def ssh_argv(key: str, port: int, command: str) -> list:
     # The VM is the one this run just started, reached on loopback; its host
     # key is new every run, so there is nothing to pin it against.
