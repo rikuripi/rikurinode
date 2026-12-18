@@ -1,0 +1,11 @@
+baseline (vm drill): green
+left-no-claim-text: CAUGHT
+left-menu-allowed: CAUGHT
+left-drill-any-state: CAUGHT
+left-drill-no-strip: CAUGHT
+left-claim-any-state: CAUGHT
+left-claim-no-strip: CAUGHT
+left-no-journal: CAUGHT
+left-loose-journal: CAUGHT
+left-or: CAUGHT
+exit-not-expected: CAUGHT

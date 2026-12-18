@@ -456,8 +456,15 @@ def drill_reports(screen: str, cause: str, digest) -> bool:
 
 
 def drill_left(screen: str, drill_state: str, claim_state: str, journal: str) -> bool:
-    """Red stub (repair 1): refuses every answer until the check is written."""
-    return False
+    """The owner left the update drill with EXIT: tty1 shows the claim screen again and not
+    the menu, the drill's unit has stopped without failing, the claim screen's unit runs,
+    and update-drill logged that it left with nothing changed. The unit's TTYVTDisallocate
+    clears tty1 as the menu ends, so the menu's own goodbye is not left on the screen
+    (repair 1, verifier r1 I1)."""
+    text = " ".join((screen or "").split())
+    return ("Rikuri Node" in text and "UPDATE DRILL" not in text
+            and drill_state.strip() == "inactive" and claim_state.strip() == "active"
+            and "update-drill: left the drill; nothing changed" in (journal or ""))
 
 
 def ssh_argv(key: str, port: int, command: str) -> list:
@@ -1312,7 +1319,8 @@ EXPECTED = frozenset({"first boot", "no shell login by default",
                       # docs/build-records/2026-12-18-n150-update-drill-menu.md:
                       "the update drill's menu opens when DRILL is typed at tty1",
                       "the update drill's FAIL-APPLY from the menu: never applied, cause clean",
-                      "the update drill's menu shows the recorded cause and the booted image"})
+                      "the update drill's menu shows the recorded cause and the booted image",
+                      "the update drill's EXIT brings the claim screen back"})
 
 
 def verdict(results, error) -> int:
@@ -2612,7 +2620,24 @@ class Drill:
         self.check("the update drill's menu shows the recorded cause and the booted image",
                    drill_reports(shown, "clean", digest), " ".join(shown.split())[:300])
         self.press("EXIT\n")
-        self.tty1_shows("Left the drill", "the menu to leave")
+        seen = ["", "", "", ""]
+
+        def left():
+            seen[:] = [self.vm(TTY1_TEXT, check=False) or "",
+                       self.vm("systemctl is-active rikuri-update-drill.service", check=False) or "",
+                       self.vm("systemctl is-active rikuri-claim-screen.service", check=False) or "",
+                       self.journal("-b -u rikuri-update-drill.service")]
+            return drill_left(*seen)
+        try:
+            wait_until(left, timeout=120, interval=self.screen_pause, what="the claim screen after EXIT")
+            ok = True
+        except DrillFailure:
+            ok = False
+        self.keep("12-update-drill-exit.out", "\n".join(seen))
+        self.check("the update drill's EXIT brings the claim screen back", ok,
+                   "tty1: %s; drill unit: %s; claim screen: %s; journal: %s"
+                   % (" ".join(seen[0].split())[:120], seen[1].strip(), seen[2].strip(),
+                      " ".join(seen[3].split())[-160:]))
 
     def post_mortem(self) -> None:
         """What the VM can still say after a failure: every boot's greenboot and check lines."""
