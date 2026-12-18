@@ -15,10 +15,12 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use rikuri_control::console::{self, ClaimLoop, Input, JoinLink, JoinView, Next, Shown};
+    use rikuri_control::console::{
+        self, ClaimLoop, Fingerprint, Input, JoinLink, JoinView, Next, Shown, render, wants_drill,
+    };
     use rikuri_control::join_desk::{self, JoinDesk, Screen};
     use rikuri_control::state::StateDir;
-    use rikuri_control::{boot, claim, household, key_lost, owner};
+    use rikuri_control::{boot, claim, household, identity, key_lost, owner};
 
     use super::common::Scratch;
 
@@ -104,6 +106,100 @@ mod tests {
         None
     }
 
+    /// The update drill's start, for screens that never reach it: a test
+    /// that does reach it fails on this answer.
+    fn no_drill() -> Result<(), String> {
+        Err("this test never starts the drill".to_owned())
+    }
+
+    static DRILL_STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn counted_drill() -> Result<(), String> {
+        DRILL_STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn refused_drill() -> Result<(), String> {
+        Err("systemd did not start rikuri-update-drill.service: AccessDenied".to_owned())
+    }
+
+    // ---- DRILL (owner directive 4, 2026-12-11) ------------------------------
+    // One test reaches counted_drill, so its count is this test's alone.
+
+    #[test]
+    fn drill_starts_the_unit_once_and_arms_nothing() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let mut screen = ClaimLoop::new(dir.clone(), tx, clock, counted_drill);
+        let before = DRILL_STARTS.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(screen.step(line(" drill \n")), Next::Draw);
+        assert!(
+            matches!(screen.shown(), Shown::DrillStarted),
+            "{:?}",
+            screen.shown()
+        );
+        assert_eq!(DRILL_STARTS.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+        assert!(!dir.exists(claim::FILE), "DRILL armed a claim code");
+        assert!(!screen.linked());
+        // Other words near it are Enter, as before: they arm a code and
+        // start nothing.
+        for typed in ["DRILLS", "D RILL", "drill now", "\n"] {
+            screen.step(line(typed));
+            assert!(
+                matches!(screen.shown(), Shown::Code(_)),
+                "{typed:?}: {:?}",
+                screen.shown()
+            );
+        }
+        assert_eq!(DRILL_STARTS.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+        let text = render(None, &Fingerprint::NotYet, &Shown::DrillStarted);
+        assert!(text.contains("The update drill is starting on this screen"), "{text}");
+    }
+
+    #[test]
+    fn a_refused_drill_says_why() {
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let mut screen = ClaimLoop::new(dir.clone(), tx, clock, refused_drill);
+        screen.step(line("DRILL"));
+        let Shown::DrillProblem(why) = screen.shown() else {
+            panic!("{:?}", screen.shown())
+        };
+        assert!(why.contains("AccessDenied"), "{why}");
+        let text = render(None, &Fingerprint::NotYet, screen.shown());
+        assert!(text.contains("could not be started"), "{text}");
+        assert!(text.contains("AccessDenied"), "{text}");
+        assert!(!dir.exists(claim::FILE));
+    }
+
+    #[test]
+    fn drill_while_joining_or_with_the_identity_lost_starts_nothing() {
+        // Joining: the line ends the join, as any line does.
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let mut screen = ClaimLoop::new(dir.clone(), tx, clock, no_drill);
+        screen.step(line("JOIN"));
+        assert!(matches!(screen.shown(), Shown::JoinProblem(_)));
+        screen.step(line("DRILL"));
+        assert!(
+            matches!(screen.shown(), Shown::Prompt),
+            "{:?}",
+            screen.shown()
+        );
+        // The identity lost: only NEW does anything.
+        assert!(wants_drill(&dir, "DRILL"));
+        identity::mark_lost(&dir, "ca-key.der").unwrap();
+        assert!(!wants_drill(&dir, "DRILL"));
+        // The node key lost: only LEAVE does anything.
+        let scratch = Scratch::new();
+        let dir = StateDir::open(&scratch.0).unwrap();
+        key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
+        assert!(!wants_drill(&dir, "DRILL"));
+    }
+
     fn next(rx: &mpsc::Receiver<Input>) -> Input {
         rx.recv_timeout(Duration::from_secs(5))
             .expect("no input within 5 s")
@@ -119,7 +215,7 @@ mod tests {
         let dir = StateDir::open(&scratch.0).unwrap();
         let (desk, _runtime) = daemon(&dir);
         let (tx, rx) = mpsc::channel();
-        let mut screen = ClaimLoop::new(dir.clone(), tx, clock);
+        let mut screen = ClaimLoop::new(dir.clone(), tx, clock, no_drill);
         assert!(matches!(screen.shown(), Shown::Prompt));
         assert_eq!(screen.step(line("join\n")), Next::Draw);
         assert!(screen.linked());
@@ -217,7 +313,7 @@ mod tests {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
         let (tx, _rx) = mpsc::channel();
-        let mut screen = ClaimLoop::new(dir.clone(), tx, clock);
+        let mut screen = ClaimLoop::new(dir.clone(), tx, clock, no_drill);
         screen.step(line(" Join \n"));
         assert!(!screen.linked());
         let Shown::JoinProblem(why) = screen.shown() else {
@@ -245,7 +341,7 @@ mod tests {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
         let (tx, _rx) = mpsc::channel();
-        let mut screen = ClaimLoop::new(dir.clone(), tx, no_clock);
+        let mut screen = ClaimLoop::new(dir.clone(), tx, no_clock, no_drill);
         screen.step(line("\n"));
         let Shown::Problem(why) = screen.shown() else {
             panic!("{:?}", screen.shown())
@@ -262,7 +358,7 @@ mod tests {
         dir.write(household::FILE, b"{}").unwrap();
         key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
         let (tx, _rx) = mpsc::channel();
-        let mut screen = ClaimLoop::new(dir.clone(), tx, clock);
+        let mut screen = ClaimLoop::new(dir.clone(), tx, clock, no_drill);
         assert!(matches!(screen.shown(), Shown::NodeKeyLost(_)));
         screen.step(line("LEAVE\n"));
         assert!(
@@ -294,7 +390,7 @@ mod tests {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
         let (tx, _rx) = mpsc::channel();
-        let mut screen = ClaimLoop::new(dir, tx, clock);
+        let mut screen = ClaimLoop::new(dir, tx, clock, no_drill);
         assert_eq!(screen.step(Input::End), Next::End);
         assert_eq!(
             screen.step(Input::ReadError("tty gone".to_owned())),
@@ -467,7 +563,7 @@ mod tests {
             let dir = StateDir::open(&scratch.0).unwrap();
             let (_desk, _runtime) = daemon(&dir);
             let (tx, rx) = mpsc::channel();
-            let mut screen = ClaimLoop::new(dir.clone(), tx, clock);
+            let mut screen = ClaimLoop::new(dir.clone(), tx, clock, no_drill);
             screen.step(line("JOIN\n"));
             let Input::Desk(id, code) = next(&rx) else {
                 panic!("no desk line")

@@ -395,6 +395,12 @@ fn smoke_with(config: Result<Config, ConfigError>) -> ExitCode {
 /// Clears the console and puts the cursor at its top left.
 const CLEAR: &str = "\x1b[H\x1b[2J";
 
+/// `DRILL` on the claim screen: asks systemd over the system bus to start
+/// the update drill's unit (owner directive 4).
+fn start_drill() -> Result<(), String> {
+    rikuri_control::hostname::start_update_drill_now(Path::new(rikuri_control::hostname::BUS_SOCKET))
+}
+
 /// The claim screen: draws the node's address, the CA fingerprint and the
 /// claim state, then waits for a line. Enter (any line) arms a new claim code
 /// on an unclaimed node, or a new sign-in pass on a claimed one (#186 H7), and
@@ -420,7 +426,7 @@ fn claim_screen() -> ExitCode {
     let (tx, rx) = std::sync::mpsc::channel::<console::Input>();
     let keys = tx.clone();
     std::thread::spawn(move || console::read_keys(std::io::stdin().lock(), &keys));
-    let mut screen = console::ClaimLoop::new(dir, tx, status::unix_now);
+    let mut screen = console::ClaimLoop::new(dir, tx, status::unix_now, start_drill);
     loop {
         let drawn = console::render(
             console::lan_address(),

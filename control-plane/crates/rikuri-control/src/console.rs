@@ -55,6 +55,13 @@ pub enum Shown {
     /// `JOIN` was typed but the join desk could not be asked, or it went
     /// away; why, in full.
     JoinProblem(String),
+    /// `DRILL` was typed and systemd accepted the start of the update drill
+    /// (owner directive 4): its menu takes this console, and this screen
+    /// comes back when it ends.
+    DrillStarted,
+    /// `DRILL` was typed but the update drill could not be started; why, in
+    /// full.
+    DrillProblem(String),
 }
 
 /// The screen while joining.
@@ -87,6 +94,24 @@ pub fn wants_join(dir: &StateDir, typed: &str) -> bool {
         && !identity_lost(dir)
         && node_key_lost(dir).is_none()
         && !owner::exists(dir)
+}
+
+/// Whether a typed line asks for the update drill (owner directive 4,
+/// 2026-12-11): `DRILL` (any case, spaces around it aside) while the node's
+/// identity and node key are whole. It only starts the drill's root unit;
+/// every word of the drill itself is read by that unit from this keyboard.
+pub fn wants_drill(dir: &StateDir, typed: &str) -> bool {
+    let _ = (dir, typed);
+    false // RED STUB
+}
+
+/// What the screen shows after `DRILL`: the drill's unit was started, or why
+/// it was not.
+pub fn on_drill(started: Result<(), String>) -> Shown {
+    match started {
+        Ok(()) => Shown::DrillStarted,
+        Err(e) => Shown::DrillProblem(e),
+    }
 }
 
 /// What the screen shows after one line from the join desk. A check or an
@@ -188,14 +213,18 @@ pub struct ClaimLoop {
     generation: u64,
     tx: std::sync::mpsc::Sender<Input>,
     clock: fn() -> Option<u64>,
+    drill: fn() -> Result<(), String>,
 }
 
 impl ClaimLoop {
-    /// `tx` is where a join link's reader sends the desk's lines.
+    /// `tx` is where a join link's reader sends the desk's lines; `drill`
+    /// starts the update drill's unit (the binary's asks systemd over the
+    /// bus).
     pub fn new(
         dir: StateDir,
         tx: std::sync::mpsc::Sender<Input>,
         clock: fn() -> Option<u64>,
+        drill: fn() -> Result<(), String>,
     ) -> Self {
         let shown = initial(&dir);
         ClaimLoop {
@@ -205,6 +234,7 @@ impl ClaimLoop {
             generation: 0,
             tx,
             clock,
+            drill,
         }
     }
 
@@ -266,6 +296,10 @@ impl ClaimLoop {
     fn on_line(&mut self, line: &str) {
         let joining =
             self.link.is_some() || matches!(self.shown, Shown::Join(_) | Shown::JoinProblem(_));
+        if !joining && wants_drill(&self.dir, line) {
+            self.shown = on_drill((self.drill)());
+            return;
+        }
         if !joining && !wants_join(&self.dir, line) {
             self.shown = match (self.clock)() {
                 Some(now) => self::line(&self.dir, line, now),
@@ -627,6 +661,14 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
         Shown::JoinProblem(why) => {
             s.push_str("  This node could not start joining your household. Press Enter to\n");
             s.push_str("  go back; type JOIN to try again.\n");
+            let _ = writeln!(s, "  {why}");
+        }
+        Shown::DrillStarted => {
+            s.push_str("  The update drill is starting on this screen. When you leave it,\n");
+            s.push_str("  this screen comes back.\n");
+        }
+        Shown::DrillProblem(why) => {
+            s.push_str("  The update drill could not be started. Type DRILL to try again.\n");
             let _ = writeln!(s, "  {why}");
         }
     }

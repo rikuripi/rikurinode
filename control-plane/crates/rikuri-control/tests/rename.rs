@@ -45,6 +45,59 @@ async fn through(answer: Answer, limit: Duration) -> (Result<(), BusError>, Seen
 
 const LIMIT: Duration = Duration::from_secs(5);
 
+// ---- the update drill's start (owner directive 4, 2026-12-11) --------------
+
+/// `start_update_drill_now` as the claim screen calls it: on a thread of its
+/// own, with no runtime, against a stand-in answering `answer`.
+async fn drill_through(answer: Answer, exists: bool) -> (Result<(), String>, Seen) {
+    let scratch = Scratch::new();
+    let bus = Bus::start(bus_socket(&scratch), hostname_file(&scratch), answer);
+    let path = if exists {
+        bus.path.clone()
+    } else {
+        scratch.0.join("no-bus")
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        std::thread::spawn(move || hostname::start_update_drill_now(&path))
+            .join()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(
+        std::fs::read_to_string(hostname_file(&scratch)).is_err(),
+        "the drill's start renamed the node"
+    );
+    (result, bus.seen())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn drill_starts_the_one_unit_as_this_processs_user() {
+    let (result, seen) = drill_through(Answer::ReturnOnly, true).await;
+    result.unwrap();
+    assert_eq!(seen.auth, [hostname::auth_line(hostname::own_uid().unwrap())]);
+    assert_eq!(
+        seen.messages,
+        [
+            hostname::hello(hostname::HELLO_SERIAL),
+            hostname::start_update_drill_call(hostname::CALL_SERIAL)
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_or_unreachable_drill_start_says_why() {
+    let (result, _) = drill_through(Answer::Error(ACCESS_DENIED), true).await;
+    let why = result.unwrap_err();
+    assert!(why.contains("systemd did not start rikuri-update-drill.service"), "{why}");
+    let (result, _) = drill_through(Answer::Error(INVALID_ARGS), true).await;
+    assert!(result.unwrap_err().contains(INVALID_ARGS));
+    let (result, seen) = drill_through(Answer::ReturnOnly, false).await;
+    let why = result.unwrap_err();
+    assert!(why.contains("systemd did not start rikuri-update-drill.service"), "{why}");
+    assert!(seen.messages.is_empty());
+}
+
 #[tokio::test]
 async fn a_rename_authenticates_says_hello_and_makes_the_one_call() {
     let (result, seen, file) = through(Answer::Renamed, LIMIT).await;

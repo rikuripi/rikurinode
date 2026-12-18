@@ -1,0 +1,27 @@
+$ cargo test --locked -p rikuri-control --lib hostname::tests::start_update_drill  (red stubs: wants_drill false, start_update_drill_call empty)
+test hostname::tests::start_update_drill_is_byte_for_byte_and_names_only_the_drill_unit ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 394 filtered out; finished in 0.00s
+$ cargo test --locked -p rikuri-control --test console_join
+test tests::after_joining_the_screen_says_so_with_or_without_the_name ... ok
+test tests::a_leftover_that_cannot_be_removed_is_the_error_returned ... ok
+test tests::drill_while_joining_or_with_the_identity_lost_starts_nothing ... FAILED
+test tests::after_leave_nothing_typed_joins_or_arms_until_the_daemon_started_over ... ok
+test tests::only_a_six_digit_check_is_shown_in_two_groups ... ok
+test tests::drill_starts_the_unit_once_and_arms_nothing ... FAILED
+test tests::the_desk_reader_tags_each_line_then_says_how_the_link_ended_and_stops ... ok
+test tests::the_end_of_the_keys_ends_the_screen_and_a_read_error_fails_it ... ok
+test tests::a_refused_drill_says_why ... FAILED
+test tests::only_the_open_links_lines_are_shown_and_enter_stops_joining ... ok
+test tests::the_name_not_taken_is_a_line_of_its_own_with_the_name_and_why ... ok
+test tests::the_name_not_taken_reaches_the_join_screen_with_its_reason ... ok
+test tests::the_key_reader_sends_each_line_then_how_the_keys_ended_and_stops ... ok
+test tests::join_with_no_daemon_says_why_and_enter_then_arms_nothing ... ok
+test tests::with_no_daemon_the_link_fails_and_says_why ... ok
+test tests::with_the_clock_unreadable_enter_arms_nothing_and_says_why ... ok
+test tests::the_join_closed_after_an_install_keeps_saying_the_node_joined ... ok
+test tests::the_screen_gets_a_code_holds_it_and_withdraws_it_by_letting_go ... ok
+test result: FAILED. 15 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+$ cargo test --locked -p rikuri-control --test rename drill
+test drill_starts_the_one_unit_as_this_processs_user ... FAILED
+test a_refused_or_unreachable_drill_start_says_why ... FAILED
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 22 filtered out; finished in 20.01s
