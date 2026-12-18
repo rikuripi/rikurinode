@@ -116,6 +116,14 @@ class Cases(unittest.TestCase):
             self.assertEqual(m.plan(case, REF + "t1"), [], case)
         self.assertEqual(m.plan("CUT-APPLY", "quay.io/x/y:1"), [])
         self.assertEqual(m.plan("CUT-APPLY", REF + "a/b"), [])
+        # Another repository whose name starts with the project's, or another separator.
+        for ref in ("ghcr.io/rikuripi/rikurinodeX:t1", "ghcr.io/rikuripi/rikurinode-x:t1",
+                    "ghcr.io/rikuripi/rikurinode@t1", "ghcr.io/rikuripi/rikurinodet1"):
+            self.assertEqual(m.plan("CUT-APPLY", ref), [], ref)
+            ran = []
+            self.assertIn("not on the drill's list",
+                          m.execute([("run", ("bootc", "switch", ref))], lambda argv: ran.append(argv) or (0, "")))
+            self.assertEqual(ran, [])
 
 
 class Menu(unittest.TestCase):
@@ -136,7 +144,7 @@ class Menu(unittest.TestCase):
 
     def test_enter_alone_and_any_other_word_do_nothing(self):
         for state in (m.START, ("name", "CUT-APPLY"), ("confirm", "CUT-APPLY", REF + "t1")):
-            for line in ("", "\n", "y", "yes", "start", "Start", "START START", "DRILL", "1"):
+            for line in ("", "\n", "y", "yes", "start", "Start", "START START", "DRILL", "1", "exit", "Exit"):
                 if state == ("name", "CUT-APPLY") and m.image_ref(line):
                     continue
                 out = m.step(state, line)
@@ -167,9 +175,9 @@ class Menu(unittest.TestCase):
 
     def test_after_done_or_left_nothing_more_happens(self):
         for state in (m.DONE, m.LEFT):
-            out = m.step(state, "START")
-            self.assertEqual(out.state, state)
-            self.assertIsNone(out.actions)
+            for line in ("START", "EXIT", "CUT-APPLY"):
+                out = m.step(state, line)
+                self.assertEqual(out, m.Step(state, "", None))
 
 
 class Runner(unittest.TestCase):
@@ -180,7 +188,8 @@ class Runner(unittest.TestCase):
         path = os.path.join(self.dir, "a", "b.conf")
         ran = []
         err = m.execute([("run", ("bootc", "switch", REF + "t1")), ("write", path, "x\n"),
-                         ("run", ("systemctl", "reboot"))], lambda argv: ran.append(argv) or (0, ""))
+                         ("run", ("systemctl", "reboot"))], lambda argv: ran.append(argv) or (0, ""),
+                        writes={path: ("x\n",)})
         self.assertIsNone(err)
         self.assertEqual(ran, [("bootc", "switch", REF + "t1"), ("systemctl", "reboot")])
         with open(path, encoding="utf-8") as f:
@@ -202,8 +211,9 @@ class Runner(unittest.TestCase):
         with open(blocker, "w", encoding="utf-8"):
             pass
         ran = []
-        err = m.execute([("write", os.path.join(blocker, "x.conf"), "x"), ("run", ("systemctl", "reboot"))],
-                        lambda argv: ran.append(argv) or (0, ""))
+        target = os.path.join(blocker, "x.conf")
+        err = m.execute([("write", target, "x"), ("run", ("systemctl", "reboot"))],
+                        lambda argv: ran.append(argv) or (0, ""), writes={target: ("x",)})
         self.assertEqual(ran, [])
         self.assertIn("x.conf", err)
 
@@ -216,7 +226,18 @@ class Runner(unittest.TestCase):
         self.assertIn("not on the drill's list", err)
         err = m.execute([("write", "/etc/passwd", "x")], lambda argv: ran.append(argv) or (0, ""))
         self.assertIn("not on the drill's list", err)
+        # A listed path with text off its list, and an off-list action after good ones: nothing runs.
+        err = m.execute([("write", m.FINALIZE_DROPIN, "[Service]\nExecStop=/bin/sh\n")],
+                        lambda argv: ran.append(argv) or (0, ""))
+        self.assertIn("not on the drill's list", err)
+        err = m.execute([("run", ("systemctl", "daemon-reload")), ("run", ("bootc", "switch", "quay.io/x/y:1"))],
+                        lambda argv: ran.append(argv) or (0, ""))
+        self.assertIn("not on the drill's list", err)
         self.assertEqual(ran, [])
+
+    def test_the_default_list_is_exactly_the_three_files(self):
+        self.assertEqual(m.WRITES, {m.FINALIZE_DROPIN: (m.FINALIZE_HOLDS, m.FINALIZE_FAILS),
+                                    m.HOLD_FLAG: ("",), m.HOLD_DROPIN: (m.GREENBOOT_HOLDS,)})
 
 
 class Hold(unittest.TestCase):
@@ -275,9 +296,12 @@ class Hold(unittest.TestCase):
         self.touch(self.flag)
         seen = []
         clock = iter([0, 10_000])
-        m.hold(self.flag, self.dropin, "b1", now=lambda: next(clock), sleep=lambda s: None, wait_s=600,
-               cue=lambda c: seen.append(open(self.flag, encoding="utf-8").read()
-                                         if os.path.exists(self.flag) else None))
+
+        def cue(_):
+            if os.path.exists(self.flag):
+                with open(self.flag, encoding="utf-8") as f:
+                    seen.append(f.read())
+        m.hold(self.flag, self.dropin, "b1", now=lambda: next(clock), sleep=lambda s: None, wait_s=600, cue=cue)
         self.assertEqual(seen[0], "b1\n")
 
     def test_main_hold_exits_0_whatever_goes_wrong(self):

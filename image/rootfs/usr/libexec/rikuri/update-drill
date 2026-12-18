@@ -1,55 +1,339 @@
 #!/usr/bin/python3 -I
-"""The N150's update drill (stage 1), run from the node's own screen: RED STUB.
+"""The N150's update drill (stage 1), run from the node's own screen and keyboard.
 
-Refuses everything; the tests in image/tests/test_update_drill.py fail on it.
+    update-drill menu     the drill menu on tty1 (rikuri-update-drill.service, root)
+    update-drill hold     greenboot's first-boot hold (ExecStartPre of a drop-in)
+    update-drill cue-cut  the "pull the power" cue during a held finalize (ExecStop)
+    update-drill show     the last boot's cause and bootc status's images
+
+Owner directive 4 (2026-12-11), option A: the owner types DRILL on the claim
+screen, which only starts this program's unit; every word after that (the
+case, the release name, START) is read here, by root, from the physical
+keyboard. A party that took over the control plane can at most show this menu
+on the monitor; nothing happens unless someone types at the node.
+
+The cases are a fixed list (CASES), each a fixed list of actions (plan):
+`bootc switch` to ghcr.io/rikuripi/rikurinode:<tag> (the node's signature
+policy refuses an unsigned image), a drop-in for one of the CI drill's holds
+(image/drill/vm_drill.py), `systemctl daemon-reload` and `systemctl reboot`.
+execute() refuses any action off that list, stops at the first failure and
+returns it for the screen and the journal; nothing is swallowed.
+
+The first-boot hold must outlive the reboot into the new image, so its flag is
+under /var and its drop-in under /etc (ostree carries /etc into the new
+deployment). It never fails greenboot's unit (a failed ExecStartPre would count
+against the new image): every error is logged and it exits 0. The held boot
+writes its boot id into the flag, cues the cut and waits; a later boot finds
+another id, so the power came back: it removes the flag and the drop-in and the
+boot continues. If the power is never cut it gives up after HOLD_WAIT_S, says
+so, and removes both.
 Record: docs/build-records/2026-12-18-n150-update-drill-menu.md
 """
 from __future__ import annotations
 
 import collections
+import json
+import os
+import re
+import subprocess
 import sys
+import time
 
 REPO = "ghcr.io/rikuripi/rikurinode"
+# The OCI tag grammar: no "/", ":" or "@", so the name cannot leave REPO.
+TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,127}\Z")
+BROKEN_PREFIX = "drill-broken-"
+
 FINALIZE_DROPIN = "/run/systemd/system/ostree-finalize-staged.service.d/99-rikuri-drill.conf"
-FINALIZE_HOLDS = ""
-FINALIZE_FAILS = ""
+# As the CI drill's FINALIZE_HOLDS, with the cue first: finalize waits 240 s, then applies.
+FINALIZE_HOLDS = ("[Service]\nExecStop=\nExecStop=/usr/libexec/rikuri/update-drill cue-cut\n"
+                  "ExecStop=/usr/bin/sleep 240\nExecStop=/usr/bin/ostree admin finalize-staged\n")
+FINALIZE_FAILS = "[Service]\nExecStop=\nExecStop=/usr/bin/false\n"
 HOLD_FLAG = "/var/lib/rikuri-drill/hold-first-boot"
 HOLD_DROPIN = "/etc/systemd/system/greenboot-healthcheck.service.d/10-rikuri-drill-hold.conf"
-GREENBOOT_HOLDS = ""
-CASES: dict = {}
+GREENBOOT_HOLDS = "[Service]\nExecStartPre=/usr/libexec/rikuri/update-drill hold\n"
+HOLD_WAIT_S = 600
+# What execute() may write, and nothing else.
+WRITES = {FINALIZE_DROPIN: (FINALIZE_HOLDS, FINALIZE_FAILS), HOLD_FLAG: ("",), HOLD_DROPIN: (GREENBOOT_HOLDS,)}
+TTY = "/dev/tty1"
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
+THIS_BOOT = "/run/rikuri-boot-cause/this-boot.json"
+READ_MAX = 1 << 20
+BINARIES = {"bootc": "/usr/bin/bootc", "systemctl": "/usr/bin/systemctl"}
+
+RELOAD = ("run", ("systemctl", "daemon-reload"))
+REBOOT = ("run", ("systemctl", "reboot"))
+CASES = {
+    "CUT-APPLY": "a power cut while the update is applied (during the shutdown)",
+    "CUT-BOOT": "a power cut while the new image first boots",
+    "FAIL-APPLY": "an update that fails to apply",
+    "BROKEN": "a deliberately broken update that must roll back by itself",
+}
 START = "case"
 DONE = "done"
 LEFT = "left"
 Step = collections.namedtuple("Step", "state screen actions")
 
+MENU = ("\n  UPDATE DRILL (stage 1). Type one word and press Enter:\n\n"
+        + "".join("    %-11s %s\n" % (word, what) for word, what in CASES.items())
+        + "    %-11s leave the drill\n" % "EXIT")
 
-def image_ref(typed):
+
+def image_ref(typed: str):
+    """The project's image for a typed release name, or None."""
+    tag = typed.strip()
+    return REPO + ":" + tag if TAG.match(tag) else None
+
+
+def plan(case: str, ref: str) -> list:
+    """The case's fixed actions for ref, or [] when either is off the list."""
+    # image_ref(tag) == ref holds only when ref is REPO + ":" + a valid tag.
+    if case not in CASES or image_ref(ref[len(REPO) + 1:]) != ref:
+        return []
+    if (case == "BROKEN") != ref[len(REPO) + 1:].startswith(BROKEN_PREFIX):
+        return []
+    switch = ("run", ("bootc", "switch", ref))
+    if case == "CUT-APPLY":
+        return [switch, ("write", FINALIZE_DROPIN, FINALIZE_HOLDS), RELOAD, REBOOT]
+    if case == "CUT-BOOT":
+        return [switch, ("write", HOLD_FLAG, ""), ("write", HOLD_DROPIN, GREENBOOT_HOLDS), RELOAD, REBOOT]
+    if case == "FAIL-APPLY":
+        return [switch, ("write", FINALIZE_DROPIN, FINALIZE_FAILS), RELOAD, REBOOT]
+    return [switch, REBOOT]
+
+
+def step(state, line: str) -> Step:
+    """The menu's next state for one typed line; actions only after START."""
+    word = line.strip()
+    if state in (DONE, LEFT):
+        return Step(state, "", None)
+    if word == "EXIT":
+        return Step(LEFT, "\n  Left the drill. Nothing was changed.\n", None)
+    if state == START:
+        if word in CASES:
+            example = "drill-broken-1" if word == "BROKEN" else "2026-12-18.1"
+            return Step(("name", word), "\n  %s: %s.\n  Type the release name (for example %s) and press "
+                        "Enter, or EXIT.\n" % (word, CASES[word], example), None)
+        return Step(state, MENU, None)
+    if state[0] == "name":
+        case = state[1]
+        ref = image_ref(word)
+        if ref is None:
+            return Step(state, "\n  %r is not a release name. Type it again, or EXIT.\n" % word, None)
+        if not plan(case, ref):
+            rule = ("only a %s... image" % BROKEN_PREFIX if case == "BROKEN"
+                    else "any release but a %s... image" % BROKEN_PREFIX)
+            return Step(state, "\n  %s takes %s. Type another name, or EXIT.\n" % (case, rule), None)
+        return Step(("confirm", case, ref), "\n  %s with %s.\n  The node will switch to it and restart.\n"
+                    "  Type START and press Enter to begin, or EXIT.\n" % (case, ref), None)
+    if state[0] == "confirm" and word == "START":
+        return Step(DONE, "\n  Starting %s with %s.\n" % (state[1], state[2]), plan(state[1], state[2]))
+    return Step(state, "\n  Type START to begin, or EXIT.\n", None)
+
+
+def allowed(action, writes) -> bool:
+    if action[0] == "run" and len(action) == 2:
+        argv = tuple(action[1])
+        if argv in (RELOAD[1], REBOOT[1]):
+            return True
+        return len(argv) == 3 and argv[:2] == ("bootc", "switch") and image_ref(argv[2][len(REPO) + 1:]) == argv[2]
+    return action[0] == "write" and len(action) == 3 and action[2] in writes.get(action[1], ())
+
+
+def write_file(path: str, text: str) -> None:
+    """Write, fsync, rename, fsync the folder: a power cut follows some of these."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def execute(actions, runner, writes=None):
+    """Run the actions in order; None, or the first failure in words."""
+    writes = WRITES if writes is None else writes
+    for action in actions:
+        if not allowed(action, writes):
+            return "refused: %r is not on the drill's list" % (action,)
+    for action in actions:
+        if action[0] == "write":
+            try:
+                write_file(action[1], action[2])
+            except OSError as e:
+                return "writing %s failed: %s" % (action[1], e)
+            continue
+        code, said = runner(tuple(action[1]))
+        if code != 0:
+            return "%s failed (exit %s): %s" % (" ".join(action[1]), code, said.strip()[-800:])
     return None
 
 
-def plan(case, ref):
-    return []
+def run_command(argv):
+    path = BINARIES[argv[0]]
+    try:
+        p = subprocess.run([path, *argv[1:]], capture_output=True, text=True, errors="replace",
+                           timeout=1800, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
-def step(state, line):
-    return Step(state, "", None)
+def _read(path: str):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(READ_MAX)
+    except OSError:
+        return None
 
 
-def execute(actions, runner):
-    return "refused"
+def _remove(path: str) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
 
 
 def hold(flag, dropin, boot, cue, now, sleep, wait_s):
-    return "refused"
+    """Greenboot's first-boot hold; how it ended, in words."""
+    recorded = _read(flag)
+    if recorded is None:
+        return "no hold"
+    recorded = recorded.strip()
+    if recorded and recorded != boot:
+        _remove(flag)
+        _remove(dropin)
+        cue("\n  The power came back: the drill's hold is removed, the boot continues.\n")
+        return "power came back"
+    if not recorded:
+        write_file(flag, boot + "\n")
+    cue("\n  UPDATE DRILL: the new image's first boot is held.\n\n"
+        "  >>> PULL THE POWER CABLE NOW. <<<\n\n"
+        "  Wait ten seconds, put it back, and the node starts again.\n")
+    start = now()
+    while True:
+        if not os.path.exists(flag):
+            _remove(dropin)
+            return "released"
+        if now() - start >= wait_s:
+            _remove(flag)
+            _remove(dropin)
+            cue("\n  The power cut did not happen within %d minutes: the hold is removed and the "
+                "boot continues. Run the case again to repeat it.\n" % (wait_s // 60))
+            return "gave up"
+        sleep(1)
 
 
-def hold_main(hold=hold, log=print):
-    return 1
+def to_tty(text: str) -> None:
+    try:
+        with open(TTY, "w", encoding="utf-8") as t:
+            t.write(text.replace("\n", "\r\n"))
+    except OSError as e:
+        print("update-drill: cannot write to %s: %s" % (TTY, e), file=sys.stderr)
 
 
-def report(this_boot_text, status_text):
-    return []
+def log(text: str) -> None:
+    print("update-drill: " + text, file=sys.stderr, flush=True)
+
+
+def hold_main(hold=hold, log=log) -> int:
+    """ExecStartPre of greenboot's check: always 0, every error logged."""
+    try:
+        boot = (_read(BOOT_ID) or "").strip()
+        if not boot:
+            log("hold: the boot id cannot be read; holding nothing")
+            return 0
+        log("hold: " + hold(HOLD_FLAG, HOLD_DROPIN, boot, cue=to_tty, now=time.monotonic,
+                            sleep=time.sleep, wait_s=HOLD_WAIT_S))
+    except Exception as e:  # noqa: BLE001 (a failed ExecStartPre would count against the image)
+        log("hold failed, the boot continues: %r" % (e,))
+    return 0
+
+
+def _image(entry) -> str:
+    if not isinstance(entry, dict):
+        return "none"
+    image = entry.get("image")
+    if not isinstance(image, dict):
+        return "unknown"
+    inner = image.get("image")
+    name = inner.get("image") if isinstance(inner, dict) else None
+    digest = image.get("imageDigest")
+    if not isinstance(name, str):
+        return "unknown"
+    return "%s (%s)" % (name, digest[:19]) if isinstance(digest, str) else name
+
+
+def report(this_boot_text, status_text) -> list:
+    """The last boot's cause and bootc status's images, as screen lines."""
+    lines = []
+    try:
+        cause = json.loads(this_boot_text)["cause"]
+        if not isinstance(cause, str):
+            raise TypeError(cause)
+        lines.append("  Why the node last restarted: %s" % cause)
+    except (TypeError, ValueError, KeyError):
+        lines.append("  The node could not tell why it last restarted (no record for this boot).")
+    try:
+        status = json.loads(status_text)["status"]
+        lines += ["  booted:   " + _image(status.get("booted")),
+                  "  staged:   " + _image(status.get("staged")),
+                  "  rollback: " + _image(status.get("rollback"))]
+    except (TypeError, ValueError, KeyError, AttributeError):
+        lines.append("  bootc status could not be read.")
+    return lines
+
+
+def show() -> str:
+    code, said = run_command(("bootc", "status", "--format", "json"))
+    if code != 0:
+        log("bootc status failed (exit %s): %s" % (code, said.strip()[-400:]))
+    return "\n".join(report(_read(THIS_BOOT), said if code == 0 else None)) + "\n"
+
+
+def menu(lines, out) -> int:
+    out(show() + MENU)
+    state = START
+    for line in lines:
+        result = step(state, line)
+        state = result.state
+        out(result.screen)
+        if state == LEFT:
+            log("left the drill; nothing changed")
+            return 0
+        if state == DONE:
+            log("starting: %r" % (result.actions,))
+            err = execute(result.actions, run_command)
+            if err is None:
+                return 0
+            log(err)
+            out("\n  THE DRILL STOPPED: %s\n  Nothing more was done.\n%s" % (err, MENU))
+            state = START
+    log("the keyboard closed; nothing more done")
+    return 0
+
+
+def main(argv) -> int:
+    if argv == ["hold"]:
+        return hold_main()
+    if argv == ["cue-cut"]:
+        to_tty("\n  UPDATE DRILL: the update is being applied.\n\n  >>> PULL THE POWER CABLE NOW. <<<\n")
+        return 0
+    if argv == ["show"]:
+        sys.stdout.write(show())
+        return 0
+    if argv == ["menu"]:
+        return menu(sys.stdin, lambda s: (sys.stdout.write(s.replace("\n", "\r\n")), sys.stdout.flush()))
+    print("usage: update-drill menu|hold|cue-cut|show", file=sys.stderr)
+    return 64
 
 
 if __name__ == "__main__":
-    sys.exit(1)
+    sys.exit(main(sys.argv[1:]))

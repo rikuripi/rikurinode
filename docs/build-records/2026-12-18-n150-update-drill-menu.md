@@ -119,4 +119,45 @@ asked the owner to choose A, B or C. The owner chose A.
 
 ## Evidence log
 
-(Entries added as each part is built.)
+### Part 1: the drill program's logic
+
+- **Red** (commit `cd238b8`): `image/tests/test_update_drill.py` on a stub
+  that refuses everything: `Ran 30 tests`, `FAILED (failures=24, errors=1)`;
+  the rest of `image/tests` passed
+  (`evidence/2026-12-18-n150-update-drill-menu/01-red.out`).
+- **Test changes after the red commit, with their reasons:**
+  - `test_runs_in_order_and_writes_files` and
+    `test_a_write_that_fails_stops_before_the_reboot` now pass their temporary
+    path as `writes=`: the red versions expected `execute()` to write any path,
+    which contradicts the same suite's rule that it writes only the three drill
+    files (`test_an_action_off_the_list_is_refused`). Neither assertion was
+    loosened.
+  - Added, from hand mutants that survived the first batch:
+    repositories that merely start with the project's name
+    (`ghcr.io/rikuripi/rikurinodeX:t1`, `…rikurinode-x:t1`, `…rikurinode@t1`)
+    are refused by `plan()` and `execute()`; `exit` and `Exit` do nothing (the
+    words are exact); after DONE or LEFT every input returns an empty step.
+    The redundant `startswith(REPO + ":")` checks were removed, since
+    `image_ref(tag) == ref` already implies them, which the new test pins.
+  - The hold test's cue reads the flag only while it exists (a
+    `ResourceWarning` and a crash on the second cue in my rewrite).
+- **Green:** `python3 -m unittest discover -s image/tests -p
+  'test_update_drill.py' -v`: `Ran 31 tests`, `OK` (`02-green.out`); the whole
+  of `image/tests`: OK; `repo_hygiene.py`: exit 0.
+- **Hand mutants** (`drill-mutants.sh`, the verifier skill's `mutate.sh`, one
+  mutant per line): 31 of 31 caught (`03-mutants.out`), covering the tag
+  grammar, the repository check, each case's action order, the menu's exact
+  words, the runner's list and failure paths, the hold's three endings and its
+  exit 0, and the report. **A harness pitfall found and fixed:** Python caches
+  the bytecode of a module loaded by `SourceFileLoader` in `__pycache__`,
+  keyed by the source's mtime and size, so a same-size mutant restored within
+  the same second ran stale code (a run after the batch still executed the
+  `digest[:12]` mutant). Separately, the first batch's baseline failed on a
+  bug in my rewritten test, so every mutant in it counted as caught and that
+  batch is discarded. The batch now runs with
+  `PYTHONDONTWRITEBYTECODE=1` after deleting the cached file, and the baseline
+  is checked green first.
+- **Not yet proven:** nothing of part 1 runs on a node yet: no unit starts the
+  program, no polkit rule, no `DRILL` on the claim screen (part 2); the real
+  `bootc`, `systemctl` and greenboot paths run only in the CI VM drill
+  (part 3).
