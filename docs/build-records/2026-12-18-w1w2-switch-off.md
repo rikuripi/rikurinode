@@ -32,6 +32,41 @@
 - The screen: no `JOIN` offer; `JOIN` typed shows the text and changes nothing; Enter goes back.
 - The modules are removed, not left unused (standing rule (a)); the code stays in git history for R11.
 
+## 1. Plan
+
+1. Red tests (`tests/single_node.rs`, commit `dc02338`): the four API paths, the two pages, both ALPNs at the handshake, and the screen's `JOIN`, each through the real listener or the real `ClaimLoop`.
+2. Remove W1 and W2 from the daemon (`main.rs`, `serve.rs`, `http.rs`, `console.rs`, `names.rs`, `tls.rs`, `boot.rs`, `access.rs`, `lib.rs`) and the modules and tests that only they used; add the refusals; drop `socket2` (its only user was the responder).
+3. The UI: remove `AddNode.svelte`, `Household.svelte`, their links, texts and generated types; Playwright's household cases.
+4. The image: the control plane's unit no longer starts after resolved; the CI VM drill's `rikuri.local` case now expects a claimed node to answer nothing at `rikuri.local` while resolved still runs; `check_image_root.py` and their tests.
+5. Docs in the same change: `install-node.md` §4, the plan's §8 rows (3, 3b, 4, W1, W2, R) and §11.11 answers, R7a's claim rows (red-team H1) and its password-change row (Q15), D30 to D32, T27 (the post-quantum question), T29 and T30 withdrawn.
+
+## 2. Build
+
+Commit `01da7f3` (the switch-off), then this record and the docs. Test code changed beyond the red tests, with reasons (AGENTS.md §5): the tests of removed modules removed with them (`console_join.rs`, `election.rs`, `front_door.rs`, `front_page.rs`, `host_loop.rs`, `hosting.rs`, `join*.rs`, `mdns.rs`, `peer_*.rs`, `responder.rs`); `console_join.rs`'s cases for the screen that survive (claim, `NEW`, drill, node key lost) moved to `console_loop.rs`, with only the assertions about the join changed (`Shown::JoinProblem` after `JOIN` became `Shown::NotOffered`; `screen.linked()`, a join-link accessor that no longer exists, dropped; two tests renamed for it: `drill_while_joining…` → `drill_after_join…`, `after_leave_nothing_typed_joins_or_arms…` → `after_leave_nothing_typed_arms…`); the join-desk link tests went with the desk; `route_policy.rs` loses the four household rows because those routes are no longer under the access policy (they refuse before it, `single_node.rs` asserts that); `tests/common/mod.rs` serves through `serve_tls` (no join desk); `single_node.rs` itself only follows `ClaimLoop::new`'s new signature (the join's channel argument is gone), no assertion changed; `ui/tests/owner.spec.ts` loses the Add-a-node and household page cases; `image/tests/test_vm_drill.py` and `test_check_image_root.py` follow the drill's new case and the unit's `After=`. No assertion of a surviving behaviour was loosened.
+
+## 3. Debug
+
+N/A: a feature removal, not a defect fix (the red tests prove the refusals that replace it).
+
+## 4. Verify
+
+- [x] Targeted and workspace tests (evidence log).
+- [x] A recorded run of the real daemon binary (evidence log).
+- [x] Hand mutants of the refusals (evidence log).
+- [ ] The local full gate (evidence log when run).
+- [ ] CI's `Full gate (Ubuntu)` and `image.yml`'s VM drill on the PR head: Not yet proven.
+- [ ] The independent verifier (the conductor runs it; high-risk): Not yet proven.
+
+## 5. Close Out
+
+The owner merges (high-risk). Revert: `git revert` of the merge commit brings the join and the election back as they were in `26ced35`.
+
+## Skipped items — visible, never silent
+
+- W3 (`rikuri.local` in the certificate, the node key, registry, messages, `key_lost.rs`, `LEAVE`): its own task, the owner's answer to question 17 notwithstanding. Until W3, the daemon still makes a node key and its lost-key mode stays.
+- Red-team H4 (connection cap) and H6 (smoke dechunk overflow): issues owed, not in this task.
+- R10's text still describes only the screen path for a password change; the split (Q15) lands in R10's build task.
+
 ## Evidence log
 
 ```
@@ -42,4 +77,48 @@ tests::the_join_and_household_api_refuse_as_not_offered: POST /api/household/joi
 tests::the_join_and_peer_protocols_are_refused_at_the_handshake: rikuri-join/1 was accepted: Ok(Some([114, 105, 107, ...]))
 tests::the_screen_offers_no_join_and_refuses_it_in_words: panicked at single_node.rs:124 (the first screen contains "JOIN")
 test result: FAILED. 0 passed; 4 failed
+
+Green, 01da7f3 (ui/dist rebuilt from this tree with RIKURI_UI_LOCAL=1 scripts/quality/ui.sh build), 2026-12-18:
+$ cargo fmt --all --check                                    -> no output, exit 0
+$ ../scripts/cargo.sh clippy --workspace --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.64s
+$ ../scripts/quality/safe-run.sh ../scripts/cargo.sh test --workspace --locked --offline   (user namespaces on)
+EXIT=0; 16 test binaries "test result: ok", none FAILED; among them:
+     Running tests/single_node.rs   test result: ok. 4 passed; 0 failed
+     Running tests/console_loop.rs  test result: ok. 7 passed; 0 failed
+
+Recorded run of the real daemon binary (target/debug/rikuri-control-plane at 01da7f3), scratch state,
+RIKURI_LISTEN=127.0.0.1:18443 RIKURI_HTTP_LISTEN=127.0.0.1:18080, CA fetched from the plain port, curl --cacert:
+== POST /api/household/join -> {"error":"Adding a second node is not offered in this version of Rikuri."} [404]
+== GET /api/household/join -> {"error":"Adding a second node is not offered in this version of Rikuri."} [404]
+== POST /api/household/join/answer -> {"error":"Adding a second node is not offered in this version of Rikuri."} [404]
+== GET /api/household -> {"error":"Adding a second node is not offered in this version of Rikuri."} [404]
+== DELETE /api/household -> {"error":"Adding a second node is not offered in this version of Rikuri."} [404]
+== GET /add-node -> HTTP/1.1 404 Not Found / content-type: text/plain; charset=utf-8 / Adding a second node is not offered in this version of Rikuri.
+== GET /household -> HTTP/1.1 404 Not Found / content-type: text/plain; charset=utf-8 / Adding a second node is not offered in this version of Rikuri.
+== Host: rikuri.local -> {"error":"host is not this node"} [421]
+== Origin: https://rikuri.local POST /api/session -> {"error":"origin is not this node"} [403]
+== ALPN rikuri-join/1 only:  tlsv1 alert no application protocol (SSL alert number 120); No ALPN negotiated
+== ALPN rikuri-peer-v1 only: tlsv1 alert no application protocol (SSL alert number 120); No ALPN negotiated
+== ALPN http/1.1: ALPN protocol: http/1.1; Verify return code: 0 (ok)
+== the setup page still answers: {"claimed":false,"claim":"armed","ca_fingerprint_sha256":"C3:78:...:05:13","names":["localhost","srv2208811.local"]} [200]
+== sockets the daemon holds: tcp 127.0.0.1:18443 and 127.0.0.1:18080 only (ss -tulpn, pid filter); udp :5353 lines in /proc/<pid>/net/udp: 0
+== daemon log lines naming rikuri.local, join, peer or heartbeat: 3: the node-identity line and the two refusals above (the refusals match on their `peer=loopback` field); none from a join desk, responder or heartbeat
+== the screen, JOIN typed (claim-screen on the same state folder):
+  Adding a second node is not offered in this version of Rikuri.
+state before: ca.crt.der ca.key.der claim.json claim.lock clock-floor heartbeat install.lock leave.lock node-key.der node-key.lock node.json server.crt.der server.json server.key.der
+state after:  (the same fourteen files)
+== daemon exit 0
+Script: $TMPDIR/w1w2-run.sh (not in git). Not exercised here: the image (CI's image.yml VM drill is the evidence for the unit and the drill's rikuri.local case).
+
+Hand mutants (mutate.sh, one at a time, file restored after each; the test command
+safe-run.sh cargo test -p rikuri-control --no-fail-fast, wrapped so only "test result: FAILED" counts as caught):
+ALPN offers rikuri-join/1 again (tls.rs)       CAUGHT  tests::the_join_and_peer_protocols_are_refused_at_the_handshake
+ALPN offers rikuri-peer-v1 again (tls.rs)      CAUGHT  tests::the_join_and_peer_protocols_are_refused_at_the_handshake
+API refusal 404 -> 401 (http.rs)               CAUGHT  tests::the_join_and_household_api_refuse_as_not_offered
+/api/household not refused (http.rs)           CAUGHT  tests::the_join_and_household_api_refuse_as_not_offered
+/add-node page not refused (http.rs)           CAUGHT  tests::the_add_node_and_household_pages_refuse_as_not_offered
+JOIN not recognised at the screen (console.rs) CAUGHT  console::tests::join_is_asked_by_the_word_alone, tests::drill_after_join_or_with_the_identity_lost_starts_nothing, tests::the_screen_offers_no_join_and_refuses_it_in_words
+refusal words changed (console.rs)             CAUGHT  console::tests::the_not_offered_screen_says_so_in_plain_words_that_fit and three single_node tests
+No compile errors among them (each mutant compiled; the strict wrapper records a compile error separately and none was recorded).
 ```
