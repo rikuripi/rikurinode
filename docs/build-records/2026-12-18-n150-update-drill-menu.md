@@ -428,6 +428,7 @@ asked the owner to choose A, B or C. The owner chose A.
   caught (`is-active` back, the two units swapped either way, the journal
   of another unit, no screen read).
 - **Repairs used:** 2 of 2. A further failure of this check is `BLOCKED`.
+- **Local gate** at `ad5275d`: all 11 steps passed, exit 0 (`21-full-gate-repair2.out`).
 - **Not yet proven:** the check in the real VM at the repaired head.
 
 ## Time used
