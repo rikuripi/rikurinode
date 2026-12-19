@@ -223,7 +223,8 @@ pub async fn serve_until_whole(
     mark_lost(&dir, &wrong).map_err(io::Error::other)?;
     let (done, mut finished) = tokio::sync::watch::channel(false);
     let server = listener.map(|listener| {
-        tokio::spawn(crate::serve_plain(listener, router(), async move {
+        let gate = crate::serve::Gate::new(crate::serve::Limits::NODE);
+        tokio::spawn(crate::serve_plain(listener, router(), gate, async move {
             let _ = finished.wait_for(|d| *d).await;
         }))
     });

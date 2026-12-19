@@ -48,4 +48,4 @@ pub mod trust;
 mod ui;
 
 pub use http::{App, Peer, api_router, guarded, plain_router};
-pub use serve::{serve_plain, serve_tls};
+pub use serve::{Gate, Limits, serve_plain, serve_tls};

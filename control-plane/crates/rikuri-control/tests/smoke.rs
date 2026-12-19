@@ -150,6 +150,7 @@ fn bent(node: &Node, listener: tokio::net::TcpListener, port: u16, bend: Bend) {
         listener,
         node.booted.identity.config.clone(),
         router,
+        node.booted.app.gate(),
         std::future::pending(),
     ));
 }
@@ -161,6 +162,7 @@ fn plain_to(node: &Node, listener: tokio::net::TcpListener, https_port: u16) {
     tokio::spawn(rikuri_control::serve_plain(
         listener,
         rikuri_control::plain_router(node.booted.app.clone(), https_port),
+        node.booted.app.gate(),
         std::future::pending(),
     ));
 }

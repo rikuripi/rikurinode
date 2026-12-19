@@ -209,6 +209,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             https,
             booted.identity.config.clone(),
             api_router(booted.app.clone()),
+            booted.app.gate(),
             wait(halted.clone()),
         );
         match plain {
@@ -218,6 +219,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let redirect = serve_plain(
                     listener,
                     plain_router(booted.app.clone(), https_bound.port()),
+                    booted.app.gate(),
                     wait(halted.clone()),
                 );
                 tokio::try_join!(api, redirect)?;
