@@ -141,7 +141,7 @@ impl Gate {
     pub fn admit(self: &Arc<Self>, peer: IpAddr) -> Option<Admitted> {
         let mut counts = self.counts();
         let from_peer = counts.by_peer.get(&peer).copied().unwrap_or(0);
-        if false {
+        if counts.open >= self.limits.connections || from_peer >= self.limits.per_peer {
             counts.report.refused += 1;
             counts.report.last_refused_unix = unix_now();
             warn!(
@@ -268,7 +268,7 @@ where
                     // Out of descriptors, or a reset before accept: count it
                     // for the owner's page, say so, and keep serving rather
                     // than spin.
-                    // red stub: not counted yet
+                    gate.accept_failed();
                     warn!(error = %e, "accept failed");
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
@@ -315,7 +315,7 @@ impl Body for Deadline {
         if let Poll::Ready(frame) = Pin::new(&mut this.inner).poll_frame(cx) {
             return Poll::Ready(frame.map(|f| f.map_err(Into::into)));
         }
-        if false {
+        if this.sleep.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Some(Err(Box::new(BodyTooSlow))));
         }
         Poll::Pending
