@@ -753,6 +753,12 @@ pub fn local(bound: SocketAddr) -> SocketAddr {
     SocketAddr::new(ip, bound.port())
 }
 
+// Property tests (THREAT_MODEL.md §6). Record:
+// docs/build-records/2026-12-19-smoke-dechunk-overflow.md
+#[cfg(test)]
+#[path = "properties/smoke.rs"]
+mod properties;
+
 #[cfg(test)]
 mod tests {
     use super::*;
