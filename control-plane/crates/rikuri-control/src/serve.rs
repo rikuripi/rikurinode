@@ -491,4 +491,63 @@ mod tests {
         assert!(report.last_accept_failed_unix.is_some());
         assert_eq!(report.refused, 0);
     }
+
+    fn deadline<B>(inner: B, body: Duration) -> Deadline<B> {
+        Deadline {
+            inner,
+            sleep: Box::pin(tokio::time::sleep(body)),
+        }
+    }
+
+    // The wrapper must not change what the body says of itself: whether it
+    // has ended and how long it is (verifier r1 I-1, CI's mutants on
+    // `is_end_stream` and `size_hint`).
+    #[tokio::test]
+    async fn the_deadline_passes_the_body_and_its_length_through() {
+        use http_body_util::{BodyExt, Empty, Full};
+
+        let empty = deadline(Empty::<Bytes>::new(), Duration::from_secs(30));
+        assert!(empty.is_end_stream());
+        assert_eq!(empty.size_hint().exact(), Some(0));
+
+        let mut full = deadline(
+            Full::new(Bytes::from_static(b"abc")),
+            Duration::from_secs(30),
+        );
+        assert!(!full.is_end_stream());
+        assert_eq!(full.size_hint().exact(), Some(3));
+        let frame = full.frame().await.expect("one frame").expect("no error");
+        assert_eq!(frame.into_data().expect("data").as_ref(), b"abc");
+        assert!(full.is_end_stream());
+        assert!(full.frame().await.is_none());
+    }
+
+    /// A body whose bytes never come.
+    struct Stalled;
+
+    impl Body for Stalled {
+        type Data = Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stalled_body_fails_at_its_deadline_and_says_why() {
+        use http_body_util::BodyExt;
+
+        let started = tokio::time::Instant::now();
+        let err = deadline(Stalled, Duration::from_millis(50))
+            .collect()
+            .await
+            .expect_err("the deadline cuts the body off");
+        assert!(started.elapsed() >= Duration::from_millis(50));
+        assert!(err.downcast_ref::<BodyTooSlow>().is_some());
+        assert_eq!(err.to_string(), "the request body did not arrive in time");
+    }
 }
