@@ -5,8 +5,8 @@
 | **Date** | 2026-12-19 |
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `fix/smoke-dechunk-overflow`, from `main` at `e4b8af4`; worktree `/home/hermes/wt/rikurinode-smoke-dechunk` |
-| **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `d2a5585` red tests; `77975d6` the fix; `b31f176` and the next commit: this record and THREAT_MODEL.md §6 |
+| **Status** | PR open (draft), waiting for CI and the conductor's verifier pass |
 | **Change type** | fix, routine |
 
 ## Task Contract
@@ -92,3 +92,14 @@ exit=1
 ```
 
 (The hex after each label is the first 16 characters of the binary's sha256, to show four different builds ran.)
+
+**Local full gate** on `b31f176` (this record's text then edited, nothing else): `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` on `srv2208811` (Docker and user namespaces available), exit 0, all 11 steps ran here:
+
+```
+debt-ratchet: ok, 10 counters at their floors
+smoke: RESULT PASS 29/29 checks
+full-gate: all 11 steps passed
+gate exit=0
+```
+
+Step 9's Rust test results summed: 493 passed, 0 failed. Its one `smoke: RESULT FAIL` line comes from an existing negative test (a smoke run with nothing listening, which must fail), not a finding. CI's `Full gate (Ubuntu)` stays the reference run.
