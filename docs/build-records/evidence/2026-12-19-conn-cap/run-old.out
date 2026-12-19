@@ -1,0 +1,15 @@
+== old-30898c2: /home/hermes/.hermes/cache/scratch/oldcc.5xVf/control-plane/target/debug/rikuri-control-plane (sha256 f76a8b4eae977414)
+daemon pid 3642712, open-file limit: Max open files            1024                 1024                 files
+before: fds 11, VmRSS:	   13924 kB
+owner GET /api/setup from 127.0.0.2: HTTP 200 in 0.047410s
+hold: connected 1100 of 1100 from 40 addresses (connect failed: 0)
+while held: fds 1024, VmRSS:	   23088 kB
+hold: closed by the server within 1 s: 0; still open: 1100
+owner GET /api/setup from 127.0.0.2: HTTP 000 in 5.002766s
+owner GET /api/setup from 127.0.0.2: FAILED (curl exit 28)
+hold: released
+after release: fds 11
+owner GET /api/setup from 127.0.0.2: HTTP 200 in 0.046997s
+log: 'accept failed' lines: 137; 'connection refused: too many open' lines: 0
+2026-12-19T17:19:46.931453Z  WARN rikuri_control::serve: accept failed error=Too many open files (os error 24)
+== end old-30898c2

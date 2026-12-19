@@ -1,0 +1,6 @@
+== new-fix: /home/hermes/.hermes/cache/scratch/rikuri-control-plane-new (sha256 50356b432b133f0e)
+trickle: 32 connections sent headers and 1 of 4000 body bytes
+trickle: 32 answered or closed, first at 30.1 s, last at 30.3 s
+trickle: still open after 40 s: 0
+after: fds 11
+== end new-fix

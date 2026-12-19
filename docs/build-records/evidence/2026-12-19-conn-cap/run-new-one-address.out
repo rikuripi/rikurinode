@@ -1,0 +1,14 @@
+== new-fix-one-address: /home/hermes/.hermes/cache/scratch/rikuri-control-plane-new (sha256 50356b432b133f0e)
+daemon pid 3652130, open-file limit: Max open files            1024                 1024                 files
+before: fds 11, VmRSS:	   14172 kB
+owner GET /api/setup from 127.0.0.2: HTTP 200 in 0.046850s
+hold: connected 1100 of 1100 from 1 addresses (connect failed: 0)
+while held: fds 43, VmRSS:	   14744 kB
+owner GET /api/setup from 127.0.0.2: HTTP 200 in 0.047455s
+hold: closed by the server within 1 s: 1068; still open: 32
+hold: released
+after release: fds 11
+owner GET /api/setup from 127.0.0.2: HTTP 200 in 0.047042s
+log: 'accept failed' lines: 0; 'connection refused: too many open' lines: 1068
+2026-12-19T17:21:38.277014Z  WARN rikuri_control::serve: connection refused: too many open peer=loopback open=32 from_peer=32 refused=1
+== end new-fix-one-address
