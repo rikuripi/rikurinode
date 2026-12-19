@@ -85,6 +85,28 @@ const FIRST_FILES: [&str; 6] = [
     node_key::FILE,
 ];
 
+/// The mark an earlier build's join wrote first and removed last while it
+/// installed a household (household task 3, gone since §11 R9's W1).
+pub const JOINING: &str = "joining-household";
+/// The lock that install held, and the start that finished one cut short.
+const INSTALL_LOCK: &str = "install.lock";
+
+/// Forgets a household install an earlier build began and did not finish
+/// ([`JOINING`] still there): every file but the `.lock` files, the mark
+/// last, so the node starts over as a new unclaimed node, and says so.
+/// `true` when there was one.
+pub fn finish_join(dir: &StateDir) -> Result<bool, StateError> {
+    let _held = dir.lock(INSTALL_LOCK)?;
+    if dir.read(JOINING)?.is_none() {
+        return Ok(false);
+    }
+    crate::key_lost::forget(dir, JOINING)?;
+    tracing::warn!(
+        "joining a household was cut short: this node forgot what it had written and starts over as a new node"
+    );
+    Ok(true)
+}
+
 /// A first start: the state folder holds nothing but [`FIRST_FILES`] (and
 /// their `.tmp` and `.lock` leftovers). Any other file, `node.json`,
 /// `owner.json`, the heartbeat, a claim, says the node has started before and
@@ -199,9 +221,10 @@ pub fn boot_with_clock(
     // The owner's answer 1a (2026-12-11): a leave of the household begun at
     // the screen and cut short is finished before anything is read.
     crate::key_lost::finish_leave(&dir)?;
-    // Household task 3 (spec §0c item 5): an install of a household cut
-    // short is forgotten the same way, so the node starts over as new.
-    crate::join_household::finish_join(&dir)?;
+    // An install of a household that an earlier build began and a power cut
+    // ended (household task 3; the join is gone since §11 R9's W1) is
+    // forgotten the same way, so the node starts over as new.
+    finish_join(&dir)?;
     let now = read_clock().unwrap_or(0);
     let names = Arc::new(LiveNames::load(
         config.names.clone(),

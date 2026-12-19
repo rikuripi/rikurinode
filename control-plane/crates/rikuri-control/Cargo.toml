@@ -19,7 +19,6 @@ rustls-pki-types.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-socket2.workspace = true
 subtle.workspace = true
 time.workspace = true
 tokio.workspace = true

@@ -1396,10 +1396,6 @@ class ControlPlane(unittest.TestCase):
                 ("RIKURI_STATE_DIR=/var/lib/rikuri/control-plane\n",
                  "RIKURI_STATE_DIR=/var/lib/rikuri/control-plane RIKURI_NAMES=rikurisetup.local\n",
                  "a configured name: the node would still answer it after a rename"),
-                # Household task 4 (option B, owner 2026-12-12): rikuri.local's
-                # responder shares UDP 5353 with resolved, so it starts after it.
-                ("After=network.target systemd-resolved.service", "After=network.target",
-                 "before resolved"),
                 ("WantedBy=multi-user.target", "WantedBy=default.target", "another target")):
             with self.subTest(why=why):
                 self.assertIn(old, good)

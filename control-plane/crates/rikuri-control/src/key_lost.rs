@@ -131,7 +131,7 @@ pub fn finish_leave(dir: &StateDir) -> Result<bool, StateError> {
 
 /// Removes every file in the folder but the `.lock` files (another process
 /// may hold one: removing it would let a second holder in), in name order,
-/// `mark` last ([`LEAVING`] for a leave, `join_household::JOINING` for an
+/// `mark` last ([`LEAVING`] for a leave, `boot::JOINING` for an
 /// install cut short). Anything that cannot be removed (never a folder in a
 /// real one) stops it with an error, and `mark` stays.
 pub(crate) fn forget(dir: &StateDir, mark: &str) -> Result<(), StateError> {

@@ -2,7 +2,7 @@
 # (owner directive 11, 2026-12-11: no key combination to reach it): the
 # node's address, the CA
 # fingerprint, and a code that Enter arms: the claim code, or once claimed a
-# sign-in pass (#186 H7); JOIN to join a household. The control plane's user
+# sign-in pass (#186 H7); JOIN only says a second node is not offered. The control plane's user
 # and state, no capability, no IP traffic. getty@, autovt@ and kmsconvt@ for
 # tty1 are masked beside it: a login started on this console would hang it up
 # (docs/build-records/2026-11-04-installer-kmscon.md); so are tty2's, where the

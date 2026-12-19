@@ -14,22 +14,20 @@
 
 use std::error::Error;
 use std::io::Write;
-use std::net::{IpAddr, Ipv4Addr};
+
 use std::path::Path;
 use std::process::ExitCode;
 
 use rikuri_control::config::{Config, ConfigError};
-use rikuri_control::peer_link::PeerDesk;
-use rikuri_control::responder::{self, Link, Timing};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, host_loop, hosting, identity, join_desk,
-    key_lost, node_key, owner, peer_beat, plain_router, serve_plain, serve_tls_household, smoke,
+    address, api_router, boot, claim, console, heartbeat, identity, key_lost, node_key, owner,
+    plain_router, serve_plain, serve_tls, smoke,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::{error, info, warn};
+use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
@@ -107,9 +105,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
             let _ = rx.changed().await;
         };
-        // Household task 3, part 5c (a): after this node installs a
-        // household it starts again here, under the household's CA.
-        loop {
         // #186 H8: with its identity lost the node serves no pages and makes
         // no new CA by itself; it waits for the owner's at the claim screen,
         // then boots again.
@@ -188,9 +183,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             None => None,
         };
 
-        // This start's servers end when the daemon stops or this node joins
-        // a household (`join_desk::until_joined`).
-        let (halt, halted) = tokio::sync::watch::channel(false);
+        // This start's servers end when the daemon stops.
+        let halted = stopped.clone();
 
         // The certificate follows the node's address (5c.2) and its name
         // (5c.4b-1).
@@ -211,67 +205,10 @@ fn run() -> Result<(), Box<dyn Error>> {
             heartbeat::EVERY,
             wait(halted.clone()),
         ));
-        // The join desk (household task 3): the screen asks it for a join
-        // code over a socket in the state folder; a host reaches it on the
-        // HTTPS port by the join's ALPN protocol.
-        // The node's desk: on a node with an owner it arms no code and takes
-        // no join, whatever the screen asks.
-        let desk_dir = StateDir::open(&config.state_dir)?;
-        let console_socket = join_desk::bind_console(&desk_dir)?;
-        let desk = join_desk::JoinDesk::for_node(desk_dir, status::unix_now, config.bus_socket.clone());
-        info!(socket = join_desk::SOCKET, "join desk: the screen's socket");
-        tokio::spawn(join_desk::serve_console(
-            console_socket,
-            desk.clone(),
-            wait(halted.clone()),
-        ));
-        let ended = tokio::spawn({
-            let desk = desk.clone();
-            let stop = wait(stopped.clone());
-            async move {
-                let ended = join_desk::until_joined(desk, stop).await;
-                let _ = halt.send(true);
-                ended
-            }
-        });
-        // Household task 4 (P3, P5, P8): the heartbeats on the HTTPS port by
-        // their ALPN protocol, the loop that decides whether this node
-        // answers rikuri.local and answers it, and the household's page.
-        // A node with no ID yet (neither claimed nor joined) takes, sends
-        // and hosts nothing until the claim or the join makes one.
-        let peers = PeerDesk::for_node(
-            StateDir::open(&config.state_dir)?,
-            booted.node_key,
-            status::unix_now,
-        );
-        booted.app.serve_household(peers.clone());
-        let (hosting, front_door) = tokio::sync::watch::channel(false);
-        booted.app.open_front_door(front_door);
-        let started = status::unix_now().unwrap_or_else(|| {
-            warn!("the clock cannot be read at start: the election does not wait for a host first");
-            0
-        });
-        tokio::spawn(host_loop::run(
-            host_loop::Setup {
-                desk: peers.clone(),
-                started,
-                peer_port: https_bound.port(),
-                host_of: hosting::local_name,
-                own: lan_ipv4,
-                links: system_links,
-                timing: Timing::RFC,
-                tick: host_loop::TICK,
-                beat_every: peer_beat::EVERY,
-            },
-            hosting,
-            wait(halted.clone()),
-        ));
-        let api = serve_tls_household(
+        let api = serve_tls(
             https,
             booted.identity.config.clone(),
             api_router(booted.app.clone()),
-            desk,
-            peers,
             wait(halted.clone()),
         );
         match plain {
@@ -287,30 +224,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             None => api.await?,
         }
-        match ended.await? {
-            join_desk::Ended::Joined(name) => info!(
-                name = %name.as_str(),
-                "this node joined a household: starting again under the household's CA"
-            ),
-            join_desk::Ended::Stopped => return Ok::<(), Box<dyn Error>>(()),
-        }
-        }
+        Ok::<(), Box<dyn Error>>(())
     })?;
     Ok(())
-}
-
-/// This node's IPv4 address on the LAN, as the claim screen shows it: the
-/// one rikuri.local is answered with (IPv6 is not answered, P8).
-fn lan_ipv4() -> Option<Ipv4Addr> {
-    match console::lan_address() {
-        Some(IpAddr::V4(a)) => Some(a),
-        _ => None,
-    }
-}
-
-/// The links rikuri.local is answered on: `mdns-links`'s rule.
-fn system_links() -> std::io::Result<Vec<Link>> {
-    responder::allowed_links(Path::new("/sys/class/net"))
 }
 
 /// The console subcommand: arms a new claim code on an unclaimed node and
@@ -408,11 +324,10 @@ fn start_drill() -> Result<(), String> {
 /// on an unclaimed node, or a new sign-in pass on a claimed one (#186 H7), and
 /// draws again; with the clock unreadable it arms nothing and says why. While
 /// the node's identity is lost (#186 H8), only a typed `NEW` does anything: it
-/// makes the new CA. On an unclaimed node, a typed `JOIN` asks the daemon's
-/// join desk for a join code (household task 3) and shows it, the host's
-/// check and how each join ended, until Enter stops joining. It ends when its
+/// makes the new CA. A typed `JOIN` says a second node is not offered and
+/// changes nothing (household-https-plan.md §11 R9, W1). It ends when its
 /// input ends; its unit starts it again. Never prints a claim code or pass it
-/// did not arm itself, nor a join code the daemon did not send it.
+/// did not arm itself.
 fn claim_screen() -> ExitCode {
     let dir = match Config::from_env()
         .map_err(|e| e.to_string())
@@ -426,9 +341,8 @@ fn claim_screen() -> ExitCode {
     };
     // Every decision is console::ClaimLoop's; this only draws and reads.
     let (tx, rx) = std::sync::mpsc::channel::<console::Input>();
-    let keys = tx.clone();
-    std::thread::spawn(move || console::read_keys(std::io::stdin().lock(), &keys));
-    let mut screen = console::ClaimLoop::new(dir, tx, status::unix_now, start_drill);
+    std::thread::spawn(move || console::read_keys(std::io::stdin().lock(), &tx));
+    let mut screen = console::ClaimLoop::new(dir, status::unix_now, start_drill);
     loop {
         let drawn = console::render(
             console::lan_address(),

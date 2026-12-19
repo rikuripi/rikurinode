@@ -526,11 +526,10 @@ pub fn load(
     let mut config = ServerConfig::builder()
         .with_no_client_auth()
         .with_cert_resolver(current.clone());
-    // HTTP/1.1 first: the server's order decides, so a browser offering both
-    // gets the pages; only the host's join client offers the join's protocol
-    // (household task 3), and the listener hands that connection to the join
-    // desk.
-    config.alpn_protocols = vec![b"http/1.1".to_vec(), crate::join_wire::JOIN_ALPN.to_vec()];
+    // HTTP/1.1 only (household-https-plan.md §11 R9, W1 and W2): a client
+    // that offers only another protocol, such as the join's or the
+    // heartbeats' that earlier builds spoke, is refused at the handshake.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
 
     Ok(Identity {
         ca_pem: pem(&ca_der),

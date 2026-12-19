@@ -186,22 +186,9 @@ it to, and whether the node started by itself after the unplug. Photos of the sc
 send the password. A photo of a code is harmless once the node is claimed, as
 that code no longer works.
 
-## 4. Add another node to your household
+## 4. One node only
 
-A second node joins the first one's household: it gets the same certificate authority, so every phone or computer that trusts the first node trusts it too with nothing new to install, and the same owner password. Do this from a node that is already yours and named (steps 12 and 13); a node still called `rikurisetup` cannot add one.
-
-1. Install the second node from the stick (section 3, steps 1 to 9). Do **not** claim it: a node with an owner cannot join a household.
-2. On the second node's screen, type `JOIN` and press Enter. The screen shows an **8-digit join code**, such as `1234-5678`; its address is on the screen above. The code works for ten minutes, for five tries in all, and only while this screen stays on it; Enter stops joining.
-3. On a phone or computer, sign in to the first node, and on its page tap **Add a node**. Type the second node's address as its screen shows it (such as `192.168.1.23`), the join code, and your password, then tap **Add this node**.
-4. The page and the second node's screen each show a **6-digit check**. Tap **Same digits** only if both show exactly the same digits. If they differ, tap **Different**: something on your network may be in the way; nothing is sent, and you can try again.
-5. The page says **rikuri02 is now in your household** (or the name it gave), and the second node's screen says it joined, under that name. The second node starts again by itself, now under your household's certificate. Press Enter at its screen to leave the join screen.
-    - Sign in to the second node with the same password: open it as `https://rikuri02.local` (its name), or by its address. If its screen said it **could not take that name and keeps its present one**, use its address.
-    - If the page says **The node was not added**, it says why (a wrong or used code, a check not confirmed, an address where no node answers). Nothing was handed over: at the second node, type `JOIN` again for a new code if needed, and start again.
-    - If the page says your household **was sent to the new node, but it never said it installed it**, look at the second node's screen: if it says it joined, it is in your household. The first node keeps it listed as still joining under the name the page shows. If the second node's screen says it did not join, type `JOIN` there again and add it again: the new try replaces that entry.
-6. Open your household at one address: `https://rikuri.local`, on any phone or computer that trusts your household's certificate. One running node answers it: the one added first, so at first the node you claimed. Sign in there with your password, then tap **See your household**: it lists each node, when it was last heard, and which one **Answers at rikuri.local**; **Add a node** is there too.
-    - **Open rikuri02** (or its name) opens that node's own sign-in page: each node asks for your password itself, so sign in there with the same password.
-    - If the node that answers `rikuri.local` stops (powered off or unplugged), another running node answers it within about two minutes. A household page left open at `rikuri.local` says the address now leads to another node, and reloads by itself once that node answers; sign in there once more if it asks. When the first node comes back, it does not take the name back.
-    - A node answers `rikuri.local` only once it has an owner or has joined a household; a node still waiting to be claimed answers only its own name.
+Adding a second node is not offered in this version of Rikuri: a household is one node (the owner's scope direction of 2026-12-17; [household-https-plan.md §11 R9](../architecture/household-https-plan.md#r9-switching-off-the-merged-multi-node-code-as-rework-tasks-not-done-in-this-pr)). Typing `JOIN` on a node's screen says exactly that and changes nothing, the node's page offers no **Add a node**, and `https://rikuri.local` does not lead to your node: open it by its own name (such as `https://rikurisetup.local`) or by the address its screen shows. More than one node comes later, as its own design.
 
 ## When it stops
 
