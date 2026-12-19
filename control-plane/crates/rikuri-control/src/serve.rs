@@ -286,8 +286,10 @@ where
 
 /// A request body that fails once its deadline passes: a client that sent
 /// its headers cannot then hold the connection by trickling the body (#232).
-struct Deadline {
-    inner: Incoming,
+/// Generic over the body so its tests can wrap bodies they make (hyper's
+/// `Incoming` has no public constructor); the server wraps `Incoming`.
+struct Deadline<B> {
+    inner: B,
     sleep: Pin<Box<Sleep>>,
 }
 
@@ -303,7 +305,11 @@ impl std::fmt::Display for BodyTooSlow {
 
 impl std::error::Error for BodyTooSlow {}
 
-impl Body for Deadline {
+impl<B> Body for Deadline<B>
+where
+    B: Body<Data = Bytes> + Unpin,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     type Data = Bytes;
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
