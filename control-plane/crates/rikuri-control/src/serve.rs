@@ -392,7 +392,27 @@ mod tests {
         drop(held);
         drop(owner);
         assert_eq!(gate.open(), 0);
+        assert_eq!(
+            gate.counts().by_peer.len(),
+            0,
+            "a peer with nothing open is forgotten"
+        );
         assert!(gate.admit(ip(9)).is_some(), "a freed place is free again");
+    }
+
+    #[test]
+    fn one_closed_connection_frees_exactly_one_place_for_its_peer() {
+        let gate = Gate::new(Limits {
+            connections: 10,
+            per_peer: 2,
+            body: Duration::from_secs(1),
+        });
+        let first = gate.admit(ip(9)).unwrap();
+        let _second = gate.admit(ip(9)).unwrap();
+        drop(first);
+        let _third = gate.admit(ip(9)).expect("the freed place");
+        assert!(gate.admit(ip(9)).is_none(), "still two open from the peer");
+        assert_eq!(gate.open(), 2);
     }
 
     #[test]
