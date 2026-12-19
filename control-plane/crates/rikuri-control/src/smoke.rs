@@ -160,7 +160,10 @@ fn dechunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
         if size == 0 {
             return Ok(body);
         }
-        if rest.len() < size + 2 {
+        // The data and its line end; a size that cannot even be counted is a
+        // bad size line, never an overflow (issue #231).
+        let whole = size.checked_add(2).ok_or("a bad chunk size")?;
+        if rest.len() < whole {
             return Err("the body ended inside a chunk".to_owned());
         }
         body.extend_from_slice(&rest[..size]);
