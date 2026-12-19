@@ -236,6 +236,9 @@ check (the owner chose both):
   password policy (`password::check_policy`), the JSON bodies the API
   already accepts (`http.rs`: `ClaimRequest`, `SignInRequest`,
   `StepUpRequest`, `PasswordChange`, `RenameRequest`), and `listen::parse`.
+  Added 2026-12-19, after the red-team pass on PR #226 found a panic in it
+  (issue #231): the smoke run's answer reader (`smoke::parse_answer` and
+  its chunk reader), property-tested in `src/properties/smoke.rs`.
   **Each later stage adds the parsers it creates:**
   bitcoind's RPC and ZMQ replies (2), Tor's control replies (3), LND's
   replies, invoices and peer aliases (4), backup files (5), update manifests
