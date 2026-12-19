@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `fix/smoke-dechunk-overflow`, from `main` at `e4b8af4`; worktree `/home/hermes/wt/rikurinode-smoke-dechunk` |
 | **Commits** | `d2a5585` red tests; `77975d6` the fix; `b31f176` and the next commit: this record and THREAT_MODEL.md §6 |
-| **Status** | Verifier round 1 PASS at `d9f6fcc`; `Full gate (Ubuntu)` green there; closeout (this record only), then merge under AGENTS.md §6 |
+| **Status** | COMPLETE. Merged (PR #233, 2026-12-19T01:11:13Z, merge commit `30898c2`) at the reviewed head `d9f6fcc`: verifier round 1 PASS and `Full gate (Ubuntu)` green there. The merge landed two seconds before this record's closeout commit, so the closeout below reached `main` through the follow-up closeout PR ([`2026-12-19-closeout-230-233.md`](2026-12-19-closeout-230-233.md)) |
 | **Change type** | fix, routine |
 
 ## Task Contract
@@ -120,4 +120,4 @@ Step 9's Rust test results summed: 493 passed, 0 failed. Its one `smoke: RESULT 
 - **Round 1: PASS** at `d9f6fcccf6d36ba6765808aec912f2d956e02407` (base `e4b8af4`), reviewer `openai-codex/gpt-5.6-sol` through `run-verifier.sh`; report `~/reviews/rikurinode/pr233-d9f6fcccf-r1.md` (outside git). No Important findings. It reproduced the red run on `d2a5585` in its own worktree, confirmed the tests were not changed after the red commit, and ran the fixed binary against its own hostile answerer (FAIL report, no panic).
 - **CI on the reviewed head:** `Full gate (Ubuntu)` pass (https://github.com/rikuripi/rikurinode/actions/runs/50419194319/job/155564920749); `Rust mutants (changed lines)` pass (https://github.com/rikuripi/rikurinode/actions/runs/50419194612/job/155565790822); the image, installer and VM rollback drill jobs pass.
 - **Nit, disposition:** "The Build Record does not contain the template's Plan section or the explicit 'I will know this works when' line." Fixed in the closeout commit: the Plan section above, restating the plan the work followed.
-- **Rounds used:** one review round of two; no repair cycle. The closeout commit changes only this record, so `verifier-status.py carry` moves the PASS to the final head.
+- **Rounds used:** one review round of two; no repair cycle. The closeout commit changes only this record. PR #233 was merged at the reviewed head `d9f6fcc` before this closeout commit was pushed to it, so the closeout reached `main` through a follow-up PR (see Status); no code changed after the review.
