@@ -6,7 +6,7 @@
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w1w2-switch-off` (worktree `~/wt/rikurinode-w1w2-switch-off`) |
 | **Commits** | `dc02338` (red), `01da7f3` (switch-off), `760d810` (docs), `049614d` (repair 1), `70d658b` (record), `be85921` (repair 2: verifier r1 I1), this record update |
-| **Status** | PR #230 ready for review; verifier round 2 PASS at `b57fcf3`; the owner merges (high-risk) |
+| **Status** | COMPLETE. Merged (PR #230, 2026-12-19T00:12:44Z, merge commit `e4b8af4`) at the final head `bc35169`; verifier round 2 PASS at `b57fcf3` (only this record changed after it); this status line updated by the closeout PR ([`2026-12-19-closeout-230-233.md`](2026-12-19-closeout-230-233.md)) |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract

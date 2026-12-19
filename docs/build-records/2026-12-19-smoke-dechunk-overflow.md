@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Opus 5.5), unattended Hermes conductor session (build phase) on the owner's agent server `srv2208811` |
 | **Branch** | `fix/smoke-dechunk-overflow`, from `main` at `e4b8af4`; worktree `/home/hermes/wt/rikurinode-smoke-dechunk` |
 | **Commits** | `d2a5585` red tests; `77975d6` the fix; `b31f176` and the next commit: this record and THREAT_MODEL.md §6 |
-| **Status** | PR open (draft), waiting for CI and the conductor's verifier pass |
+| **Status** | COMPLETE. Merged (PR #233, 2026-12-19T01:11:13Z, merge commit `30898c2`) at the reviewed head `d9f6fcc`: verifier round 1 PASS and `Full gate (Ubuntu)` green there. The merge landed two seconds before this record's closeout commit, so the closeout below reached `main` through the follow-up closeout PR ([`2026-12-19-closeout-230-233.md`](2026-12-19-closeout-230-233.md)) |
 | **Change type** | fix, routine |
 
 ## Task Contract
@@ -16,6 +16,17 @@
 3. **Done when:** the issue's red test (kept as written) and a boundary test fail on `e4b8af4` and pass after the fix; the property tests pass; the smoke run against the real daemon passes; the local full gate passes; `Full gate (Ubuntu)` is green on the PR head; the conductor's verifier pass has no open Important finding.
 4. **Authority:** the owner's answer of 2026-12-18 to the conductor: "2, fix both, before the drill ... #231 (smoke dechunk overflow): routine PR, the red-team report's red test first; the builder may merge it once GitHub's required checks including Independent verifier pass." Branch, commits, push, PR; the agent may merge under AGENTS.md §6. No network beyond GitHub and crates.io (none needed: no dependency change; `proptest` is already a dev dependency). Independent check: yes, the conductor's verifier run.
 5. **Limits:** one task; at most two repair cycles and two review rounds; this session's 90-minute budget.
+
+## Plan
+
+Added at closeout for the verifier's nit (the template's Plan section); it restates the plan the work followed, nothing new.
+
+- **The change in one sentence:** `dechunk` counts a chunk's data and line end with `checked_add`, refusing an uncountable size as "a bad chunk size".
+- **Blast radius:** one function of the smoke run's answer reader (a test tool run by `rikuri-smoke.timer` and the gate); no route, listener, key, funds, data or authority path; nothing irreversible.
+- **Current behaviour characterized first:** the red commit `d2a5585` and the old binary's run against a hostile answerer (evidence log): a panic, debug and release.
+- **Files and order:** red tests (`tests/smoke_chunk.rs`, `src/properties/smoke.rs`) committed first; then the fix in `src/smoke.rs`; then THREAT_MODEL.md §6 and this record.
+- **Risks:** a fix that also changed how countable sizes are read; the boundary test pins `usize::MAX - 2` as still countable.
+- **I will know this works when:** the red tests fail on `d2a5585` and pass after the fix, the hand mutants are caught, the real `smoke` subcommand reports FAIL (not a panic) against the hostile answerer, and the full gate passes locally and in CI.
 
 ## The defect
 
@@ -103,3 +114,10 @@ gate exit=0
 ```
 
 Step 9's Rust test results summed: 493 passed, 0 failed. Its one `smoke: RESULT FAIL` line comes from an existing negative test (a smoke run with nothing listening, which must fail), not a finding. CI's `Full gate (Ubuntu)` stays the reference run.
+
+## Independent verification
+
+- **Round 1: PASS** at `d9f6fcccf6d36ba6765808aec912f2d956e02407` (base `e4b8af4`), reviewer `openai-codex/gpt-5.6-sol` through `run-verifier.sh`; report `~/reviews/rikurinode/pr233-d9f6fcccf-r1.md` (outside git). No Important findings. It reproduced the red run on `d2a5585` in its own worktree, confirmed the tests were not changed after the red commit, and ran the fixed binary against its own hostile answerer (FAIL report, no panic).
+- **CI on the reviewed head:** `Full gate (Ubuntu)` pass (https://github.com/rikuripi/rikurinode/actions/runs/50419194319/job/155564920749); `Rust mutants (changed lines)` pass (https://github.com/rikuripi/rikurinode/actions/runs/50419194612/job/155565790822); the image, installer and VM rollback drill jobs pass.
+- **Nit, disposition:** "The Build Record does not contain the template's Plan section or the explicit 'I will know this works when' line." Fixed in the closeout commit: the Plan section above, restating the plan the work followed.
+- **Rounds used:** one review round of two; no repair cycle. The closeout commit changes only this record. PR #233 was merged at the reviewed head `d9f6fcc` before this closeout commit was pushed to it, so the closeout reached `main` through a follow-up PR (see Status); no code changed after the review.
