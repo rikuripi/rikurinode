@@ -27,8 +27,68 @@
 
 `size.checked_add(2)`: a size whose data and line end cannot be counted is refused as "a bad chunk size", the same refusal as any other unreadable size line; a countable size longer than the bytes held stays "the body ended inside a chunk".
 
+## Verification
+
+- **Red, seen failing on `d2a5585`** (the red commit: tests only, `smoke.rs` unchanged but for the property module's two-line `#[path]` include): the issue's test and the boundary test fail with the panic at `smoke.rs:163:25` ("attempt to add with overflow"); the property `any_chunked_body_is_read_or_refused_without_a_panic` fails on the same line (proptest shrinks to a size line of `f`s). The other two properties pass on the old code: they hold for it already and stay as regression guards.
+- **Green on `77975d6`** (the fix): both integration tests and all 24 `smoke::` library tests pass, the three properties among them (512 cases each, fixed seed `crate::prop::SEED`).
+- **Boundary pinned:** `fffffffffffffffd` + 2 is exactly `usize::MAX`, countable, so it stays "the body ended inside a chunk"; `fffffffffffffffe` and `ffffffffffffffff` are "a bad chunk size".
+- **Hand mutants** (`mutate.sh`, each run against both test targets through a strict wrapper that counts only `test result: FAILED`, so a compile error would show as SURVIVED): all six CAUGHT, none failed to compile.
+  - M1 `checked_add(2)` → `checked_add(1)`: the boundary test (`fffffffffffffffe` no longer overflows).
+  - M2 `checked_add(2)` → `checked_add(3)`: the boundary test (`fffffffffffffffd` now overflows).
+  - M3 overflow → `unwrap_or(0)`: the issue's test (the slice then panics).
+  - M4 `rest.len() < whole` → `<=`: the existing unit test `a_chunk_needs_its_whole_data_and_line_end` (an exact last chunk).
+  - M5 the overflow's message → "the body ended inside a chunk": the boundary test.
+  - M6 `checked_add` → `saturating_add`: the boundary test.
+- **Through the real entry point:** `rikuri-control-plane smoke` (the subcommand the image's `rikuri-smoke.timer` runs), with `RIKURI_HTTP_LISTEN` pointed at a hostile loopback answerer that sends `Transfer-Encoding: chunked` and the size line `fffffffffffffffe` to every request. Old binary built from `d2a5585`, new from `77975d6`, both debug and release. Output in the evidence log: the old binary panics (exit 101; release: "range end index 18446744073709551614 out of range", as the issue predicted), the new one reports `smoke: RESULT FAIL 1/1 checks failed` naming "a bad chunk size" (exit 1).
+
 ## Evidence log
 
 ```
-(filled as the work happens)
+$ safe-run.sh scripts/cargo.sh test --locked --offline -p rikuri-control --test smoke_chunk    # on d2a5585 (red)
+test tests::a_huge_chunk_size_is_refused_not_a_panic ... FAILED
+test tests::a_size_past_counting_is_a_bad_chunk_size_and_the_last_countable_is_short ... FAILED
+thread 'tests::a_huge_chunk_size_is_refused_not_a_panic' (1889) panicked at crates/rikuri-control/src/smoke.rs:163:25:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+exit=101
+
+$ safe-run.sh scripts/cargo.sh test --locked --offline -p rikuri-control --lib smoke::        # on d2a5585 (red)
+test smoke::properties::a_body_sent_in_chunks_reads_back ... ok
+test smoke::properties::any_chunked_body_is_read_or_refused_without_a_panic ... FAILED
+test smoke::properties::any_bytes_are_read_or_refused_without_a_panic ... ok
+thread 'smoke::properties::any_chunked_body_is_read_or_refused_without_a_panic' (284) panicked at crates/rikuri-control/src/smoke.rs:163:25:
+test result: FAILED. 23 passed; 1 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.16s
+exit=101
+
+$ (the same two commands on 77975d6, green)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.20s
+
+$ bash mutants231.sh    # hand mutants of 77975d6's fix
+M1 checked_add(2) -> checked_add(1): CAUGHT
+M2 checked_add(2) -> checked_add(3): CAUGHT
+M3 overflow -> 0: CAUGHT
+M4 < -> <=: CAUGHT
+M5 overflow message: CAUGHT
+M6 saturating: CAUGHT
+
+$ RIKURI_STATE_DIR=$D/state RIKURI_LISTEN=127.0.0.1:18232 RIKURI_HTTP_LISTEN=127.0.0.1:18231 <bin> smoke
+  # 127.0.0.1:18231: a hostile answerer, size line fffffffffffffffe, chunked
+== red d2a5585 (debug): d4e1be85baa8acdf
+thread 'main' (3500810) panicked at crates/rikuri-control/src/smoke.rs:163:25:
+attempt to add with overflow
+exit=101
+== fixed 77975d6 (debug): b94d07ee73882584
+FAIL plain 127.0.0.1:18231 /ca.crt serves one PEM CA certificate: a bad chunk size
+smoke: RESULT FAIL 1/1 checks failed: plain 127.0.0.1:18231 /ca.crt serves one PEM CA certificate
+exit=1
+== red d2a5585 (release): da6b99acb9df1fd1
+thread 'main' (3502978) panicked at crates/rikuri-control/src/smoke.rs:166:37:
+range end index 18446744073709551614 out of range for slice of length 5
+exit=101
+== fixed 77975d6 (release): c00d6254d7bb41aa
+FAIL plain 127.0.0.1:18231 /ca.crt serves one PEM CA certificate: a bad chunk size
+smoke: RESULT FAIL 1/1 checks failed: plain 127.0.0.1:18231 /ca.crt serves one PEM CA certificate
+exit=1
 ```
+
+(The hex after each label is the first 16 characters of the binary's sha256, to show four different builds ran.)
