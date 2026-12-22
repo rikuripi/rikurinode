@@ -1,0 +1,20 @@
+== A. a plain update: old binary makes the folder, new binary starts on it
+old: SANs: IP Address:127.0.0.1, IP Address:0:0:0:0:0:0:0:1, DNS:localhost, DNS:rikuri.local, DNS:rikuri01.local, DNS:srv2208811.local
+old: files: ca.crt.der ca.key.der claim.json claim.lock clock-floor heartbeat install.lock leave.lock node-key.der node-key.lock node.json server.crt.der server.json server.key.der
+old: CA sha256 0035fe4ff905cbb5; node-key.der sha256 51b0d57a026617f3
+new: SANs: IP Address:127.0.0.1, IP Address:0:0:0:0:0:0:0:1, DNS:localhost, DNS:rikuri01.local, DNS:srv2208811.local
+new: /api/setup over HTTPS, verified against the node's CA: 200 {"claimed":false,"claim":"armed","ca_fingerprint_sha256":"00:35:FE:4F:F9:05:CB:B5:39:25:84:3B:3D:D4:E6:AF:54:42:C4:06:25
+new: CA sha256 0035fe4ff905cbb5; node-key.der sha256 51b0d57a026617f3 (left as it was)
+new: log: server_certificate_issued=true server_certificate_names=["127.0.0.1",
+new: log mentions node key: 0
+rollback: the old binary again on the same folder
+old again: /api/setup: 200 {"claimed":false,"claim":"armed","ca_fingerprint_sha256":"00:35:FE:4F:F9:05:CB:B5:39:25:84:3B:3D:D4:E6:AF:54:42:C4:06:25
+
+== B. a node in a household with its node key lost
+old: plain port: HTTP/1.1 503 Service Unavailable x-rikuri-node-key: lost
+old: HTTPS: 000
+new: plain port: HTTP/1.1 200 OK
+new: /api/setup over HTTPS: 200 {"claimed":false,"claim":"armed","ca_fingerprint_sha256":"CE:FF:00:98:C5:1C:83:FF:CB:56:CE:6E:D9:26:0A:AA:DB:D6:6C:B8:3C
+new: SANs: IP Address:127.0.0.1, IP Address:0:0:0:0:0:0:0:1, DNS:localhost, DNS:rikuri01.local, DNS:srv2208811.local
+new: files: ca.crt.der ca.key.der claim.json claim.lock clock-floor heartbeat household.json install.lock leave.lock node-key-lost node-key.lock node.json server.crt.der server.json server.key.der
+logs in $TMPDIR/run.XXXX

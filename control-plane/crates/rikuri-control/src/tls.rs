@@ -215,11 +215,6 @@ fn ca_params() -> CertificateParams {
     params
 }
 
-/// The household's shared name (D29, P2): in every server certificate from
-/// the first on, so one CA install covers it wherever it is hosted. The node
-/// answers to it only when it hosts it (household task 4), not before.
-pub const HOUSEHOLD_NAME: &str = "rikuri.local";
-
 /// The DNS names a household CA may vouch for (D29, P1): `.local` and the
 /// names under it, and `localhost`, which every certificate names and which
 /// no other machine can answer for.
@@ -310,18 +305,20 @@ pub fn name_left_out_message(name: &str) -> String {
 
 /// The names the server certificate carries: the node's names the household
 /// CA may vouch for ([`name_in_household`]; any other would make a client
-/// that enforces its constraints refuse the whole certificate),
-/// [`HOUSEHOLD_NAME`], the loopback addresses and, when it has one inside the
-/// household's ranges, the node's LAN address (a browser reaches the node by
-/// it where `.local` does not resolve), sorted, so the same set always
-/// compares equal.
+/// that enforces its constraints refuse the whole certificate), the
+/// loopback addresses and, when it has one inside the household's ranges,
+/// the node's LAN address (a browser reaches the node by it where `.local`
+/// does not resolve), sorted, so the same set always compares equal. No
+/// shared `rikuri.local` (household-https-plan.md §11 R9, W3): nothing
+/// answers it in Stage 1, so it would only be a name a stolen key could pose
+/// as; a certificate an earlier build issued with it is re-issued at boot,
+/// since its names no longer compare equal.
 pub fn san_names(names: &Names, lan: Option<IpAddr>) -> Vec<String> {
     let mut all: Vec<String> = names
         .iter()
         .filter(|name| name_in_household(name))
         .map(str::to_owned)
         .collect();
-    all.push(HOUSEHOLD_NAME.to_owned());
     all.push("127.0.0.1".to_owned());
     all.push("::1".to_owned());
     if let Some(ip) = lan.filter(|ip| in_household(*ip)) {
@@ -606,13 +603,7 @@ mod tests {
         }
         assert_eq!(
             id.server_meta.names,
-            [
-                "127.0.0.1",
-                "::1",
-                "localhost",
-                "rikuri.local",
-                "rikuri01.local"
-            ]
+            ["127.0.0.1", "::1", "localhost", "rikuri01.local"]
         );
         assert_eq!(
             id.server_meta.not_after_unix - id.server_meta.not_before_unix,
@@ -1065,7 +1056,6 @@ mod tests {
                 "192.168.1.20",
                 "::1",
                 "localhost",
-                "rikuri.local",
                 "rikuri01.local"
             ]
         );
@@ -1230,8 +1220,8 @@ mod tests {
         assert_eq!(body[2].len(), 136 - 128);
     }
 
-    // D29 household task 1 (P1, P2): the household CA's name constraints and
-    // `rikuri.local` in every server certificate.
+    // D29 household task 1 (P1, P2): the household CA's name constraints.
+    // `rikuri.local` left every server certificate with W3 (§11 R9).
 
     /// A server certificate for exactly `sans`, signed by the CA in `dir`,
     /// as a thief holding the CA key could make one.
@@ -1351,25 +1341,29 @@ mod tests {
         }
     }
 
+    // W3 (household-https-plan.md §11 R9): it was
+    // `every_server_certificate_names_rikuri_local`; the name left the
+    // certificate, so the test now asserts its absence, at the first issue
+    // and after a re-issue.
     #[test]
-    fn every_server_certificate_names_rikuri_local() {
+    fn no_server_certificate_names_rikuri_local() {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
         let id = load_or_create(&dir, &names(), Some(LAN), now()).unwrap();
         assert!(
-            id.server_meta.names.contains(&HOUSEHOLD_NAME.to_owned()),
+            !id.server_meta.names.contains(&"rikuri.local".to_owned()),
             "{:?}",
             id.server_meta
         );
-        assert!(verifies(&id.ca_der, &id.server_der, "rikuri.local"));
+        assert!(!verifies(&id.ca_der, &id.server_der, "rikuri.local"));
+        assert!(verifies(&id.ca_der, &id.server_der, "rikuri01.local"));
         // And after a re-issue for a new address.
         let meta = refresh(&dir, &names(), Some(LAN2), now(), &id.current)
             .unwrap()
             .expect("a new address re-issues");
-        assert!(meta.names.contains(&HOUSEHOLD_NAME.to_owned()), "{meta:?}");
-        assert!(verifies(&id.ca_der, &id.current.der(), "rikuri.local"));
-        // The name is in the certificate only: the node does not answer to
-        // it until it hosts it (task 4).
+        assert!(!meta.names.contains(&"rikuri.local".to_owned()), "{meta:?}");
+        assert!(!verifies(&id.ca_der, &id.current.der(), "rikuri.local"));
+        assert!(verifies(&id.ca_der, &id.current.der(), "rikuri01.local"));
         assert!(!names().host_allowed("rikuri.local"));
     }
 
@@ -1393,7 +1387,7 @@ mod tests {
                 id.server_meta
             );
             assert!(verifies(&id.ca_der, &id.server_der, "rikuri01.local"));
-            assert!(verifies(&id.ca_der, &id.server_der, "rikuri.local"));
+            assert!(verifies(&id.ca_der, &id.server_der, "localhost"));
             assert!(!verifies(&id.ca_der, &id.server_der, outside));
         }
         // An address inside the ranges is named, and logs nothing.
@@ -1434,8 +1428,8 @@ mod tests {
 
     /// The review's reproduction (PR #217, round 1): a configured name the
     /// household CA cannot vouch for spoiled the whole certificate,
-    /// `localhost` and `rikuri.local` with it. It is left out, logged, and the
-    /// rest verifies; the node still answers to it as a `Host`.
+    /// `localhost` with it (and `rikuri.local`, before W3). It is left out,
+    /// logged, and the rest verifies; the node still answers to it as a `Host`.
     #[test]
     fn a_configured_name_outside_the_household_is_left_out_and_the_rest_serves() {
         let configured =
@@ -1464,7 +1458,6 @@ mod tests {
         );
         for inside in [
             "localhost",
-            "rikuri.local",
             "rikuri01.local",
             "a.localhost",
             "127.0.0.1",
@@ -1487,7 +1480,7 @@ mod tests {
     }
 
     /// A CA made before D29 has no constraints. It stays whole and is used;
-    /// its server certificates name `rikuri.local` too.
+    /// its server certificates name the node's own names, as every one does.
     #[test]
     fn a_ca_from_before_without_constraints_stays_and_is_used() {
         let scratch = Scratch::new();
@@ -1505,7 +1498,7 @@ mod tests {
         let id = load_or_create(&dir, &names(), Some(LAN), now()).unwrap();
         assert!(!id.ca_created);
         assert_eq!(id.ca_der, old);
-        assert!(verifies(&old, &id.server_der, "rikuri.local"));
+        assert!(verifies(&old, &id.server_der, "rikuri01.local"));
         assert!(verifies(&old, &id.server_der, "192.168.1.20"));
     }
 }

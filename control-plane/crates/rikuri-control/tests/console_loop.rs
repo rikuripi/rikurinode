@@ -19,7 +19,7 @@ mod tests {
         self, ClaimLoop, Fingerprint, Input, Next, Shown, render, wants_drill,
     };
     use rikuri_control::state::StateDir;
-    use rikuri_control::{boot, claim, household, identity, key_lost, owner};
+    use rikuri_control::{claim, identity};
 
     use super::common::Scratch;
 
@@ -131,13 +131,14 @@ mod tests {
         assert!(wants_drill(&dir, "DRILL"));
         identity::mark_lost(&dir, "ca-key.der").unwrap();
         assert!(!wants_drill(&dir, "DRILL"));
-        // The node key lost (in a household, as the screen's own test sets
-        // it up): only LEAVE does anything.
+        // An earlier build's lost-key files (W3, §11 R9: the node key is
+        // gone, so they no longer stop DRILL; it was `!wants_drill`).
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
-        dir.write(household::FILE, b"{}").unwrap();
-        key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
-        assert!(!wants_drill(&dir, "DRILL"));
+        dir.write("household.json", b"{}").unwrap();
+        dir.write("node-key-lost", b"node-key.der is missing\n")
+            .unwrap();
+        assert!(wants_drill(&dir, "DRILL"));
     }
 
     #[test]
@@ -153,38 +154,8 @@ mod tests {
         assert!(!dir.exists(claim::FILE));
     }
 
-    #[test]
-    fn after_leave_nothing_typed_arms_until_the_daemon_started_over() {
-        let scratch = Scratch::new();
-        let dir = StateDir::open(&scratch.0).unwrap();
-        dir.write(owner::FILE, b"{}").unwrap();
-        dir.write(household::FILE, b"{}").unwrap();
-        key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
-        let mut screen = ClaimLoop::new(dir.clone(), clock, no_drill);
-        assert!(matches!(screen.shown(), Shown::NodeKeyLost(_)));
-        screen.step(line("LEAVE\n"));
-        assert!(
-            matches!(screen.shown(), Shown::Left),
-            "{:?}",
-            screen.shown()
-        );
-        for typed in ["JOIN\n", "\n", "LEAVE\n"] {
-            screen.step(line(typed));
-            assert!(
-                matches!(screen.shown(), Shown::Left),
-                "{typed:?}: {:?}",
-                screen.shown()
-            );
-        }
-        assert!(!dir.exists(claim::FILE), "a claim code was armed");
-        dir.write(boot::NODE_FILE, b"{}").unwrap();
-        screen.step(line("\n"));
-        assert!(
-            matches!(screen.shown(), Shown::Prompt),
-            "{:?}",
-            screen.shown()
-        );
-    }
+    // `after_leave_nothing_typed_arms_until_the_daemon_started_over` went
+    // with LEAVE's screen (W3, §11 R9).
 
     #[test]
     fn the_end_of_the_keys_ends_the_screen_and_a_read_error_fails_it() {
