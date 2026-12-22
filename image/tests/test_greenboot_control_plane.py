@@ -370,5 +370,47 @@ class LostNodeKey(unittest.TestCase):
                 m.NODE_KEY, m.REGISTRY = saved
 
 
+class NoNodeKeyCase(unittest.TestCase):
+    """Rework task W3 (household-https-plan.md §11 R9; §11.11 question 17 (a),
+    owner 2026-12-18): the daemon has no node key, so no image may pass a boot
+    on the lost-key answer, whatever the state folder holds. With the CA whole
+    the plain port is never asked, and the boot fails as on any wrong answer.
+    Record: docs/build-records/2026-12-22-w3-node-key-out.md"""
+
+    def test_the_node_keys_answer_no_longer_passes(self):
+        import tempfile
+        answer = (b"HTTP/1.1 503 Service Unavailable\r\nx-rikuri-node-key: lost\r\n"
+                  b"content-length: 0\r\n\r\n")
+        with tempfile.TemporaryDirectory() as d:
+            # The files an earlier build's lost key showed: a registry, no key.
+            registry = os.path.join(d, "household.json")
+            with open(registry, "wb") as f:
+                f.write(b"{}")
+            saved = {name: getattr(m, name) for name in ("NODE_KEY", "REGISTRY") if hasattr(m, name)}
+            try:
+                m.NODE_KEY, m.REGISTRY = os.path.join(d, "node-key.der"), registry
+                now, asks = [0.0], []
+
+                def attempt():
+                    raise ConnectionRefusedError(111, "refused")
+
+                def ask_lost():
+                    asks.append(now[0])
+                    return answer
+
+                out = io.StringIO()
+                code = m.main(attempt=attempt, sleep=lambda s: now.__setitem__(0, now[0] + s),
+                              clock=lambda: now[0], out=out, ask_lost=ask_lost, ca_incomplete=lambda: False)
+            finally:
+                for name in ("NODE_KEY", "REGISTRY"):
+                    if name in saved:
+                        setattr(m, name, saved[name])
+                    else:
+                        delattr(m, name)
+        self.assertEqual((code, asks), (1, []))
+        self.assertIn("journalctl -b -u rikuri-control-plane", out.getvalue())
+        self.assertNotIn("node key", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
