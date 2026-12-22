@@ -17,6 +17,7 @@ use std::io;
 use serde::Serialize;
 
 use crate::restart::LastRestart;
+use crate::serve::ListenerReport;
 
 /// The node's static hostname, as systemd-hostnamed keeps it and 5c.4b's
 /// rename will write it. Repair 1 (verifier I-1; the owner, "/etc/hostname"):
@@ -88,6 +89,8 @@ pub struct HubReport {
     pub steps: Vec<HubStep>,
     // Why the node last restarted; `None` when that could not be read.
     pub restart: Option<LastRestart>,
+    // What the listeners refused or failed since this start (#232).
+    pub listener: ListenerReport,
 }
 
 /// The name step, from a read of [`HOSTNAME_FILE`].
@@ -117,6 +120,7 @@ pub fn report(
     owner: bool,
     hostname: &io::Result<String>,
     restart: Option<LastRestart>,
+    listener: ListenerReport,
 ) -> HubReport {
     let state = |step: SetupStep| match step {
         SetupStep::Connection => StepState::Done,
@@ -137,6 +141,7 @@ pub fn report(
             })
             .collect(),
         restart,
+        listener,
     }
 }
 
@@ -178,7 +183,13 @@ mod tests {
     #[test]
     fn every_step_in_order_with_its_state_from_the_node() {
         let id = "12345678-9abc-4ef0-8fed-cba987654321".to_owned();
-        let hub = report(id.clone(), true, &read("rikurisetup\n"), None);
+        let hub = report(
+            id.clone(),
+            true,
+            &read("rikurisetup\n"),
+            None,
+            ListenerReport::default(),
+        );
         assert_eq!(hub.node_id, id);
         assert_eq!(
             hub.steps.iter().map(|s| s.step).collect::<Vec<_>>(),
@@ -188,11 +199,23 @@ mod tests {
         use StepState::{Done, Later, Manual, Next, Unknown};
         assert_eq!(states, [Done, Done, Next, Manual, Later, Later, Later]);
 
-        let named = report(id.clone(), true, &read("rikuri01\n"), None);
+        let named = report(
+            id.clone(),
+            true,
+            &read("rikuri01\n"),
+            None,
+            ListenerReport::default(),
+        );
         assert_eq!(named.steps[2].state, Done);
-        let unread = report(id.clone(), true, &failed(), None);
+        let unread = report(id.clone(), true, &failed(), None, ListenerReport::default());
         assert_eq!(unread.steps[2].state, Unknown);
-        let unowned = report(id.clone(), false, &read("rikurisetup\n"), None);
+        let unowned = report(
+            id.clone(),
+            false,
+            &read("rikurisetup\n"),
+            None,
+            ListenerReport::default(),
+        );
         assert_eq!(unowned.steps[1].state, Next);
 
         // D22: the restart is passed through as read, or None.
@@ -202,7 +225,13 @@ mod tests {
             at_unix: 2000,
             last_alive_unix: Some(1500),
         };
-        let told = report(id, true, &read("rikuri01\n"), Some(restart));
+        let told = report(
+            id,
+            true,
+            &read("rikuri01\n"),
+            Some(restart),
+            ListenerReport::default(),
+        );
         assert_eq!(told.restart, Some(restart));
     }
 
@@ -211,7 +240,13 @@ mod tests {
         let id = "12345678-9abc-4ef0-8fed-cba987654321";
         for owner in [false, true] {
             for hostname in [read("rikurisetup\n"), read("rikuri01\n"), failed()] {
-                let hub = report(id.to_owned(), owner, &hostname, None);
+                let hub = report(
+                    id.to_owned(),
+                    owner,
+                    &hostname,
+                    None,
+                    ListenerReport::default(),
+                );
                 let power: Vec<_> = hub
                     .steps
                     .iter()
@@ -238,10 +273,16 @@ mod tests {
                 },
             ],
             restart: None,
+            listener: ListenerReport {
+                refused: 3,
+                last_refused_unix: Some(1700),
+                accept_failed: 0,
+                last_accept_failed_unix: None,
+            },
         };
         assert_eq!(
             serde_json::to_string(&hub).unwrap(),
-            r#"{"node_id":"12345678-9abc-4ef0-8fed-cba987654321","steps":[{"step":"lightning","state":"unknown"},{"step":"power","state":"manual"}],"restart":null}"#
+            r#"{"node_id":"12345678-9abc-4ef0-8fed-cba987654321","steps":[{"step":"lightning","state":"unknown"},{"step":"power","state":"manual"}],"restart":null,"listener":{"refused":3,"last_refused_unix":1700,"accept_failed":0,"last_accept_failed_unix":null}}"#
         );
     }
 }

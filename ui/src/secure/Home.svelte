@@ -9,6 +9,8 @@
      node can't read; it explains the setting and is never shown as done.
      D22: one sentence on why the node last restarted, from the hub's restart;
      when the node could not read it, the page says so.
+     #232: what the listeners refused or failed since the node started, from
+     the hub's listener; nothing refused says so too.
      Records: docs/build-records/2026-11-11-5c3b-claim-and-sign-in.md,
      docs/build-records/2026-11-11-5c4a-uuid-and-setup-hub.md,
      docs/build-records/2026-11-19-boot-cause-sentence.md,
@@ -19,6 +21,7 @@
   import Header from '../lib/Header.svelte';
   import { readHub, readSession, signOut } from '../lib/api';
   import { sentence } from '../lib/restart';
+  import { sentences } from '../lib/listener';
   import { t } from '../lib/i18n';
   import { shared } from '../lib/says';
 
@@ -104,6 +107,12 @@
         <section class="card" aria-labelledby="restart-title" data-restart={hub.restart?.cause ?? 'unread'}>
           <h2 id="restart-title">{t('restart.title')}</h2>
           <p class:unread={hub.restart === null}>{sentence(hub.restart)}</p>
+        </section>
+        <section class="card" aria-labelledby="listener-title" data-listener={hub.listener.refused + hub.listener.accept_failed === 0 ? 'none' : 'some'}>
+          <h2 id="listener-title">{t('listener.title')}</h2>
+          {#each sentences(hub.listener) as line (line)}
+            <p>{line}</p>
+          {/each}
         </section>
       {/if}
       <section class="card">

@@ -15,6 +15,7 @@ import type { SessionInfo } from '../generated/SessionInfo';
 import type { SessionOpened } from '../generated/SessionOpened';
 import type { SignInRequest } from '../generated/SignInRequest';
 import { parseRestart } from './restart';
+import { parseListener } from './listener';
 
 export type Outcome<T> =
   | { kind: 'ok'; value: T }
@@ -72,7 +73,11 @@ export function parseHub(value: unknown): HubReport | null {
   const said = v?.['restart'];
   const restart = said === null ? null : parseRestart(said);
   if (restart === undefined) return null;
-  return { node_id: id, steps, restart };
+  // #232: what the listeners refused or failed; exactly the node's, or the
+  // whole reply is unreadable.
+  const listener = parseListener(v?.['listener']);
+  if (listener === undefined) return null;
+  return { node_id: id, steps, restart, listener };
 }
 
 async function body(reply: Response): Promise<unknown> {

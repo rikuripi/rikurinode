@@ -1,0 +1,5 @@
+idle: fds 11, VmRSS:	   14108 kB, Threads:	5
+trickle: 256 connections sent headers and 1 of 4000 body bytes
+256 TLS mid-request: fds 267, VmRSS:	   23540 kB, VmHWM:	   32808 kB, Threads:	5
+trickle: still open after 12 s: 256
+host: 4 CPUs, MemTotal:       16370680 kB

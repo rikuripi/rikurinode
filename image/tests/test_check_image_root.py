@@ -1370,6 +1370,8 @@ class ControlPlane(unittest.TestCase):
         self.assertEqual(keys["CapabilityBoundingSet"], "CAP_NET_BIND_SERVICE")
         self.assertEqual(keys["StateDirectory"], "rikuri/control-plane")
         self.assertEqual(keys["StateDirectoryMode"], "0700")
+        # #232: an explicit descriptor limit above the listeners' cap.
+        self.assertEqual(keys["LimitNOFILE"], "4096")
         # 5c.4b-1: no RIKURI_NAMES; the name comes from /etc/hostname.
         self.assertEqual(keys["Environment"], "RIKURI_LISTEN=0.0.0.0:443 RIKURI_HTTP_LISTEN=0.0.0.0:80 "
                                               "RIKURI_STATE_DIR=/var/lib/rikuri/control-plane")
@@ -1390,6 +1392,8 @@ class ControlPlane(unittest.TestCase):
                 ("AmbientCapabilities=CAP_NET_BIND_SERVICE", "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYS_ADMIN",
                  "another capability"),
                 ("ProtectSystem=strict", "ProtectSystem=full", "a weaker protection"),
+                ("LimitNOFILE=4096\n", "", "no descriptor limit: systemd's default 1024 (#232)"),
+                ("LimitNOFILE=4096\n", "LimitNOFILE=1024\n", "a lower descriptor limit (#232)"),
                 ("Type=exec\n", "Type=exec\nExecStartPre=/bin/true\n", "a key the unit does not have"),
                 ("RIKURI_LISTEN=0.0.0.0:443", "RIKURI_LISTEN=0.0.0.0:8443", "another port"),
                 # 5c.4b-1: a configured name would outlive a rename.

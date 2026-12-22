@@ -82,6 +82,8 @@ pub struct Inner {
     pub bus_socket: PathBuf,
     /// Where why the node last restarted is read (D22; `Config`).
     pub restart_file: PathBuf,
+    /// The listeners' shared caps and what they refused (#232).
+    gate: Arc<crate::serve::Gate>,
     /// The latest time the node has seen: every time-based check reads the
     /// clock through it (#186 H6).
     clock: Floor,
@@ -149,7 +151,14 @@ impl App {
                 SIGNIN_DELAY_CAP,
             )),
             grants: Mutex::new(Grants::default()),
+            gate: crate::serve::Gate::new(crate::serve::Limits::NODE),
         }))
+    }
+
+    /// The gate both listeners share (#232): its counts go on the owner's
+    /// page.
+    pub fn gate(&self) -> Arc<crate::serve::Gate> {
+        Arc::clone(&self.0.gate)
     }
 
     /// The time, read through the floor (#186 H6), or none when the clock
@@ -1147,6 +1156,7 @@ async fn hub_handler(
         owner::exists(dir),
         &hostname,
         restart::now(&app.0.restart_file),
+        app.0.gate.report(),
     )))
 }
 
@@ -1260,6 +1270,11 @@ mod tests {
             (
                 "LastRestart.ts",
                 crate::restart::LastRestart::export_to_string(&cfg).unwrap(),
+            ),
+            // #232: what the listeners refused or failed.
+            (
+                "ListenerReport.ts",
+                crate::serve::ListenerReport::export_to_string(&cfg).unwrap(),
             ),
             // 5c.4b-2: naming the node.
             ("Renamed.ts", Renamed::export_to_string(&cfg).unwrap()),

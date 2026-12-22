@@ -1,0 +1,5 @@
+== old-30898c2: /home/hermes/.hermes/cache/scratch/oldcc.5xVf/control-plane/target/debug/rikuri-control-plane (sha256 f76a8b4eae977414)
+trickle: 32 connections sent headers and 1 of 4000 body bytes
+trickle: still open after 40 s: 32
+after: fds 11
+== end old-30898c2

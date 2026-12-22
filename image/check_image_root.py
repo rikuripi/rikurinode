@@ -244,6 +244,8 @@ CP_KEYS = {"[Unit]": {"Description": None, "After": "network.target"},
                          "Environment": "RIKURI_LISTEN=0.0.0.0:443 RIKURI_HTTP_LISTEN=0.0.0.0:80 "
                                         "RIKURI_STATE_DIR=/var/lib/rikuri/control-plane",
                          "AmbientCapabilities": "CAP_NET_BIND_SERVICE",
+                         # #232: above the listeners' cap of 256 connections (serve.rs).
+                         "LimitNOFILE": "4096",
                          "CapabilityBoundingSet": "CAP_NET_BIND_SERVICE", "PrivateDevices": "yes",
                          **_HARDENING, "Restart": "on-failure", "RestartSec": "5"},
            "[Install]": {"WantedBy": "multi-user.target"}}

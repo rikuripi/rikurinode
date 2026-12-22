@@ -1,0 +1,23 @@
+M1 total >= -> >: CAUGHT
+M2 per-peer >= -> >: CAUGHT
+M3 || -> &&: CAUGHT
+M4 open not counted: CAUGHT
+M5 peer not counted: CAUGHT
+M6 drop keeps total: CAUGHT
+M7 drop keeps peer: CAUGHT
+M8 n==0 -> n==1: CAUGHT
+M9 peer never forgotten: CAUGHT
+M10 refusal not counted: CAUGHT
+M11 refusal time not kept: CAUGHT
+M12 loop does not count failure: CAUGHT
+M13 failure not counted: CAUGHT
+M14 failure time not kept: CAUGHT
+M15 deadline never fires: CAUGHT
+M16 deadline is the header timeout: CAUGHT
+M17 place freed before served: CAUGHT
+M18 256 -> 255: CAUGHT
+M19 32 -> 33: CAUGHT
+M20 30 s -> 31 s: CAUGHT
+M21 body read error not passed on: CAUGHT
+M22 refused connection kept (admit always): CAUGHT
+BATCH DONE

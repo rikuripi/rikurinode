@@ -137,11 +137,13 @@ impl Node {
             https_listener,
             booted.identity.config.clone(),
             api_router(booted.app.clone()),
+            booted.app.gate(),
             wait(stopped.clone()),
         ));
         let redirect = tokio::spawn(serve_plain(
             plain_listener,
             plain_router(booted.app.clone(), https.port()),
+            booted.app.gate(),
             wait(stopped),
         ));
         Node {

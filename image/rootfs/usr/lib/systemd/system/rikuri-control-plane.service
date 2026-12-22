@@ -22,6 +22,10 @@ Type=exec
 User=rikuri-control
 Group=rikuri-control
 ExecStart=/usr/bin/rikuri-control-plane
+# #232: an explicit descriptor limit, well above the listeners' cap of 256
+# open connections (serve.rs, Limits::NODE), instead of systemd's default
+# soft limit of 1024. Record: docs/build-records/2026-12-19-conn-cap.md
+LimitNOFILE=4096
 Environment=RIKURI_LISTEN=0.0.0.0:443 RIKURI_HTTP_LISTEN=0.0.0.0:80 RIKURI_STATE_DIR=/var/lib/rikuri/control-plane
 StateDirectory=rikuri/control-plane
 StateDirectoryMode=0700

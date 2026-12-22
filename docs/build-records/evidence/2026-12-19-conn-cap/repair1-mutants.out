@@ -1,0 +1,6 @@
+baseline:
+baseline green
+R1 BodyTooSlow::fmt -> Ok(Default::default()): CAUGHT
+R2 is_end_stream -> true: CAUGHT
+R3 is_end_stream -> false: CAUGHT
+R4 size_hint -> Default::default(): CAUGHT

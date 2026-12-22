@@ -45,6 +45,7 @@ const HUB: HubReport = {
     { step: 'backup', state: 'later' },
   ],
   restart: POWER_CUT,
+  listener: { refused: 0, last_refused_unix: null, accept_failed: 0, last_accept_failed_unix: null },
 };
 
 type Answer = { status: number; body?: unknown; headers?: Record<string, string> } | 'offline';
@@ -662,6 +663,13 @@ test.describe('the SetupHub', () => {
     ['a first boot with a time before it', { status: 200, body: { ...HUB, restart: { cause: 'first-boot', at_unix: 9, last_alive_unix: 8 } } }],
     ['a restart with more than the node writes', { status: 200, body: { ...HUB, restart: { ...POWER_CUT, evidence: [] } } }],
     ['a restart that is a list', { status: 200, body: { ...HUB, restart: [POWER_CUT] } }],
+    // #232: a listener report that is not exactly the node's.
+    ['no listener report', { status: 200, body: { node_id: NODE_ID, steps: HUB.steps, restart: POWER_CUT } }],
+    ['a listener count that is text', { status: 200, body: { ...HUB, listener: { ...HUB.listener, refused: '3' } } }],
+    ['a negative listener count', { status: 200, body: { ...HUB, listener: { ...HUB.listener, accept_failed: -1 } } }],
+    ['a refusal time with nothing refused', { status: 200, body: { ...HUB, listener: { ...HUB.listener, last_refused_unix: 9 } } }],
+    ['a listener report with more than the node writes', { status: 200, body: { ...HUB, listener: { ...HUB.listener, open: 3 } } }],
+    ['a listener report that is null', { status: 200, body: { ...HUB, listener: null } }],
   ] as const) {
     test(`the hub unread when ${why}: said, never a guess, and sign-out stays`, async ({ page }) => {
       await api(page, { 'GET /api/session': { status: 200, body: INFO }, 'GET /api/hub': answer as Answer });
@@ -672,6 +680,49 @@ test.describe('the SetupHub', () => {
       await expect(page.getByRole('button', { name: t('home.signout') })).toBeVisible();
     });
   }
+});
+
+// #232: what the listeners refused or failed since the node started, in
+// words on the SetupHub; nothing refused says so too.
+// Record: docs/build-records/2026-12-19-conn-cap.md
+test.describe('the connections card', () => {
+  const AT = 1_800_000_400;
+  const card = (page: Page) => page.getByRole('region', { name: t('listener.title') });
+  const said = (page: Page, unix: number) => page.evaluate((u) => new Date(u * 1000).toLocaleString(), unix);
+  const show = async (page: Page, listener: HubReport['listener']) => {
+    await api(page, { 'GET /api/session': { status: 200, body: INFO }, 'GET /api/hub': { status: 200, body: { ...HUB, listener } } });
+    await page.goto('/home');
+  };
+
+  test('nothing refused or failed says so', async ({ page }) => {
+    const errors = watchErrors(page);
+    await show(page, HUB.listener);
+    await expect(card(page)).toHaveAttribute('data-listener', 'none');
+    await expect(card(page).getByRole('paragraph')).toHaveText(t('listener.none'));
+    expect(errors).toEqual([]);
+  });
+
+  test('refusals say how many and when', async ({ page }) => {
+    await show(page, { refused: 7, last_refused_unix: AT, accept_failed: 0, last_accept_failed_unix: null });
+    const want = t('listener.refused').replace('{n}', '7').replace('{at}', await said(page, AT));
+    await expect(card(page)).toHaveAttribute('data-listener', 'some');
+    await expect(card(page).getByRole('paragraph')).toHaveText(want);
+  });
+
+  test('failed accepts say how many and when, beside refusals', async ({ page }) => {
+    await show(page, { refused: 2, last_refused_unix: null, accept_failed: 266, last_accept_failed_unix: AT });
+    const want = [
+      t('listener.refused.untimed').replace('{n}', '2'),
+      t('listener.failed').replace('{n}', '266').replace('{at}', await said(page, AT)),
+    ];
+    await expect(card(page)).toHaveAttribute('data-listener', 'some');
+    await expect(card(page).getByRole('paragraph')).toHaveText(want);
+  });
+
+  test('a failure without a time says so without one', async ({ page }) => {
+    await show(page, { refused: 0, last_refused_unix: null, accept_failed: 1, last_accept_failed_unix: null });
+    await expect(card(page).getByRole('paragraph')).toHaveText(t('listener.failed.untimed').replace('{n}', '1'));
+  });
 });
 
 // D22: why the node last restarted, in one sentence on the SetupHub, its
