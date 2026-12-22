@@ -492,6 +492,37 @@ mod tests {
         }
     }
 
+    // A boot that fails returns its error to the daemon, which reports it
+    // (rule (c): no failure is silent): each variant says its cause.
+    #[test]
+    fn a_boot_error_says_its_cause() {
+        let cases = [
+            (
+                BootError::State(StateError::Io {
+                    path: "x".into(),
+                    source: std::io::Error::other("disk"),
+                }),
+                "disk",
+            ),
+            (
+                BootError::Random(RandomError),
+                "the system's random source failed",
+            ),
+            (
+                BootError::Tls(TlsError::CaChanged),
+                "TLS identity: the CA in the state folder is missing or is not the one being served",
+            ),
+            (
+                BootError::Claim(ClaimError::Random(RandomError)),
+                "claim code: the system's random source failed",
+            ),
+        ];
+        for (error, cause) in cases {
+            let shown = error.to_string();
+            assert!(shown.contains(cause), "{error:?} shows {shown:?}");
+        }
+    }
+
     // #186 H8: after the owner's new CA, the node boots under it, and the
     // mark the claim screen reads is gone.
     #[test]
