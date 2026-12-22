@@ -6,7 +6,7 @@
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w3-node-key-out` (worktree `~/wt/rikurinode-w3`) |
 | **Commits** | `fd798da` (red), `5c0ca13` (the removal), `625639b` (docs, record, evidence), `ba6642a` (verifier round 1 at this head), then repair 1: the `BootError` display test (evidence phase) |
-| **Status** | IN REVIEW: draft PR #236; verifier round 1 NOT YET PROVEN at `ba6642a` (CI's changed-lines mutants missed one); repair 1 pushed, round 1 to be re-run at the new head; high-risk, the owner merges |
+| **Status** | AWAITING OWNER MERGE: PR #236 ready for review; verifier round 1 PASS at `09c8712` (no Important finding, one nit); `Full gate (Ubuntu)` green; high-risk, the owner merges |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
@@ -70,7 +70,7 @@ N/A: a feature removal, not a defect fix (the red tests prove the behaviour that
 - [x] The local full gate at `625639b` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, all 11 steps; step 8's pinned images ran on this server's Docker, which is not a live node's, as the conductor's rules for this host allow; verifier round 1 nit 2): `full-gate: all 11 steps passed`, exit 0; the smoke run `smoke: RESULT PASS 29/29 checks` (evidence log). CI stays the reference run.
 - [x] Repair 1 of 2 (evidence phase, after verifier round 1's NOT YET PROVEN): CI's changed-lines mutants at `ba6642a` missed `boot.rs:59` `replace <impl fmt::Display for BootError>::fmt -> fmt::Result with Ok(Default::default())` (shard 0/8, job 157988595838: "3 mutants tested in 82s: 1 missed, 1 caught, 1 unviable"). The diff touched that impl (its `NodeKey` arm went), and no test read a boot error's text, which is what the daemon reports when a boot fails (`main.rs`, `return Err(error.into())`). Added `boot::tests::a_boot_error_says_its_cause`; CI's mutant and one per arm are now caught (evidence log). No production code changed.
 - [x] CI's changed-lines mutants on `6fe0da7` (after repair 1): `Rust mutants (changed lines)` pass, shards 0–7 pass; shard 0/8 (run 51164112394, job 158016740639): `3 mutants tested in 74s: 2 caught, 1 unviable` (the mutant missed at `ba6642a` now caught). `Full gate (Ubuntu)` pass on `6fe0da7` (job 158016740162). At `ba6642a` the image build and both VM drills passed; their result on the new head is read from `gh pr checks`.
-- [ ] The independent verifier: run by the conductor, not by this session.
+- [x] The independent verifier, run by the conductor (openai-codex/gpt-5.6-sol, one-shot, 701 s): round 1 at `ba6642a` NOT YET PROVEN (CI's changed-lines mutant missed; supplied by repair 1); round 1 re-run at `09c8712`: **PASS**, `Important: none`, one nit (below). Report: `~/reviews/rikurinode/pr236-09c87127e-r1.md` (outside git). Consumed: 1 of 2 repair cycles, 1 of 2 review rounds (the NOT YET PROVEN run corrected nothing in production code and was re-run as round 1). At `09c8712` every PR check passes, including the image build, both VM drills and `Rust mutants (changed lines)` (`gh pr checks 236`).
 
 ## 5. Close Out
 
@@ -80,7 +80,7 @@ N/A: a feature removal, not a defect fix (the red tests prove the behaviour that
 
 ## Skipped items — visible, never silent
 
-- CI and the verifier are recorded when they run (the verifier by the conductor, never by the builder).
+- Verifier nit (round 1 at `09c8712`): `docs/architecture/household-https-plan.md:154` still says PR #236 is "waiting for CI and the verifier". Not fixed in this PR, because only Build Records may change after the verifier's PASS. Disposition: the plan's §8 W3 row moves to "merged with evidence" in the next docs change that touches the plan, after the owner merges; status wording only, no behaviour or evidence claim.
 
 ## Evidence log
 
