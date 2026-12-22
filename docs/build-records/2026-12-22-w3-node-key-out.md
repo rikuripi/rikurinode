@@ -6,7 +6,7 @@
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w3-node-key-out` (worktree `~/wt/rikurinode-w3`) |
 | **Commits** | `fd798da` (red), `5c0ca13` (the removal), `625639b` (docs, record, evidence), this record update |
-| **Status** | IN REVIEW: draft PR, waiting for CI and the verifier; high-risk, the owner merges |
+| **Status** | IN REVIEW: draft PR #236, waiting for CI and the verifier; high-risk, the owner merges |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
