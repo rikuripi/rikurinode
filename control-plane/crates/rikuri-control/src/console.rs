@@ -10,7 +10,6 @@ use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use crate::claim::{self, Code};
 use crate::identity;
-use crate::key_lost;
 use crate::owner;
 use crate::pass;
 use crate::random;
@@ -36,16 +35,6 @@ pub enum Shown {
     /// A new CA, just made by `NEW`: its fingerprint, to compare once the
     /// owner has installed it again.
     IdentityMade(String),
-    /// The node key is lost or damaged (household task 3, task 2's flagged
-    /// concern 2): what is wrong, as the daemon marked it. Nothing typed
-    /// here arms or makes anything.
-    NodeKeyLost(String),
-    /// The node just left its household by `LEAVE` (owner's answer 1a,
-    /// 2026-12-11): it starts over as a new unclaimed node.
-    Left,
-    /// `LEAVE` was typed but the node could not forget its folder; why, in
-    /// full. The node still serves no pages and `LEAVE` can be typed again.
-    LeaveFailed(String),
     /// `JOIN` was typed: a second node is not offered ([`NOT_OFFERED`]);
     /// nothing was armed or changed. Enter goes back.
     NotOffered,
@@ -60,12 +49,10 @@ pub enum Shown {
 
 /// Whether a typed line asks for the update drill (owner directive 4,
 /// 2026-12-11): `DRILL` (any case, spaces around it aside) while the node's
-/// identity and node key are whole. It only starts the drill's root unit;
+/// identity is whole. It only starts the drill's root unit;
 /// every word of the drill itself is read by that unit from this keyboard.
 pub fn wants_drill(dir: &StateDir, typed: &str) -> bool {
-    typed.trim().eq_ignore_ascii_case("drill")
-        && !identity_lost(dir)
-        && node_key_lost(dir).is_none()
+    typed.trim().eq_ignore_ascii_case("drill") && !identity_lost(dir)
 }
 
 /// What the screen shows after `DRILL`: the drill's unit was started, or why
@@ -145,11 +132,6 @@ impl ClaimLoop {
     /// One input.
     pub fn step(&mut self, input: Input) -> Next {
         match input {
-            Input::Line(_) if matches!(self.shown, Shown::Left) => {
-                // After LEAVE, until the daemon has started over: nothing
-                // typed arms anything.
-                self.shown = after_left(&self.dir);
-            }
             Input::Line(line) => self.on_line(&line),
             Input::End => return Next::End,
             Input::ReadError(e) => return Next::Failed(e),
@@ -213,9 +195,6 @@ pub fn initial(dir: &StateDir) -> Shown {
     if identity_lost(dir) {
         return Shown::IdentityLost;
     }
-    if let Some(wrong) = node_key_lost(dir) {
-        return Shown::NodeKeyLost(wrong);
-    }
     if owner::exists(dir) {
         Shown::Claimed
     } else {
@@ -243,17 +222,6 @@ pub fn press_enter(dir: &StateDir, now_unix: u64) -> Shown {
 /// CA. Otherwise the line is Enter, whatever it says.
 pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
     if !identity_lost(dir) {
-        // Household task 3: with the node key lost or damaged, only LEAVE
-        // does anything (the owner's answer 1a, 2026-12-11).
-        if let Some(wrong) = node_key_lost(dir) {
-            if !typed.trim().eq_ignore_ascii_case("leave") {
-                return Shown::NodeKeyLost(wrong);
-            }
-            return match key_lost::leave(dir) {
-                Ok(()) => Shown::Left,
-                Err(e) => Shown::LeaveFailed(e.to_string()),
-            };
-        }
         return press_enter(dir, now_unix);
     }
     if !typed.trim().eq_ignore_ascii_case("new") {
@@ -269,35 +237,9 @@ pub fn line(dir: &StateDir, typed: &str, now_unix: u64) -> Shown {
     }
 }
 
-/// What a line shows after `LEAVE` ([`Shown::Left`]): the same until the
-/// daemon has started over (its `node.json` is written again), then the new
-/// node's first screen. Nothing typed meanwhile arms a code: a claim file
-/// written before the daemon's first start would make that start not a first
-/// one, and the new node would find its identity lost.
-pub fn after_left(dir: &StateDir) -> Shown {
-    if dir.exists(crate::boot::NODE_FILE) {
-        initial(dir)
-    } else {
-        Shown::Left
-    }
-}
-
 /// The daemon has marked the identity lost and the CA is not whole yet.
 fn identity_lost(dir: &StateDir) -> bool {
     identity::is_marked(dir) && tls::ca_problem(dir).is_ok_and(|problem| problem.is_some())
-}
-
-/// What is wrong, if the daemon has marked the node key lost and it is still
-/// lost or damaged (household task 3).
-fn node_key_lost(dir: &StateDir) -> Option<String> {
-    if !key_lost::is_marked(dir) {
-        return None;
-    }
-    // A folder that cannot be read is shown, never taken for a whole key.
-    match key_lost::problem(dir) {
-        Ok(wrong) => wrong,
-        Err(e) => Some(format!("the node key could not be checked: {e}")),
-    }
 }
 
 pub fn ca_fingerprint(dir: &StateDir) -> Fingerprint {
@@ -327,13 +269,6 @@ pub fn lan_address() -> Option<IpAddr> {
 
 /// Pairs of the fingerprint per line: 16 pairs are 47 columns.
 const PAIRS_PER_LINE: usize = 16;
-
-/// What the owner can do with the node key lost (the owner's answer 1a,
-/// 2026-12-11).
-const LEAVE_OFFER: &str = "\n  To make it a new node instead, type LEAVE and press Enter. It then\n  \
-forgets your household, its certificate and the owner's password, and\n  \
-starts over with no owner; its Bitcoin data is kept. Then claim it again\n  \
-as at setup.\n";
 
 /// The whole screen, plain ASCII, at most 80 columns per line (a problem's
 /// text aside, which the console wraps).
@@ -408,23 +343,6 @@ pub fn render(address: Option<IpAddr>, fingerprint: &Fingerprint, shown: &Shown)
             }
             s.push_str("  The node starts again within a few seconds. Open its address in a\n");
             s.push_str("  browser and install it again on each device, as at setup.\n");
-        }
-        Shown::NodeKeyLost(wrong) => {
-            s.push_str("  This node's household key was lost or damaged, so it serves no pages.\n");
-            s.push_str("  It makes no new key by itself: your other nodes know this node by\n");
-            s.push_str("  its key. If you did not expect this, stop and report it.\n");
-            let _ = writeln!(s, "  What is wrong: {wrong}");
-            s.push_str(LEAVE_OFFER);
-        }
-        Shown::Left => {
-            s.push_str("  This node left its household. It starts again as a new node within a\n");
-            s.push_str("  few seconds, with no owner and a new certificate. Claim it again as\n");
-            s.push_str("  at setup. Press Enter to see this node's screen again.\n");
-        }
-        Shown::LeaveFailed(why) => {
-            s.push_str("  This node could not leave its household, and still serves no pages.\n");
-            s.push_str("  To try again, type LEAVE and press Enter.\n");
-            let _ = writeln!(s, "  {why}");
         }
         Shown::Problem(why) => {
             s.push_str("  A code could not be armed. Press Enter to try again.\n");
@@ -852,222 +770,44 @@ mod tests {
         assert!(text.contains("install it again"), "{text}");
     }
 
-    // ---- household task 3: the node key lost or damaged --------------------
-
-    /// A node in a household whose node key is gone, as the daemon marks it.
-    fn key_gone(dir: &StateDir) {
-        dir.write(crate::household::FILE, b"{}").unwrap();
-        crate::key_lost::mark_lost(dir, "node-key.der is missing").unwrap();
-    }
-
+    // ---- W3 (household-https-plan.md §11 R9): no node key -----------------
+    //
+    // The lost-key screen, LEAVE and the screens after it went with the node
+    // key. An earlier build's files (its registry, its lost-key mark) change
+    // nothing shown, and LEAVE is any line: Enter.
     #[test]
-    fn a_lost_node_key_is_the_first_thing_shown_and_nothing_typed_arms_anything() {
+    fn an_earlier_builds_lost_key_files_change_nothing_and_leave_is_enter() {
         for owner in [false, true] {
             let (_scratch, dir) = open();
             if owner {
                 claimed(&dir);
             }
-            key_gone(&dir);
-            let Shown::NodeKeyLost(wrong) = initial(&dir) else {
-                panic!("owner {owner}: not shown");
-            };
-            assert_eq!(Some(wrong), crate::key_lost::problem(&dir).unwrap());
-            for typed in ["", "NEW", "JOIN", "yes"] {
-                assert!(
-                    matches!(line(&dir, typed, NOW), Shown::NodeKeyLost(_)),
-                    "{typed:?} (owner {owner})"
-                );
+            dir.write("household.json", b"{}").unwrap();
+            dir.write("node-key-lost", b"node-key.der is missing\n")
+                .unwrap();
+            let shown = initial(&dir);
+            if owner {
+                assert!(matches!(shown, Shown::Claimed), "{shown:?}");
+                assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Pass(_)));
+                assert!(owner::exists(&dir), "LEAVE forgot nothing");
+            } else {
+                assert!(matches!(shown, Shown::Prompt), "{shown:?}");
+                assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Code(_)));
             }
-            assert_eq!(claim::load(&dir).unwrap(), None, "no claim code armed");
-            assert_eq!(crate::pass::load(&dir).unwrap(), None, "no pass armed");
-            assert!(!dir.exists(crate::node_key::FILE), "no key made");
+            assert!(dir.exists("household.json"));
+            let text = render(Some(LAN), &made(), &shown);
+            assert!(!text.contains("household key"), "{text}");
+            assert!(!text.contains("LEAVE"), "{text}");
         }
     }
 
     #[test]
-    fn a_folder_that_cannot_be_read_is_shown_never_taken_for_a_whole_key() {
-        let (scratch, dir) = open();
-        crate::key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
-        std::fs::create_dir(scratch.0.join(crate::household::FILE)).unwrap();
-        let Shown::NodeKeyLost(wrong) = initial(&dir) else {
-            panic!("an unreadable registry was taken for a whole key");
-        };
-        assert!(
-            wrong.starts_with("the node key could not be checked: "),
-            "{wrong}"
-        );
-    }
-
-    // The screen agrees with the daemon: until the daemon has found the key
-    // lost and serves its answer (the mark), the screen shows what it shows.
-    #[test]
-    fn the_screen_shows_a_lost_key_only_once_the_daemon_has_marked_it() {
+    fn drill_no_longer_asks_about_a_node_key() {
         let (_scratch, dir) = open();
-        dir.write(crate::household::FILE, b"{}").unwrap();
-        assert!(matches!(initial(&dir), Shown::Prompt));
-        crate::key_lost::mark_lost(&dir, "node-key.der is missing").unwrap();
-        assert!(matches!(initial(&dir), Shown::NodeKeyLost(_)));
-    }
-
-    #[test]
-    fn the_key_mark_alone_shows_nothing_once_the_key_is_whole() {
-        let (_scratch, dir) = open();
-        crate::key_lost::mark_lost(&dir, "was damaged").unwrap();
-        crate::node_key::ensure(&dir).unwrap();
-        assert!(matches!(initial(&dir), Shown::Prompt));
-    }
-
-    // Changed with the owner's answer 1a (2026-12-11): the screen now offers
-    // LEAVE, and nothing else. It was `..._and_offers_nothing`.
-    #[test]
-    fn the_lost_key_screen_says_what_happened_and_offers_leave_only() {
-        let text = render(
-            Some(LAN),
-            &made(),
-            &Shown::NodeKeyLost("node-key.der is missing".to_owned()),
-        );
-        assert!(text.contains("household key was lost or damaged"), "{text}");
-        assert!(
-            text.contains("What is wrong: node-key.der is missing"),
-            "{text}"
-        );
-        assert!(!text.contains("Claim code:"), "{text}");
-        assert!(!text.contains("Press Enter"), "{text}");
-        assert!(!text.contains("JOIN"), "{text}");
-        for said in [
-            "type LEAVE",
-            "forgets your household",
-            "owner's password",
-            "Bitcoin data is kept",
-            "claim it again",
-        ] {
-            assert!(text.contains(said), "{said}: {text}");
-        }
-        assert!(!text.contains("Add a node"), "{text}");
-    }
-
-    /// The names left in the folder, `.lock` files aside.
-    fn left_in(dir: &StateDir) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(dir.root())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|n| !n.ends_with(".lock"))
-            .collect();
-        names.sort();
-        names
-    }
-
-    #[test]
-    fn leave_at_the_lost_key_screen_forgets_the_household_and_says_what_comes_next() {
-        for typed in ["LEAVE", "leave", "  Leave \n"] {
-            let (_scratch, dir) = open();
-            claimed(&dir);
-            tls::load_or_create(
-                &dir,
-                &crate::names::Names::new(["rikuri01.local"]).unwrap(),
-                None,
-                time::OffsetDateTime::now_utc(),
-            )
+        dir.write("household.json", b"{}").unwrap();
+        dir.write("node-key-lost", b"node-key.der is missing\n")
             .unwrap();
-            key_gone(&dir);
-            assert!(matches!(line(&dir, typed, NOW), Shown::Left), "{typed:?}");
-            assert_eq!(left_in(&dir), Vec::<String>::new(), "{typed:?}");
-            assert!(!owner::exists(&dir));
-            // The daemon starts over; until then the screen shows the prompt
-            // of a new node.
-            assert!(matches!(initial(&dir), Shown::Prompt), "{typed:?}");
-        }
-    }
-
-    #[test]
-    fn leave_does_nothing_unless_the_node_key_is_lost() {
-        // A claimed node with its key whole: LEAVE is any line, Enter.
-        let (_scratch, dir) = open();
-        claimed(&dir);
-        crate::node_key::ensure(&dir).unwrap();
-        dir.write(crate::household::FILE, b"{}").unwrap();
-        let before = left_in(&dir);
-        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Pass(_)));
-        assert!(owner::exists(&dir));
-        assert!(dir.exists(crate::household::FILE));
-        assert!(dir.exists(crate::node_key::FILE));
-        assert!(
-            left_in(&dir)
-                .iter()
-                .all(|n| before.contains(n) || n == crate::pass::FILE)
-        );
-        // The key lost but the daemon has not marked it: still nothing.
-        let (_s, unmarked) = open();
-        claimed(&unmarked);
-        unmarked.write(crate::household::FILE, b"{}").unwrap();
-        assert!(matches!(line(&unmarked, "LEAVE", NOW), Shown::Pass(_)));
-        assert!(owner::exists(&unmarked));
-        // With the identity lost, LEAVE is not NEW and does nothing.
-        let (_s, ca_lost) = open();
-        lost(&ca_lost);
-        key_gone(&ca_lost);
-        assert!(matches!(line(&ca_lost, "LEAVE", NOW), Shown::IdentityLost));
-        assert!(ca_lost.exists(crate::household::FILE));
-    }
-
-    #[test]
-    fn after_leave_nothing_typed_arms_a_code_until_the_daemon_has_started_over() {
-        let (_scratch, dir) = open();
-        claimed(&dir);
-        key_gone(&dir);
-        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Left));
-        for _ in 0..3 {
-            assert!(matches!(after_left(&dir), Shown::Left));
-        }
-        assert_eq!(left_in(&dir), Vec::<String>::new(), "nothing written");
-        // The daemon has booted the new node.
-        dir.write(crate::boot::NODE_FILE, b"{}").unwrap();
-        assert!(matches!(after_left(&dir), Shown::Prompt));
-    }
-
-    #[test]
-    fn a_leave_that_fails_is_shown_and_can_be_typed_again() {
-        let (scratch, dir) = open();
-        claimed(&dir);
-        key_gone(&dir);
-        // Something in the folder that is not a file: never in a real one.
-        std::fs::create_dir(scratch.0.join("in-the-way")).unwrap();
-        let Shown::LeaveFailed(why) = line(&dir, "LEAVE", NOW) else {
-            panic!("a failed leave was not shown");
-        };
-        assert!(why.contains("in-the-way"), "{why}");
-        // The leave is unfinished: the screen still shows the lost key.
-        assert!(matches!(initial(&dir), Shown::NodeKeyLost(_)));
-        std::fs::remove_dir(scratch.0.join("in-the-way")).unwrap();
-        assert!(matches!(line(&dir, "LEAVE", NOW), Shown::Left));
-        assert_eq!(left_in(&dir), Vec::<String>::new());
-    }
-
-    #[test]
-    fn the_left_and_failed_screens_say_what_happened_and_what_to_do() {
-        let left = render(Some(LAN), &made(), &Shown::Left);
-        for said in [
-            "left its household",
-            "new node",
-            "Claim it again",
-            "Press Enter",
-        ] {
-            assert!(left.contains(said), "{said}: {left}");
-        }
-        assert!(!left.contains("JOIN"), "{left}");
-        let failed = render(
-            Some(LAN),
-            &made(),
-            &Shown::LeaveFailed("disk full".to_owned()),
-        );
-        for said in ["could not leave", "disk full", "type LEAVE"] {
-            assert!(failed.contains(said), "{said}: {failed}");
-        }
-        for text in [left, failed] {
-            assert!(text.is_ascii(), "{text}");
-            assert!(text.lines().all(|l| l.len() <= 80), "{text}");
-            assert!(!text.contains("Ctrl+Alt"), "{text}");
-        }
+        assert!(wants_drill(&dir, "DRILL"));
     }
 
     // ---- one node (household-https-plan.md §11 R9, W1): JOIN refused ------
@@ -1104,8 +844,6 @@ mod tests {
             Shown::Prompt,
             Shown::Code(code),
             Shown::Claimed,
-            Shown::NodeKeyLost("x".to_owned()),
-            Shown::Left,
             Shown::NotOffered,
         ] {
             let text = render(Some(LAN), &made(), &shown);

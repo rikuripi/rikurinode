@@ -22,8 +22,8 @@ use rikuri_control::config::{Config, ConfigError};
 use rikuri_control::state::StateDir;
 use rikuri_control::status::{self, Started};
 use rikuri_control::{
-    address, api_router, boot, claim, console, heartbeat, identity, key_lost, node_key, owner,
-    plain_router, serve_plain, serve_tls, smoke,
+    address, api_router, boot, claim, console, heartbeat, identity, owner, plain_router,
+    serve_plain, serve_tls, smoke,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -113,43 +113,23 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Ok(booted) => break booted,
                 Err(e) => e,
             };
-            let Some(lost) = error.lost() else {
+            let Some(missing) = error.identity_lost().map(str::to_owned) else {
                 return Err(error.into());
             };
-            match &lost {
-                boot::Lost::Identity(missing) => error!(
-                    %missing,
-                    "the node's identity is lost: it serves no pages and makes no new CA by itself; \
-                     the owner makes one at the node's screen"
-                ),
-                // Household task 3 (task 2's flagged concern 2): a lost or
-                // damaged node key is answered, never a stop that greenboot
-                // would count toward a rollback.
-                boot::Lost::NodeKey(wrong) => error!(
-                    %wrong,
-                    "the node key is lost or damaged: the node serves no pages and makes no new \
-                     node key by itself; the node's screen says what happened"
-                ),
-            }
+            error!(
+                %missing,
+                "the node's identity is lost: it serves no pages and makes no new CA by itself; \
+                 the owner makes one at the node's screen"
+            );
             let plain = match config.http {
                 Some(addr) => Some(TcpListener::bind(addr).await?),
                 None => None,
             };
             let stop = wait(stopped.clone());
             let dir = StateDir::open(&config.state_dir)?;
-            match lost {
-                boot::Lost::Identity(_) => {
-                    match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
-                        identity::Waited::Whole => {}
-                        identity::Waited::Stopped => return Ok(()),
-                    }
-                }
-                boot::Lost::NodeKey(_) => {
-                    match key_lost::serve_until_whole(dir, plain, key_lost::EVERY, stop).await? {
-                        key_lost::Waited::Whole | key_lost::Waited::Left => {}
-                        key_lost::Waited::Stopped => return Ok(()),
-                    }
-                }
+            match identity::serve_until_whole(dir, plain, identity::EVERY, stop).await? {
+                identity::Waited::Whole => {}
+                identity::Waited::Stopped => return Ok(()),
             }
         };
         info!(
@@ -158,8 +138,6 @@ fn run() -> Result<(), Box<dyn Error>> {
             ca_created = booted.identity.ca_created,
             server_certificate_issued = booted.identity.server_issued,
             server_certificate_names = ?booted.identity.server_meta.names,
-            node_key_sha256 = %node_key::fingerprint(booted.node_key.public()),
-            node_key_made = booted.node_key_made,
             "node identity: compare the fingerprint with the one the browser shows"
         );
         if booted.armed.is_some() {

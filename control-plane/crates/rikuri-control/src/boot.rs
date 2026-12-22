@@ -18,7 +18,6 @@ use crate::config::Config;
 use crate::http::App;
 use crate::identity;
 use crate::names::LiveNames;
-use crate::node_key::{self, NodeKey, NodeKeyError};
 use crate::owner;
 use crate::random::{self, RandomError};
 use crate::session::Store;
@@ -42,9 +41,6 @@ pub struct Booted {
     /// unclaimed node, and only then.
     pub armed: Option<Code>,
     pub node: NodeFile,
-    /// The node key (household plan P5), and whether this start made it.
-    pub node_key: NodeKey,
-    pub node_key_made: bool,
     /// The certificate's names and address, followed (5c.2, 5c.4b-1): the
     /// daemon's ticks and the rename route share it.
     pub follower: Arc<Follower>,
@@ -56,7 +52,6 @@ pub enum BootError {
     Random(RandomError),
     Tls(TlsError),
     Claim(ClaimError),
-    NodeKey(NodeKeyError),
 }
 
 impl fmt::Display for BootError {
@@ -66,7 +61,6 @@ impl fmt::Display for BootError {
             BootError::Random(e) => write!(f, "{e}"),
             BootError::Tls(e) => write!(f, "{e}"),
             BootError::Claim(e) => write!(f, "{e}"),
-            BootError::NodeKey(e) => write!(f, "{e}"),
         }
     }
 }
@@ -74,22 +68,35 @@ impl fmt::Display for BootError {
 impl std::error::Error for BootError {}
 
 /// Files a first boot may have written before a power cut cut it short: the
-/// CA's and the server certificate's, which it writes first (#186 H8), then
-/// the node key (household plan P5).
+/// CA's and the server certificate's, which it writes first (#186 H8), and
+/// the node key an earlier build wrote next ([`EARLIER_NODE_KEY`]).
 const FIRST_FILES: [&str; 6] = [
     tls::CA_KEY,
     tls::CA_CERT,
     tls::SERVER_KEY,
     tls::SERVER_CERT,
     tls::SERVER_META,
-    node_key::FILE,
+    EARLIER_NODE_KEY,
 ];
+
+/// The node key an earlier build made at its first start (household task 2,
+/// removed with §11 R9's W3). This build neither makes, reads nor removes it:
+/// an earlier image, if the node is rolled back to one, finds it as it left
+/// it. Listed among [`FIRST_FILES`] so that such a build's first start, cut
+/// short after the key, stays a first start here.
+pub const EARLIER_NODE_KEY: &str = "node-key.der";
 
 /// The mark an earlier build's join wrote first and removed last while it
 /// installed a household (household task 3, gone since §11 R9's W1).
 pub const JOINING: &str = "joining-household";
+/// The mark an earlier build's `LEAVE` at the node's screen wrote first and
+/// removed last (the owner's answer 1a, 2026-12-11; the screen that offered
+/// it went with §11 R9's W3).
+pub const LEAVING: &str = "leaving-household";
 /// The lock that install held, and the start that finished one cut short.
 const INSTALL_LOCK: &str = "install.lock";
+/// The lock that leave held, and the start that finishes one cut short.
+const LEAVE_LOCK: &str = "leave.lock";
 
 /// Forgets a household install an earlier build began and did not finish
 /// ([`JOINING`] still there): every file but the `.lock` files, the mark
@@ -100,11 +107,58 @@ pub fn finish_join(dir: &StateDir) -> Result<bool, StateError> {
     if dir.read(JOINING)?.is_none() {
         return Ok(false);
     }
-    crate::key_lost::forget(dir, JOINING)?;
+    forget(dir, JOINING)?;
     tracing::warn!(
         "joining a household was cut short: this node forgot what it had written and starts over as a new node"
     );
     Ok(true)
+}
+
+/// Finishes a `LEAVE` an earlier build began at the node's screen and did
+/// not finish ([`LEAVING`] still there), as [`finish_join`] does: the owner
+/// asked for it, so the next boot honours it. `true` when there was one.
+pub fn finish_leave(dir: &StateDir) -> Result<bool, StateError> {
+    let _held = dir.lock(LEAVE_LOCK)?;
+    if dir.read(LEAVING)?.is_none() {
+        return Ok(false);
+    }
+    forget(dir, LEAVING)?;
+    tracing::warn!(
+        "a leave of the household cut short was finished: this node starts over as a new node"
+    );
+    Ok(true)
+}
+
+/// Removes every file in the folder but the `.lock` files (another process
+/// may hold one: removing it would let a second holder in), in name order,
+/// `mark` last. Anything that cannot be removed (never a folder in a real
+/// one) stops it with an error, and `mark` stays.
+fn forget(dir: &StateDir, mark: &str) -> Result<(), StateError> {
+    let io = |source| StateError::Io {
+        path: dir.root().to_path_buf(),
+        source,
+    };
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir.root()).map_err(io)? {
+        let name = entry.map_err(io)?.file_name();
+        // A name that is not UTF-8 is never one the node writes; it is
+        // refused by name, never skipped.
+        let Some(name) = name.to_str() else {
+            return Err(io(std::io::Error::other(format!(
+                "{name:?} in the state folder is not a name the node writes"
+            ))));
+        };
+        if name.ends_with(".lock") || name == mark {
+            continue;
+        }
+        names.push(name.to_owned());
+    }
+    // In name order, so that a failure stops at the same file every time.
+    names.sort();
+    for name in names {
+        dir.remove(&name)?;
+    }
+    dir.remove(mark).map(|_| ())
 }
 
 /// A first start: the state folder holds nothing but [`FIRST_FILES`] (and
@@ -140,37 +194,6 @@ impl BootError {
             _ => None,
         }
     }
-
-    /// What is wrong, if the node key is lost or damaged (household task 3,
-    /// closing task 2's flagged concern 2): the daemon then serves
-    /// `key_lost`'s answer instead of stopping.
-    pub fn node_key_lost(&self) -> Option<String> {
-        match self {
-            BootError::NodeKey(e @ (NodeKeyError::Lost | NodeKeyError::Unreadable)) => {
-                Some(e.to_string())
-            }
-            _ => None,
-        }
-    }
-
-    /// What the daemon answers instead of stopping, if anything: a lost
-    /// identity (#186 H8) or a lost or damaged node key (household task 3).
-    /// One error is never both.
-    pub fn lost(&self) -> Option<Lost> {
-        if let Some(missing) = self.identity_lost() {
-            return Some(Lost::Identity(missing.to_owned()));
-        }
-        self.node_key_lost().map(Lost::NodeKey)
-    }
-}
-
-/// See [`BootError::lost`].
-#[derive(Debug, PartialEq, Eq)]
-pub enum Lost {
-    /// What is missing of the identity.
-    Identity(String),
-    /// What is wrong with the node key.
-    NodeKey(String),
 }
 
 impl From<StateError> for BootError {
@@ -188,12 +211,6 @@ impl From<RandomError> for BootError {
 impl From<TlsError> for BootError {
     fn from(e: TlsError) -> Self {
         BootError::Tls(e)
-    }
-}
-
-impl From<NodeKeyError> for BootError {
-    fn from(e: NodeKeyError) -> Self {
-        BootError::NodeKey(e)
     }
 }
 
@@ -218,9 +235,10 @@ pub fn boot_with_clock(
     read_clock: fn() -> Option<u64>,
 ) -> Result<Booted, BootError> {
     let dir = StateDir::open(&config.state_dir)?;
-    // The owner's answer 1a (2026-12-11): a leave of the household begun at
-    // the screen and cut short is finished before anything is read.
-    crate::key_lost::finish_leave(&dir)?;
+    // The owner's answer 1a (2026-12-11): a leave of the household an
+    // earlier build began at the screen and a power cut ended is finished
+    // before anything is read.
+    finish_leave(&dir)?;
     // An install of a household that an earlier build began and a power cut
     // ended (household task 3; the join is gone since §11 R9's W1) is
     // forgotten the same way, so the node starts over as new.
@@ -240,11 +258,6 @@ pub fn boot_with_clock(
         tls::load(&dir, &names.get(), lan, OffsetDateTime::now_utc())?
     };
     identity::clear_mark(&dir)?;
-    // The node key next, before `node.json`: a power cut between the two
-    // leaves a first start. It is made where none exists and no household
-    // registry pins it; with a registry it is never made again by itself.
-    let (node_key, node_key_made) = node_key::ensure(&dir)?;
-    crate::key_lost::clear_mark(&dir)?;
     let node = match existing {
         Some(node) => node,
         None => {
@@ -291,8 +304,6 @@ pub fn boot_with_clock(
         identity,
         armed,
         node,
-        node_key,
-        node_key_made,
         follower,
     })
 }
@@ -481,31 +492,6 @@ mod tests {
         }
     }
 
-    // CI's mutant in main.rs (`&&` -> `||` on the two lost checks, on
-    // 9f070b3): the choice is now `lost`, and each kind is answered as
-    // itself; any other error is not answered.
-    #[test]
-    fn lost_is_the_identity_or_the_node_key_and_nothing_else() {
-        let identity = BootError::Tls(TlsError::IdentityLost("missing: ca.key.der".to_owned()));
-        assert_eq!(
-            identity.lost(),
-            Some(Lost::Identity("missing: ca.key.der".to_owned()))
-        );
-        for key in [NodeKeyError::Lost, NodeKeyError::Unreadable] {
-            let wrong = key.to_string();
-            assert_eq!(BootError::NodeKey(key).lost(), Some(Lost::NodeKey(wrong)));
-        }
-        for other in [
-            BootError::Tls(TlsError::CaWhole),
-            BootError::State(StateError::Io {
-                path: "x".into(),
-                source: std::io::Error::other("disk"),
-            }),
-        ] {
-            assert_eq!(other.lost(), None, "{other}");
-        }
-    }
-
     // #186 H8: after the owner's new CA, the node boots under it, and the
     // mark the claim screen reads is gone.
     #[test]
@@ -528,63 +514,29 @@ mod tests {
         assert!(!dir.exists(crate::identity::MARK));
     }
 
-    // Household task 2 (P5): the node key is made at the first start, kept
-    // after, and made for a node started before it existed, while no
-    // household registry can have pinned another one.
+    // Household task 2's node key tests went with the key (W3, §11 R9): a
+    // boot no longer makes, keeps or refuses on one (tests/no_node_key.rs).
+    // This one stays, rewritten for the earlier build's file: a first boot
+    // of that build cut short after its node key, before node.json, is
+    // still a first start here, and the key file is left as it was.
     #[test]
-    fn the_first_start_makes_the_node_key_and_later_starts_keep_it() {
-        let scratch = Scratch::new();
-        let first = boot(&config(&scratch), Started::now(), None).unwrap();
-        assert!(first.node_key_made);
-        let dir = StateDir::open(&scratch.0).unwrap();
-        assert!(dir.exists(node_key::FILE));
-        let second = boot(&config(&scratch), Started::now(), None).unwrap();
-        assert!(!second.node_key_made);
-        assert_eq!(second.node_key.public(), first.node_key.public());
-        // A node from before this change: started, claimed, no key, no registry.
-        assert!(dir.remove(node_key::FILE).unwrap());
-        let upgraded = boot(&config(&scratch), Started::now(), None).unwrap();
-        assert!(upgraded.node_key_made);
-        assert!(!upgraded.identity.ca_created, "the CA is kept");
-        assert_eq!(upgraded.node.instance_id, first.node.instance_id);
-    }
-
-    #[test]
-    fn with_a_registry_a_lost_node_key_refuses_the_start_and_makes_none() {
-        let scratch = Scratch::new();
-        boot(&config(&scratch), Started::now(), None).unwrap();
-        let dir = StateDir::open(&scratch.0).unwrap();
-        dir.write(crate::household::FILE, b"{}").unwrap();
-        assert!(dir.remove(node_key::FILE).unwrap());
-        let err = boot(&config(&scratch), Started::now(), None)
-            .err()
-            .expect("the start is refused");
-        assert!(
-            matches!(err, BootError::NodeKey(NodeKeyError::Lost)),
-            "{err}"
-        );
-        assert!(err.to_string().contains(node_key::FILE), "{err}");
-        assert!(err.identity_lost().is_none(), "not the CA's lost identity");
-        assert!(!dir.exists(node_key::FILE));
-    }
-
-    // A first boot cut short after the node key, before node.json: still a
-    // first start, and the key it wrote is kept.
-    #[test]
-    fn a_first_start_cut_short_after_the_node_key_is_still_a_first_start() {
+    fn a_first_start_of_an_earlier_build_cut_short_after_its_node_key_is_still_a_first_start() {
         let scratch = Scratch::new();
         let dir = StateDir::open(&scratch.0).unwrap();
         let names = Names::new(["rikuri01.local"]).unwrap();
         tls::load_or_create(&dir, &names, None, OffsetDateTime::now_utc()).unwrap();
-        let (key, _) = node_key::ensure(&dir).unwrap();
+        dir.write(EARLIER_NODE_KEY, b"an earlier build's key")
+            .unwrap();
         assert!(dir.remove(tls::CA_CERT).unwrap());
         let booted = boot(&config(&scratch), Started::now(), None).unwrap();
         assert!(
             booted.identity.ca_created,
             "a first start makes the CA whole"
         );
-        assert!(!booted.node_key_made);
-        assert_eq!(booted.node_key.public(), key.public());
         assert!(booted.armed.is_some());
+        assert_eq!(
+            dir.read(EARLIER_NODE_KEY).unwrap().as_deref(),
+            Some(&b"an earlier build's key"[..])
+        );
     }
 }
