@@ -1,0 +1,6 @@
+m1 finish_leave never finishes: CAUGHT
+m2 finish_leave on every boot: CAUGHT
+m3 earlier node key not a first file: CAUGHT
+m4 drill ignores a lost identity: CAUGHT
+m5 rikuri.local back in san_names: CAUGHT
+m6 finish_join via LEAVING's forget: CAUGHT
