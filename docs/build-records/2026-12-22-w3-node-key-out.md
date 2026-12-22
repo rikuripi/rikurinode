@@ -5,8 +5,8 @@
 | **Date** | 2026-12-22 |
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w3-node-key-out` (worktree `~/wt/rikurinode-w3`) |
-| **Commits** | (filled at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `fd798da` (red), `5c0ca13` (the removal), `625639b` (docs, record, evidence), this record update |
+| **Status** | IN REVIEW: draft PR, waiting for CI and the verifier; high-risk, the owner merges |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
@@ -66,19 +66,19 @@ N/A: a feature removal, not a defect fix (the red tests prove the behaviour that
 - [x] Workspace tests, clippy and fmt on the change (evidence log).
 - [x] The real binaries: an update over a state folder the old binary made, and a node with its node key lost, both on the real daemons (evidence log, `evidence/2026-12-22-w3-node-key-out/upgrade-drill.*`).
 - [x] Hand mutants of the changed code, all caught, with the strict command's baseline green (evidence log).
-- [ ] The local full gate (below, once run).
+- [x] The local full gate at `625639b` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, all 11 steps, Docker on this server): `full-gate: all 11 steps passed`, exit 0; the smoke run `smoke: RESULT PASS 29/29 checks` (evidence log). CI stays the reference run.
 - [ ] CI on the PR head: `Full gate (Ubuntu)`, the image build and VM drills, the changed-lines mutants.
 - [ ] The independent verifier: run by the conductor, not by this session.
 
 ## 5. Close Out
 
-- [ ] Full gate (below).
+- [x] Full gate: locally at `625639b`, all 11 steps passed (smoke 29/29); CI's run on the PR head is recorded when it finishes.
 - [x] Knowledge layer: THREAT_MODEL T27, T28 and T30 no longer state the node key, the registry, the messages, the lost-key mode or `rikuri.local` in the certificate as current; the plan's §8 rows 1, 2, 4 and W3. No help page, runbook or UI text named the node key, `LEAVE` or the lost-key screen (`git grep` outside `docs/build-records` and the plan).
 - Backlog, not started: `tls::household_ca_problem` is now used only by its own tests (the join's check, a W1 leftover); a later task may remove it.
 
 ## Skipped items — visible, never silent
 
-- The local full gate, CI and the verifier are recorded when they run.
+- CI and the verifier are recorded when they run (the verifier by the conductor, never by the builder).
 
 ## Evidence log
 
@@ -118,3 +118,5 @@ new: /api/setup over HTTPS: 200 {"claimed":false,"claim":"armed",...
 | m4 `DRILL` with a lost identity (`&&` → `\|\|`) | CAUGHT | `console_loop`'s drill test |
 | m5 `rikuri.local` pushed back in `san_names` | CAUGHT | `tls::no_server_certificate_names_rikuri_local`, `no_node_key`'s certificate tests, the name lists |
 | m6 `finish_join` forgetting under `LEAVING` | CAUGHT | `single_node`'s `finish_join` tests |
+
+**The local full gate at `625639b`** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`): steps 1 to 11 ran, step 8 in the pinned images; step 9's smoke run `smoke: RESULT PASS 29/29 checks`; last lines `full-gate: all 11 steps passed`, exit 0. (A `smoke: RESULT FAIL` line inside step 9's `cargo test` output is a smoke unit test's expected negative case, as are step 3's "FAILED to" lines.)
