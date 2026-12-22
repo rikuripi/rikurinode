@@ -136,3 +136,5 @@ m11 Claim arm says nothing: CAUGHT
 ```
 
 `boot::tests`: `test result: ok. 11 passed; 0 failed`.
+
+**The local full gate after repair 1, at `2edd144`** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, run again because the repair touched what it checks): exit 0, `smoke: RESULT PASS 29/29 checks`, `full-gate: all 11 steps passed`; step 11 warned as before (no token locally).
