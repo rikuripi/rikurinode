@@ -1,0 +1,7 @@
+baseline:
+baseline green
+m7 BootError::fmt -> Ok(Default::default()) (CI's missed mutant): CAUGHT
+m8 State arm says nothing: CAUGHT
+m9 Random arm says nothing: CAUGHT
+m10 Tls arm says nothing: CAUGHT
+m11 Claim arm says nothing: CAUGHT

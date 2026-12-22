@@ -5,8 +5,8 @@
 | **Date** | 2026-12-22 |
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w3-node-key-out` (worktree `~/wt/rikurinode-w3`) |
-| **Commits** | `fd798da` (red), `5c0ca13` (the removal), `625639b` (docs, record, evidence), this record update |
-| **Status** | IN REVIEW: draft PR #236, waiting for CI and the verifier; high-risk, the owner merges |
+| **Commits** | `fd798da` (red), `5c0ca13` (the removal), `625639b` (docs, record, evidence), `ba6642a` (verifier round 1 at this head), then repair 1: the `BootError` display test (evidence phase) |
+| **Status** | IN REVIEW: draft PR #236; verifier round 1 NOT YET PROVEN at `ba6642a` (CI's changed-lines mutants missed one); repair 1 pushed, round 1 to be re-run at the new head; high-risk, the owner merges |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
@@ -35,7 +35,7 @@
 
 ## 1. Plan
 
-1. Red tests (one commit): `tests/single_node.rs` (the certificate over the real handshake, the re-issue, the lost or damaged node key beside a registry through the real boot and listeners, no node key made at a first start) and `image/tests/test_greenboot_control_plane.py` (the node key's answer fails the check).
+1. Red tests (one commit): `tests/no_node_key.rs` (planned as `tests/single_node.rs`, written as a file of its own; verifier round 1 nit 1) (the certificate over the real handshake, the re-issue, the lost or damaged node key beside a registry through the real boot and listeners, no node key made at a first start) and `image/tests/test_greenboot_control_plane.py` (the node key's answer fails the check).
 2. The removal (one commit), with the tests of removed code removed with it and every change of a surviving test given its reason here.
 3. Docs: THREAT_MODEL T27, T28, T30; the plan's §8 rows 1, 2 and W3; this record's evidence.
 4. The upgrade drill on the real binaries, the smoke run, the local full gate, push, draft PR.
@@ -52,6 +52,7 @@ Test code changed beyond the red tests, with reasons (AGENTS.md §5):
 - Removed with the code they tested: `tests/key_lost.rs`; `boot.rs`'s `the_first_start_makes_the_node_key_and_later_starts_keep_it`, `with_a_registry_a_lost_node_key_refuses_the_start_and_makes_none`, `lost_is_the_identity_or_the_node_key_and_nothing_else` (the `Lost` enum is gone; the identity's half stays covered by `identity_lost_names_what_is_missing_and_nothing_else_is_lost`); `console.rs`'s household task 3 block (the lost-key screen, `LEAVE`, `Left`, `LeaveFailed`); `console_loop.rs`'s `after_leave_nothing_typed_arms_until_the_daemon_started_over`; the greenboot test's `LostNodeKey` class and its `SHAPED_KEY`/`key_lost` helpers.
 - Rewritten, the behaviour reversed by the task: `tls.rs`'s `every_server_certificate_names_rikuri_local` became `no_server_certificate_names_rikuri_local` (asserts the absence, at issue and after a re-issue); the three name lists that held `"rikuri.local"` lose it; three `verifies(…, "rikuri.local")` assertions now name `localhost` or `rikuri01.local`, so each still checks a name the certificate carries. `console_loop.rs`'s drill test: an earlier build's lost-key files now leave `DRILL` wanted (it was `!wants_drill`). `boot.rs`'s `a_first_start_cut_short_after_the_node_key_is_still_a_first_start` became `a_first_start_of_an_earlier_build_cut_short_after_its_node_key_is_still_a_first_start` (the key file written by hand, as an earlier build left it).
 - Added: `console.rs`'s `an_earlier_builds_lost_key_files_change_nothing_and_leave_is_enter` and `drill_no_longer_asks_about_a_node_key`.
+- Added in repair 1: `boot.rs`'s `a_boot_error_says_its_cause` (each `BootError` variant's text names its cause), for the mutant CI missed. A test added; none loosened.
 - `no_screen_offers_a_join_or_another_node` loses the two removed variants from its list; no assertion changed.
 
 No assertion of a surviving behaviour was loosened.
@@ -66,8 +67,9 @@ N/A: a feature removal, not a defect fix (the red tests prove the behaviour that
 - [x] Workspace tests, clippy and fmt on the change (evidence log).
 - [x] The real binaries: an update over a state folder the old binary made, and a node with its node key lost, both on the real daemons (evidence log, `evidence/2026-12-22-w3-node-key-out/upgrade-drill.*`).
 - [x] Hand mutants of the changed code, all caught, with the strict command's baseline green (evidence log).
-- [x] The local full gate at `625639b` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, all 11 steps, Docker on this server): `full-gate: all 11 steps passed`, exit 0; the smoke run `smoke: RESULT PASS 29/29 checks` (evidence log). CI stays the reference run.
-- [ ] CI on the PR head: `Full gate (Ubuntu)`, the image build and VM drills, the changed-lines mutants.
+- [x] The local full gate at `625639b` (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`, all 11 steps; step 8's pinned images ran on this server's Docker, which is not a live node's, as the conductor's rules for this host allow; verifier round 1 nit 2): `full-gate: all 11 steps passed`, exit 0; the smoke run `smoke: RESULT PASS 29/29 checks` (evidence log). CI stays the reference run.
+- [x] Repair 1 of 2 (evidence phase, after verifier round 1's NOT YET PROVEN): CI's changed-lines mutants at `ba6642a` missed `boot.rs:59` `replace <impl fmt::Display for BootError>::fmt -> fmt::Result with Ok(Default::default())` (shard 0/8, job 157988595838: "3 mutants tested in 82s: 1 missed, 1 caught, 1 unviable"). The diff touched that impl (its `NodeKey` arm went), and no test read a boot error's text, which is what the daemon reports when a boot fails (`main.rs`, `return Err(error.into())`). Added `boot::tests::a_boot_error_says_its_cause`; CI's mutant and one per arm are now caught (evidence log). No production code changed.
+- [ ] CI on the PR head: `Full gate (Ubuntu)`, the image build and VM drills, the changed-lines mutants (at `ba6642a` all green but `Rust mutants shard 0/8` and `Rust mutants (changed lines)`, the miss above).
 - [ ] The independent verifier: run by the conductor, not by this session.
 
 ## 5. Close Out
@@ -120,3 +122,17 @@ new: /api/setup over HTTPS: 200 {"claimed":false,"claim":"armed",...
 | m6 `finish_join` forgetting under `LEAVING` | CAUGHT | `single_node`'s `finish_join` tests |
 
 **The local full gate at `625639b`** (`RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh`): steps 1 to 11 ran, step 8 in the pinned images; step 9's smoke run `smoke: RESULT PASS 29/29 checks`; last lines `full-gate: all 11 steps passed`, exit 0. Step 11 (warn-only) did not check the advisory audit locally: `full-gate: warning: advisory audit: no token (GITHUB_TOKEN or GH_TOKEN), so the last run was not checked`; CI's run checks it. (A `smoke: RESULT FAIL` line inside step 9's `cargo test` output is a smoke unit test's expected negative case, as are step 3's "FAILED to" lines.)
+
+**Repair 1, CI's missed mutant** (`evidence/2026-12-22-w3-node-key-out/mutants-display.sh`, output `mutants-display.out`; strict, test command `safe-run.sh cargo test --locked --offline -p rikuri-control --lib boot::tests`). Red: CI's `Rust mutants shard 0/8` at `ba6642a` (run 51155905318, job 157988595838) reported `MISSED crates/rikuri-control/src/boot.rs:59:9: replace <impl fmt::Display for BootError>::fmt -> fmt::Result with Ok(Default::default())`. Green, with `a_boot_error_says_its_cause` added:
+
+```
+baseline:
+baseline green
+m7 BootError::fmt -> Ok(Default::default()) (CI's missed mutant): CAUGHT
+m8 State arm says nothing: CAUGHT
+m9 Random arm says nothing: CAUGHT
+m10 Tls arm says nothing: CAUGHT
+m11 Claim arm says nothing: CAUGHT
+```
+
+`boot::tests`: `test result: ok. 11 passed; 0 failed`.
