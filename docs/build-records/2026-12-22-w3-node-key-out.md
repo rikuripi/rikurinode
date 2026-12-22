@@ -6,7 +6,7 @@
 | **Author / session** | Claude (builder, Hermes conductor, unattended) |
 | **Branch** | `rework/w3-node-key-out` (worktree `~/wt/rikurinode-w3`) |
 | **Commits** | `fd798da` (red), `5c0ca13` (the removal), `625639b` (docs, record, evidence), `ba6642a` (verifier round 1 at this head), then repair 1: the `BootError` display test (evidence phase) |
-| **Status** | AWAITING OWNER MERGE: PR #236 ready for review; verifier round 1 PASS at `09c8712` (no Important finding, one nit); `Full gate (Ubuntu)` green; high-risk, the owner merges |
+| **Status** | COMPLETE: PR #236 merged by the owner 2026-12-22T22:16:26Z (merge commit `11da0f5`) at head `90462b6`; verifier round 1 PASS at `09c8712` (no Important finding; its one nit closed by the closeout record [`2026-12-22-closeout-234-236.md`](2026-12-22-closeout-234-236.md)); every PR check green on `90462b6` (`Full gate (Ubuntu)` run 51175128369) |
 | **Change type** | refactor (feature removal) |
 
 ## Task Contract
@@ -80,7 +80,7 @@ N/A: a feature removal, not a defect fix (the red tests prove the behaviour that
 
 ## Skipped items — visible, never silent
 
-- Verifier nit (round 1 at `09c8712`): `docs/architecture/household-https-plan.md:154` still says PR #236 is "waiting for CI and the verifier". Not fixed in this PR, because only Build Records may change after the verifier's PASS. Disposition: the plan's §8 W3 row moves to "merged with evidence" in the next docs change that touches the plan, after the owner merges; status wording only, no behaviour or evidence claim.
+- Verifier nit (round 1 at `09c8712`): `docs/architecture/household-https-plan.md:154` still says PR #236 is "waiting for CI and the verifier". Not fixed in this PR, because only Build Records may change after the verifier's PASS. Disposition: the plan's §8 W3 row moves to "merged with evidence" in the next docs change that touches the plan, after the owner merges; status wording only, no behaviour or evidence claim. Done after the merge by the closeout PR (record [`2026-12-22-closeout-234-236.md`](2026-12-22-closeout-234-236.md)).
 
 ## Evidence log
 
