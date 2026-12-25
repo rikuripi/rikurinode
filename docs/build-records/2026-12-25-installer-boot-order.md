@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `fix/installer-boot-order` (worktree `~/wt/rikurinode-boot-order`) |
 | **Commits** | `1363966` (red), `645b683` (fix), `3cf1308`, `fdb0264` (record, README); repair 1: `1219a43` (red), `25cb299` (fix), then the record |
-| **Status** | AWAITING OWNER MERGE (PR #238; verifier r1 FAIL, repair 1 of 2, verifier r2 PASS at `547598f`; high-risk: the owner merges) |
+| **Status** | MERGED: PR #238 merged by the owner (`rikuripi`) at 2026-12-25T17:38:59Z as merge commit `5f6aaac`, head `b0c3c11` (verifier r1 FAIL, repair 1 of 2, verifier r2 PASS at `547598f`, carried to `b0c3c11`; `Full gate (Ubuntu)` and the OS image workflow's jobs green there; read back from GitHub, `docs/build-records/2026-12-25-closeout-238.md`). Not yet proven on the N150: the owner's reinstall from a new publish, then the drill. |
 | **Change type** | fix |
 
 ## Task Contract
