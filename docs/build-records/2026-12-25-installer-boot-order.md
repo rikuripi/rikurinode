@@ -6,7 +6,7 @@
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `fix/installer-boot-order` (worktree `~/wt/rikurinode-boot-order`) |
 | **Commits** | `1363966` (red), `645b683` (fix), `3cf1308`, `fdb0264` (record, README); repair 1: `1219a43` (red), `25cb299` (fix), then the record |
-| **Status** | IN REVIEW (draft PR #238; verifier r1 FAIL, repair 1 of 2 done, round 2 pending; high-risk: the owner merges) |
+| **Status** | AWAITING OWNER MERGE (PR #238; verifier r1 FAIL, repair 1 of 2, verifier r2 PASS at `547598f`; high-risk: the owner merges) |
 | **Change type** | fix |
 
 ## Task Contract
@@ -88,7 +88,7 @@ Report: `~/reviews/rikurinode/pr238-fdb026460-r1.md` (openai-codex/gpt-5.6-sol, 
 - [x] Unit tests including every failure path: missing, not first, refused (entry and order, and a tool that cannot start), dropped by the firmware, order kept by the firmware, unreadable (partuuid, variables, malformed BootOrder, read-back failure).
 - [x] Watched it work in the running system: CI's install VM (OVMF, real efivarfs): the read-back confirmed Boot0004 first and OVMF started it first from the disk alone (above); on this host the real `System` reached BOOT_UNREADABLE with no write. Not exercised on real firmware: the installer's own create and reorder writes (OVMF never needed them).
 - [x] Regression guard proven to fail on the old code: the red run at `1363966`.
-- [ ] Independent verification: run by the conductor after CI (not by this session).
+- [x] Independent verification: round 1 FAIL at `fdb0264` (`~/reviews/rikurinode/pr238-fdb026460-r1.md`), repaired (above); round 2 PASS at `547598fb4` (`~/reviews/rikurinode/pr238-547598fb4-r2.md`, openai-codex/gpt-5.6-sol, run by the conductor). Round 2 repeated the four round-1 mutations on the final head (all caught, 200 install tests) and confirmed the red commit `1219a43` precedes the fix `25cb299`. Rounds used: 2 of 2; repairs used: 1 of 2. No open Important finding.
 
 ## 5. Close Out
 
@@ -99,4 +99,12 @@ Report: `~/reviews/rikurinode/pr238-fdb026460-r1.md` (openai-codex/gpt-5.6-sol, 
 ## Skipped items
 
 - §4 "watched it work" on real firmware for the create and reorder writes, and on the N150 at all: the owner's N150 reinstall from a new publish (owner task; not this session's). A CI case that starts OVMF with the node's entry behind another (to drive the reorder write on real variables) was not added: it needs a second stick boot in the install job; noted for the backlog, not started.
-- §4 independent verification: the conductor's verifier pass.
+- §4 independent verification: done by the conductor (r2 PASS, below).
+
+## Verifier verdict (round 2)
+
+PASS at `547598fb46b87c2f5d3a3eeb99213e8f578d6c9a`, report `~/reviews/rikurinode/pr238-547598fb4-r2.md` (openai-codex/gpt-5.6-sol). Nit dispositions:
+
+- **Screen label hard-coded "Fedora" (r1 nit, repeated in r2):** not fixed in this PR; backlog (show the label `load_option()` read). True today for every entry the installer or bootupd writes: both label it `Fedora`.
+
+After the PASS only this record changed. High-risk (the installer erases disks): the owner merges. CI's VM does not prove the N150: that needs the owner's reinstall from a new publish, then the drill.
