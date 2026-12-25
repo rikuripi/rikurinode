@@ -1,0 +1,18 @@
+{
+  "script": "docs/build-records/evidence/2026-12-25-installer-boot-order/mutants-repair1.sh.txt",
+  "command": "bash docs/build-records/evidence/2026-12-25-installer-boot-order/mutants-repair1.sh.txt",
+  "baseline": "scripts/quality/safe-run.sh python3 -B -m unittest discover -s image/tests -p 'test_install*.py': Ran 200 tests, OK",
+  "file_after_batch_sha256": "80d548e56215ad62563f3c72a471fee843bfcc11e6a06bc3ae6ad96c2c50918b",
+  "results": [
+    "end instance not an end (old code): CAUGHT",
+    "end instance skipped, not stopped: CAUGHT",
+    "two-node refusal removed: CAUGHT",
+    "two disks allowed: CAUGHT",
+    "two files allowed: CAUGHT",
+    "disks off by one: CAUGHT",
+    "files off by one: CAUGHT",
+    "disks not counted: CAUGHT",
+    "files not counted: CAUGHT"
+  ],
+  "survivors": []
+}

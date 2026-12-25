@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Hand mutants of repair 1 (verifier PR #238 r1 I1): the device path's first instance only.
+cd ~/wt/rikurinode-boot-order || exit 1
+S=~/.hermes/skills/software-development/rikuri-verifier/scripts
+F=image/installer/rikuri_install.py
+export PYTHONDONTWRITEBYTECODE=1
+T=(-- timeout 60 scripts/quality/safe-run.sh python3 -m unittest discover -s image/tests -p 'test_install*.py')
+m() { bash $S/mutate.sh "$@" "${T[@]}"; }
+m "end instance not an end (old code)" $F '        if kind == 0x7F:   # an end node' '        if kind == 0x7F and sub == 0xFF:   # an end node'
+m "end instance skipped, not stopped" $F '            break          # first instance' '            at += length; continue          # first instance'
+m "two-node refusal removed" $F '        if disks > 1 or files > 1:' '        if False:'
+m "two disks allowed" $F '        if disks > 1 or files > 1:' '        if files > 1:'
+m "two files allowed" $F '        if disks > 1 or files > 1:' '        if disks > 1:'
+m "disks off by one" $F '        if disks > 1 or files > 1:' '        if disks > 2 or files > 1:'
+m "files off by one" $F '        if disks > 1 or files > 1:' '        if disks > 1 or files > 2:'
+m "disks not counted" $F $'            disks += 1\n' ''
+m "files not counted" $F $'            files += 1\n' ''
