@@ -382,6 +382,7 @@ def load_option(data) -> tuple:
     if len(paths) != paths_length:
         raise ValueError("a boot entry's device path is cut short")
     guid = path = None
+    disks = files = 0
     at = 0
     while at < len(paths):   # device path nodes (§10.3): type, subtype, 16-bit length with the header
         if at + 4 > len(paths):
@@ -391,15 +392,19 @@ def load_option(data) -> tuple:
         if length < 4 or at + length > len(paths):
             raise ValueError("a device path node of length %d" % length)
         node = paths[at + 4:at + length]
-        if kind == 0x7F and sub == 0xFF:   # the end of the whole path
-            break
+        if kind == 0x7F:   # an end node: of this instance (0x01) or of the whole path (0xFF). Only the
+            break          # first instance of the first path is what the firmware starts (§3.1.3, §10.3.1)
         if kind == 4 and sub == 1:   # Hard Drive: number, start, size, signature, format, signature type
             if len(node) != 38:
                 raise ValueError("a hard drive node of length %d" % length)
+            disks += 1
             if node[36] == 2 and node[37] == 2:   # a GPT partition: the signature is its GUID
                 guid = str(uuid.UUID(bytes_le=node[20:36]))
         elif kind == 4 and sub == 4:   # File Path: UTF-16LE, ending in 0x0000
+            files += 1
             path = node.decode("utf-16-le", errors="replace").split("\0", 1)[0]
+        if disks > 1 or files > 1:   # the firmware joins File Path nodes; the installer does not guess
+            raise ValueError("a device path with %d disks and %d files" % (disks, files))
         at += length
     return label, bool(attributes & LOAD_OPTION_ACTIVE), guid, path
 
