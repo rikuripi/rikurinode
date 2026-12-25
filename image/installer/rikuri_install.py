@@ -90,6 +90,15 @@ RECOVERY_BYTES = 32
 # The partitions, by name and type, in order (layout()); the install test and the drill read them back.
 PARTITIONS = (("BIOS-BOOT", BIOS_BOOT_TYPE), ("EFI-SYSTEM", ESP_TYPE), ("boot", LINUX_TYPE), ("root", ROOT_TYPE))
 POWER_OFF_AFTER_S = 15   # time to read INSTALLED; then it powers off, so it never starts the stick again
+# The firmware's boot entries, read back after the install (docs/build-records/2026-12-25-installer-boot-order.md):
+# efivarfs names each variable <name>-<vendor GUID>; BootOrder and Boot#### are the EFI global ones.
+EFIVARS = "/sys/firmware/efi/efivars"
+EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+# The entry bootupd writes (its src/efi.rs, v0.3.2): shim on the ESP, labelled with the image's system name.
+LOADER = "\\EFI\\fedora\\shimx64.efi"
+ENTRY_LABEL = "Fedora"
+ESP_NUMBER = 2           # the ESP's partition number in layout()
+LOAD_OPTION_ACTIVE = 1   # UEFI 2.10 §3.1.3: the firmware skips an entry without it
 
 TITLE = "Rikuri Node installer"
 ERASE_THIS = "This disk will be erased, and everything on it lost:"
@@ -121,6 +130,19 @@ INSTALLED = ("Rikuri Node is installed. This machine powers off in 15 seconds. "
              "Then remove the USB stick and press the power button to start the node. "
              "Once it has started, its screen shows everything needed to set it up.")
 POWER_OFF = "Press Enter to power off."
+BOOT_FIRST = "The firmware starts the node's disk first: boot entry Boot%04X \"Fedora\"."
+INSTALLED_UNSURE = "Rikuri Node is installed, but this machine may not start it by itself:"
+BOOT_MISSING = "its firmware has no boot entry for the node's disk; it did not keep the one the installer wrote."
+BOOT_NOT_FIRST = "its firmware does not start the node's disk first; it did not keep the boot order the installer wrote."
+BOOT_REFUSED = "its firmware refused the installer's change to its boot entries."
+BOOT_UNREADABLE = "the installer could not read its firmware's boot entries."
+BOOT_FIX = ("Set it once, by hand: when this machine has powered off, remove the USB stick. Press the power button "
+            "and, as it starts, press Delete several times (on some machines F2) to open its firmware settings. "
+            "Under Boot, set Boot Option #1 to the node's disk: the entry named Fedora or, if there is none, the "
+            "one named after the disk, %s. Leave the other "
+            "options as they are. Save and exit (often F10). If, with the stick out, the screen keeps flashing a page "
+            "that asks for Enter or Esc, the firmware found nothing to start: open its settings the same way and set "
+            "the same. Once the node has started, its screen shows everything needed to set it up.")
 UNEXPECTED = ("The installer stopped on an unexpected error. If it had not yet said Installing, "
               "nothing was erased; if it had, the disk may be partly erased. "
               "Take a photo of this screen, and report it.")
@@ -331,6 +353,128 @@ def install_steps(image_id: str, target: str, kargs: list, disk: str, volume: st
         (["cryptsetup", "close", "luks-" + volume], None)]
 
 
+def boot_order(data) -> list:
+    """The entry numbers in a BootOrder variable as efivarfs gives it (4 bytes of attributes, then
+    little-endian 16-bit numbers); [] when the variable does not exist (None). ValueError if malformed."""
+    if data is None:
+        return []
+    if not isinstance(data, bytes) or len(data) < 4 or len(data) % 2:
+        raise ValueError("BootOrder: %d bytes" % len(data) if isinstance(data, bytes) else "BootOrder: not bytes")
+    return [int.from_bytes(data[i:i + 2], "little") for i in range(4, len(data), 2)]
+
+
+def load_option(data) -> tuple:
+    """(label, active, GPT partition GUID or None, file path or None) of a Boot#### variable as efivarfs
+    gives it: an EFI_LOAD_OPTION (UEFI 2.10 §3.1.3) after 4 bytes of attributes. ValueError if malformed."""
+    if not isinstance(data, bytes) or len(data) < 10:
+        raise ValueError("a boot entry too short")
+    attributes = int.from_bytes(data[4:8], "little")
+    paths_length = int.from_bytes(data[8:10], "little")
+    end = 10
+    while True:   # the label: UTF-16LE up to a 0x0000 on a character boundary
+        if end + 2 > len(data):
+            raise ValueError("a boot entry's label has no end")
+        if data[end:end + 2] == b"\0\0":
+            break
+        end += 2
+    label = data[10:end].decode("utf-16-le", errors="replace")
+    paths = data[end + 2:end + 2 + paths_length]
+    if len(paths) != paths_length:
+        raise ValueError("a boot entry's device path is cut short")
+    guid = path = None
+    disks = files = 0
+    at = 0
+    while at < len(paths):   # device path nodes (§10.3): type, subtype, 16-bit length with the header
+        if at + 4 > len(paths):
+            raise ValueError("a device path node cut short")
+        kind, sub = paths[at], paths[at + 1]
+        length = int.from_bytes(paths[at + 2:at + 4], "little")
+        if length < 4 or at + length > len(paths):
+            raise ValueError("a device path node of length %d" % length)
+        node = paths[at + 4:at + length]
+        if kind == 0x7F:   # an end node: of this instance (0x01) or of the whole path (0xFF). Only the
+            break          # first instance of the first path is what the firmware starts (§3.1.3, §10.3.1)
+        if kind == 4 and sub == 1:   # Hard Drive: number, start, size, signature, format, signature type
+            if len(node) != 38:
+                raise ValueError("a hard drive node of length %d" % length)
+            disks += 1
+            if node[36] == 2 and node[37] == 2:   # a GPT partition: the signature is its GUID
+                guid = str(uuid.UUID(bytes_le=node[20:36]))
+        elif kind == 4 and sub == 4:   # File Path: UTF-16LE, ending in 0x0000
+            files += 1
+            path = node.decode("utf-16-le", errors="replace").split("\0", 1)[0]
+        if disks > 1 or files > 1:   # the firmware joins File Path nodes; the installer does not guess
+            raise ValueError("a device path with %d disks and %d files" % (disks, files))
+        at += length
+    return label, bool(attributes & LOAD_OPTION_ACTIVE), guid, path
+
+
+def node_entries(options: dict, partuuid: str) -> list:
+    """The numbers, in order, of the active entries that start LOADER from the partition `partuuid`."""
+    found = []
+    for number in sorted(options):
+        try:
+            _, active, guid, path = load_option(options[number])
+        except ValueError:
+            continue   # another entry the installer cannot read is not the node's
+        if active and guid == partuuid.lower() and (path or "").lower() == LOADER.lower():
+            found.append(number)
+    return found
+
+
+def reordered(order: list, number: int) -> list:
+    """BootOrder with `number` first and every other entry kept, in its old order."""
+    return [number] + [n for n in order if n != number]
+
+
+def efibootmgr_argv(image_id: str, args: list) -> list:
+    """The node image's own efibootmgr, the one bootupd runs, offline, with the firmware's variables."""
+    return (["podman", "run", "--rm", "--privileged", "--network=none", "--security-opt", "label=disable",
+             "-v", "/dev:/dev", "-v", STICK_STORE + ":" + STICK_STORE + ":ro",
+             "-v", STORAGE_CONF + ":" + STORAGE_CONF + ":ro",
+             "-v", EFIVARS + ":" + EFIVARS, "-e", "CONTAINERS_STORAGE_CONF=" + STORAGE_CONF,
+             image_id, "efibootmgr"] + list(args))
+
+
+def _read_entries(m, partuuid: str):
+    """(BootOrder, the node's entries) as the firmware holds them now."""
+    order_data, options = m.boot_vars()
+    return boot_order(order_data), node_entries(options, partuuid)
+
+
+def boot_entry(m, image_id: str, disk: str) -> tuple:
+    """(None, entry number) once the node's entry is first in BootOrder, read back; otherwise
+    (the plain reason, None). Creates the entry if missing and puts it first, keeping the others."""
+    unreadable = (OSError, ValueError, subprocess.SubprocessError)
+    try:
+        partuuid = str(uuid.UUID(m.partuuid(partition(disk, ESP_NUMBER)).strip()))
+        order, ours = _read_entries(m, partuuid)
+    except unreadable:
+        return BOOT_UNREADABLE, None
+    if not ours:
+        create = ["--create", "--disk", disk, "--part", str(ESP_NUMBER), "--loader", LOADER, "--label", ENTRY_LABEL]
+        if m.install([(efibootmgr_argv(image_id, create), None)]) != 0:
+            return BOOT_REFUSED, None
+        try:
+            order, ours = _read_entries(m, partuuid)
+        except unreadable:
+            return BOOT_UNREADABLE, None
+        if not ours:
+            return BOOT_MISSING, None
+    if not order or order[0] not in ours:
+        first = next((n for n in order if n in ours), ours[0])
+        new = ",".join("%04X" % n for n in reordered(order, first))
+        if m.install([(efibootmgr_argv(image_id, ["--bootorder", new]), None)]) != 0:
+            return BOOT_REFUSED, None
+        try:
+            order, ours = _read_entries(m, partuuid)
+        except unreadable:
+            return BOOT_UNREADABLE, None
+        if not order or order[0] not in ours:
+            return BOOT_NOT_FIRST, None
+    return None, order[0]
+
+
 def _stop(m, *lines) -> None:
     for line in lines:
         m.say(line)
@@ -412,6 +556,14 @@ def run(m) -> int:
     if m.install(install_steps(ids[0], target, kargs, disk["path"], volume, key)) != 0:
         _stop(m, FAILED)
         return 7
+    # bootc's exit code does not say the firmware will start the disk: bootupd skips the write on a
+    # read-only efivarfs, and a firmware may keep its own order. The firmware's variables, read back, do.
+    reason, number = boot_entry(m, ids[0], disk["path"])
+    if reason is not None:
+        # Installed all the same: never reported as a failed install, never a bare INSTALLED either.
+        _stop(m, INSTALLED_UNSURE, "  " + reason, BOOT_FIX % describe(disk))
+        return 0
+    m.say(BOOT_FIRST % number)
     m.say(INSTALLED)
     m.sleep(POWER_OFF_AFTER_S)
     m.poweroff()
@@ -496,6 +648,24 @@ class System:
     def secure_boot(self):
         with open(SECURE_BOOT_VAR, "rb") as f:
             return f.read()
+
+    def boot_vars(self):
+        """(BootOrder's bytes or None when it does not exist, {number: each Boot#### variable's bytes})."""
+        suffix = "-" + EFI_GLOBAL
+        options, order = {}, None
+        for name in os.listdir(EFIVARS):
+            if name == "BootOrder" + suffix:
+                with open(os.path.join(EFIVARS, name), "rb") as f:
+                    order = f.read()
+            elif re.fullmatch(r"Boot[0-9A-F]{4}", name[:-len(suffix)]) and name.endswith(suffix):
+                with open(os.path.join(EFIVARS, name), "rb") as f:
+                    options[int(name[4:8], 16)] = f.read()
+        return order, options
+
+    def partuuid(self, path):
+        """The GPT partition GUID of the partition `path`, as lsblk reads it from the disk."""
+        return subprocess.run(["lsblk", "-n", "-d", "-o", "PARTUUID", path], check=True, capture_output=True,
+                              text=True).stdout.strip().lower()
 
     def say(self, text):
         print(text, flush=True)

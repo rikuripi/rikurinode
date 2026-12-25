@@ -1,0 +1,53 @@
+{
+  "revision_tested": "b23b7f905be991bbb6d6f46b91a16eae93db97f5",
+  "note": "the red tests and the stub, uncommitted on top of that revision",
+  "test_installer": {
+    "command": "scripts/quality/safe-run.sh python3 -m unittest discover -s image/tests -p 'test_installer.py'",
+    "summary": [
+      "Ran 131 tests in 0.087s",
+      "FAILED (failures=21, errors=8)"
+    ],
+    "failing": [
+      "ERROR: test_a_mbr_partition_has_no_guid",
+      "ERROR: test_after_other_nodes_and_with_optional_data",
+      "ERROR: test_an_inactive_entry_and_one_with_no_disk",
+      "ERROR: test_an_inactive_entry_does_not_count",
+      "ERROR: test_boot_order",
+      "ERROR: test_it_reads_boot_order_and_every_boot_entry",
+      "ERROR: test_partuuid_from_lsblk",
+      "ERROR: test_the_node_entry",
+      "FAIL: test_a_tool_that_cannot_start_is_a_refusal",
+      "FAIL: test_an_entry_not_in_the_order_is_put_first",
+      "FAIL: test_an_unreadable_order_or_no_partuuid_is_unreadable",
+      "FAIL: test_behind_another_entry_it_is_put_first_keeping_the_others",
+      "FAIL: test_bootupds_entry_first_is_confirmed_and_nothing_written",
+      "FAIL: test_created_but_left_behind_it_is_then_put_first",
+      "FAIL: test_efibootmgr_runs_from_the_node_image_offline_with_the_firmware_variables",
+      "FAIL: test_missing_it_is_created_for_the_new_esp_and_read_back",
+      "FAIL: test_missing_with_no_boot_order_at_all",
+      "FAIL: test_reordered_keeps_every_other_entry_in_order",
+      "FAIL: test_the_check_comes_after_the_install",
+      "FAIL: test_the_firmware_drops_the_entry_it_was_given",
+      "FAIL: test_the_firmware_keeps_its_own_order",
+      "FAIL: test_the_firmware_refuses_the_entry",
+      "FAIL: test_the_firmware_refuses_the_order",
+      "FAIL: test_the_node_entries_are_active_ones_starting_shim_from_the_new_esp",
+      "FAIL: test_the_read_back_can_fail_too",
+      "FAIL: test_the_variables_cannot_be_read"
+    ]
+  },
+  "test_install_test": {
+    "command": "scripts/quality/safe-run.sh python3 -m unittest discover -s image/tests -p 'test_install_test.py'",
+    "summary": [
+      "Ran 64 tests in 2.502s",
+      "FAILED (failures=4, errors=1)"
+    ],
+    "failing": [
+      "ERROR: test_the_disk_alone_starts_fedora_first",
+      "FAIL: test_erase_picks_the_second_disk_and_installs_only_there",
+      "FAIL: test_erase_with_the_first_disk_written_fails",
+      "FAIL: test_the_installer_said_its_entry_is_first",
+      "FAIL: test_the_nodes_entry_was_the_first_the_firmware_tried"
+    ]
+  }
+}

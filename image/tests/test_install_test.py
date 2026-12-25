@@ -305,6 +305,25 @@ class Serial(unittest.TestCase):
         self.assertFalse(it.started_fedora_entry(
             'BdsDxe: starting Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)\n'))
 
+    def test_the_nodes_entry_was_the_first_the_firmware_tried(self):
+        fedora = ('BdsDxe: loading Boot0004 "Fedora" from HD(2,GPT,2C35,0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi\r\n'
+                  'BdsDxe: starting Boot0004 "Fedora" from HD(2,GPT,2C35,0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi\n')
+        self.assertTrue(it.first_tried_is_fedora("\x1b[2J" + fedora))
+        misc = 'BdsDxe: loading Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)\n'
+        failed = "BdsDxe: failed to load Boot0002 \"UEFI Misc Device\" from PciRoot(0x0)/Pci(0x3,0x0): Not Found\n"
+        self.assertFalse(it.first_tried_is_fedora(misc + failed + fedora))
+        self.assertFalse(it.first_tried_is_fedora(""))
+        self.assertFalse(it.first_tried_is_fedora('BdsDxe: loading Boot0001 "Fedora" from PciRoot(0x0)/Pci(0x3,0x0)\n'))
+        self.assertFalse(it.first_tried_is_fedora(
+            'BdsDxe: loading Boot0005 "Linux" from HD(2,GPT,2C35,0x1000,0x100000)/\\EFI\\BOOT\\BOOTX64.EFI\n' + fedora))
+        self.assertTrue(it.first_tried_is_fedora(fedora.replace("Boot0004", "Boot000a")))   # edk2 prints %04x
+
+    def test_the_installer_said_its_entry_is_first(self):
+        self.assertTrue(it.said_boot_first(it.ri.BOOT_FIRST % 4 + "\r\n" + it.ri.INSTALLED))
+        self.assertTrue(it.said_boot_first("\x1b[0m" + it.ri.BOOT_FIRST % 0x1A))
+        self.assertFalse(it.said_boot_first(it.ri.INSTALLED))
+        self.assertFalse(it.said_boot_first(it.ri.INSTALLED_UNSURE + "\n  " + it.ri.BOOT_NOT_FIRST))
+
 
 class FromTheDisk(unittest.TestCase):
     def test_origin_reference(self):
@@ -466,6 +485,8 @@ class TheCases(unittest.TestCase):
     # S5 step 3: the passphrase shown, a mistyped one refused, then the one shown typed back.
     RECOVERED = (it.ri.RECOVERY + "\n  " + KEY + "\n" + it.ri.TYPE_BACK + it.wrong_key(KEY) + "\n" + it.ri.NO_MATCH
                  + "\n" + it.ri.TYPE_BACK + KEY + "\n" + it.ri.INSTALLING + "\n")
+    # The installer read the node's entry back, first in BootOrder, then said INSTALLED (2026-12-25).
+    DONE = it.ri.BOOT_FIRST % 4 + "\n" + it.ri.INSTALLED + "\n"
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="cases")
@@ -485,7 +506,7 @@ class TheCases(unittest.TestCase):
         for case, text in (("wrong_number", self.LISTED + "3\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
                            ("answered_no", it.ri.PROMPT + "no\n" + it.ri.NOTHING_ERASED + "\n" + it.ri.POWER_OFF + "\n"),
                            ("erase", SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
-                            + "ERASE\n" + TheCases.RECOVERED + it.ri.INSTALLED + "\n")):
+                            + "ERASE\n" + TheCases.RECOVERED + TheCases.DONE)):
             with self.subTest(case=case):
                 self.boots(KMSCON + text)
                 self.test.alone = self.test.read_disk = lambda *a: None
@@ -539,7 +560,7 @@ class TheCases(unittest.TestCase):
 
     def test_erase_picks_the_second_disk_and_installs_only_there(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
-                   + self.RECOVERED + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + TheCases.DONE)
         calls = []
         self.test.alone = lambda disk, vars_fd, tpm: calls.append(("alone", os.path.basename(disk), tpm))
         self.test.read_disk = lambda disk, key: calls.append(("read", os.path.basename(disk), key))
@@ -568,7 +589,7 @@ class TheCases(unittest.TestCase):
         for recovered, message in ((no_key, "one recovery passphrase"),
                                    (on_after_wrong, "went on after a wrong passphrase")):
             with self.subTest(message=message):
-                self.boots(start + recovered + it.ri.INSTALLED + "\n")
+                self.boots(start + recovered + TheCases.DONE)
                 self.test.disk = self.written_disk("erase-b")
                 self.test.alone = self.test.read_disk = lambda *a: None
                 with self.assertRaisesRegex(it.Failed, message):
@@ -576,7 +597,7 @@ class TheCases(unittest.TestCase):
 
     def test_erase_with_the_first_disk_written_fails(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
-                   + self.RECOVERED + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + TheCases.DONE)
         self.test.alone = self.test.read_disk = lambda *a: None
         disk = self.written_disk("erase-a")
         both = self.written_disk("erase-b")
@@ -586,7 +607,7 @@ class TheCases(unittest.TestCase):
 
     def test_erase_that_names_the_wrong_disk_fails(self):
         self.boots(SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vda" + it.ri.PROMPT + "ERASE\n"
-                   + self.RECOVERED + it.ri.INSTALLED + "\n")
+                   + self.RECOVERED + TheCases.DONE)
         self.test.disk = self.written_disk("erase-b")
         self.test.alone = self.test.read_disk = lambda *a: None
         with self.assertRaisesRegex(it.Failed, "vdb"):
@@ -596,7 +617,7 @@ class TheCases(unittest.TestCase):
         for said in ("", "[    0.000000] Secure boot disabled\n", SB + "[    0.000000] Secure boot disabled\n"):
             with self.subTest(said=said):
                 self.boots(said + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT
-                           + "ERASE\n" + self.RECOVERED + it.ri.INSTALLED + "\n")
+                           + "ERASE\n" + self.RECOVERED + TheCases.DONE)
                 self.test.disk = self.written_disk("erase-b")
                 self.test.alone = self.test.read_disk = lambda *a: None
                 with self.assertRaisesRegex(it.Failed, "Secure Boot was on"):
@@ -636,6 +657,50 @@ class TheCases(unittest.TestCase):
         self.boots(it.ri.TITLE + "\n" + it.ri.NO_SECURE_BOOT + "\n" + it.ri.POWER_OFF + "\n")
         with self.assertRaisesRegex(it.Failed, "no "):
             self.test.no_tpm()
+
+    def test_erase_fails_unless_the_installer_read_its_entry_back_first(self):
+        start = SB + self.LISTED + "2\n" + it.ri.ERASE_THIS + "\n  " + self.NAMED % "vdb" + it.ri.PROMPT + "ERASE\n"
+        for end in (it.ri.INSTALLED + "\n",
+                    it.ri.INSTALLED_UNSURE + "\n  " + it.ri.BOOT_NOT_FIRST + "\n" + it.ri.BOOT_FIX % "x" + "\n"
+                    + it.ri.POWER_OFF + "\n"):
+            with self.subTest(end=end[:20]):
+                self.boots(start + self.RECOVERED + end)
+                self.test.disk = self.written_disk("erase-b")
+                self.test.alone = self.test.read_disk = lambda *a: self.fail("went on")
+                with self.assertRaisesRegex(it.Failed, "did not read the node's entry back first"):
+                    self.test.erase()
+
+    def alone_with(self, log_text):
+        class Proc:
+            def poll(self):
+                return None   # running: alone() reads the log until greenboot passes
+
+            def kill(self):
+                pass
+
+            def wait(self):
+                pass
+
+        self.test.start_tpm = lambda state: "/tmp/%s/ctrl.sock" % state
+        with open(os.path.join(self.dir, "erase-alone-console.log"), "w", encoding="utf-8") as f:
+            f.write(log_text)
+        real, sleep = it.subprocess.Popen, it.time.sleep
+        it.subprocess.Popen = lambda argv: Proc()
+        it.time.sleep = lambda s: None
+        try:
+            self.test.alone("/w/b.raw", "/w/vars.fd", "state-erase")
+        finally:
+            it.subprocess.Popen, it.time.sleep = real, sleep
+
+    def test_the_disk_alone_starts_fedora_first(self):
+        fedora = ('BdsDxe: loading Boot0004 "Fedora" from HD(2,GPT,2C35,0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi\n'
+                  'BdsDxe: starting Boot0004 "Fedora" from HD(2,GPT,2C35,0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi\n')
+        ok = "systemd[1]: Reached target greenboot-success.target - GreenBoot\n"
+        self.alone_with(fedora + ok)
+        misc = ('BdsDxe: loading Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)\n'
+                'BdsDxe: failed to load Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0): Not Found\n')
+        with self.assertRaisesRegex(it.Failed, "tried another entry before"):
+            self.alone_with(misc + fedora + ok)
 
     def test_the_disk_alone_boots_with_the_installs_tpm(self):
         started, argvs = [], []

@@ -12,7 +12,9 @@ published, signed, when the owner starts it
 ([runbook](docs/runbooks/publish-os-image.md)); its VM drill shows the node's
 own update command refusing an unsigned image and staging a signed one; a USB
 installer, built with each publish, that installs the node with no network on
-the internal disk the owner picks, proven in a CI VM and on the N150
+the internal disk the owner picks, proven in a CI VM and on the N150, and
+then checks that the firmware starts that disk first (since 2026-12-25; CI's
+install VM test checks this; not yet shown on the N150)
 ([runbook](docs/runbooks/install-node.md)); and the
 first control plane code ([control-plane/](control-plane/)): a daemon that
 serves its API over HTTPS from a certificate authority it makes at first

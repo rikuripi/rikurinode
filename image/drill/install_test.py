@@ -75,6 +75,10 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 GREENBOOT_OK = re.compile(r"Reached target\s+greenboot-success\.t")
 GREENBOOT_FAILED = re.compile(r"Failed to start\s+greenboot-healthcheck|greenboot-healthcheck\.service: Failed")
 FEDORA_ENTRY = re.compile(r'BdsDxe: starting Boot[0-9A-F]{4} "Fedora" from HD\(')
+# OVMF's BdsDxe says "loading" then "starting" for each entry it tries, in BootOrder's order.
+TRIED_ENTRY = re.compile(r'BdsDxe: (?:loading|starting) Boot[0-9A-Fa-f]{4} "([^"]*)" from (\S+)')
+# The installer's line once it read the node's entry back, first in BootOrder (rikuri_install.BOOT_FIRST).
+SAID_BOOT_FIRST = re.compile(r"The firmware starts the node's disk first: boot entry Boot[0-9A-F]{4} \"Fedora\"\.")
 # The kernel's own line (arch/x86/kernel/setup.c); the stick's kernel line has no `quiet`.
 SECURE_BOOT_ENABLED = "Secure boot enabled"
 SECURE_BOOT_DISABLED = "Secure boot disabled"
@@ -137,6 +141,17 @@ def greenboot_passed(serial: str) -> bool:
 
 def started_fedora_entry(serial: str) -> bool:
     return bool(FEDORA_ENTRY.search(clean(serial)))
+
+
+def first_tried_is_fedora(serial: str) -> bool:
+    """The first entry the firmware tried was the node's "Fedora" on a disk: it was first in BootOrder."""
+    tried = TRIED_ENTRY.search(clean(serial))
+    return bool(tried) and tried.group(1) == "Fedora" and tried.group(2).startswith("HD(")
+
+
+def said_boot_first(text: str) -> bool:
+    """The installer said it read the node's entry back, first in BootOrder."""
+    return bool(SAID_BOOT_FIRST.search(clean(text)))
 
 
 def origin_ref(text: str):
@@ -486,9 +501,12 @@ class Test:
         con.send(key)
         # A failed step ends the install at once (FAILED, then it waits for Enter): stop waiting then,
         # with what the step said on the console, rather than at INSTALLED's long timeout.
-        said, end = con.first_of([ri.INSTALLED, ri.FAILED], 1800, asked)
+        said, end = con.first_of([ri.INSTALLED, ri.INSTALLED_UNSURE, ri.FAILED], 1800, asked)
         if said == ri.FAILED:
             raise Failed("the install failed: %r" % con.text()[asked:end][-3000:])
+        if not said_boot_first(con.text()[asked:end]):   # INSTALLED_UNSURE never says it
+            raise Failed("the installer did not read the node's entry back first in BootOrder: %r"
+                         % con.text()[asked:][-3000:])
         self.ended(proc, 120)   # it powers off; a restart would boot the stick again, and time out
         self.untouched(a)
         if unchanged(os.stat(b).st_blocks):
@@ -512,6 +530,9 @@ class Test:
         proc.wait()
         if not started_fedora_entry(text):
             raise Failed("the firmware did not start the node's entry \"Fedora\"")
+        if not first_tried_is_fedora(text):
+            raise Failed("the firmware tried another entry before the node's \"Fedora\": %r"
+                         % TRIED_ENTRY.findall(clean(text))[:5])
         if not greenboot_passed(text):
             raise Failed("greenboot did not pass on the disk alone")
 
