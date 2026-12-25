@@ -37,6 +37,35 @@
 - **Rejected:** parsing `efibootmgr -v` text (its format changed between versions; efivarfs is the source it reads); writing `BootOrder` from Python (efivarfs files are immutable until `chattr -i`; efibootmgr does that and is already the tool bootupd uses); an installer-side reboot to check the order the firmware keeps (the installer powers off so a stick left in never starts again; the runbook covers firmware that resets the order).
 - **Policy:** nothing important fails silently (AGENTS.md design rules; owner directive 1(c)): each failure path is shown and tested. Runtime truth over declared truth: the firmware's variables, read back, decide the message, not bootc's exit code.
 
+## 1. Plan
+
+- [x] One sentence: after the install steps, read the firmware's boot entries back, make the node's entry first if it is not, read back again, and say the result.
+- [x] Blast radius: the installer's last step (firmware variables of the machine being installed: one new `Boot####` at most, and `BootOrder`); nothing on the node image; no funds, keys or network. A write to the firmware can only add the node's entry or move it first; no entry is deleted (bootupd itself deletes entries labelled "Fedora" before it writes its own; the installer does not).
+- [x] Current behaviour: `run()` said INSTALLED whenever `m.install()` returned 0 (`image/installer/rikuri_install.py` before this change); nothing read `/sys/firmware/efi/efivars` after bootc.
+- [x] Files and order: red tests + stubs (commit 1); the code (commit 2); the runbook and this record.
+- [x] Riskiest step: the parse of firmware-written load options. Mitigated: an entry it cannot parse is "not the node's", never a crash; a BootOrder it cannot parse is "unreadable" and shown; the CI VM test checks the real OVMF variables end to end.
+- [x] Verification: the unit tests in `image/tests/test_installer.py` (classes `BootVariables`, `BootEntry`, `SystemBootVars`) and `image/tests/test_install_test.py`; the CI install job's `erase` case requires the installer's `BOOT_FIRST` line and that the first entry OVMF tries from the disk alone is "Fedora" on `HD(`.
+
+## 2. Build
+
+- [x] Size-capped and validated: every length in a load option is checked against the bytes present; a node of length < 4 is refused (no endless loop); the Hard Drive node must be exactly 42 bytes.
+- [x] Clean as you go: the runbook's old one-line "no boot device" advice is replaced by the new section.
+- [x] Security: touches exec of a privileged container (the node image's own `efibootmgr`, `--network=none`, as the install itself already runs bootc) and firmware variables. Covered by `test_efibootmgr_runs_from_the_node_image_offline_with_the_firmware_variables`. No new package on the stick: `efibootmgr` comes from the node image, which bootupd already runs it from (probe 6d, `docs/build-records/2026-10-29-install-media.md`).
+
+## 3. Debug
+
+- [x] Reproduced before fixing: the owner's N150 (directive 8). Not reproducible on this host (no UEFI, no N150); the class of defect (no read-back) is shown by the red tests on the old `run()`.
+- [x] Red commit `1363966`: the tests and stubs that refuse everything; red run in `evidence/2026-12-25-installer-boot-order/red-run.json` (`test_installer`: 131 run, 21 failures, 8 errors; `test_install_test`: 64 run, 4 failures, 1 error; each failing test is a new one, or an existing `erase` case whose screen now needs the new line).
+- [x] Changes to existing test code, with reasons: `Machine` in `test_installer.py` gained a firmware stand-in (`Firmware`) and `boot_vars`/`partuuid`, because `run()` now reads them; its default is bootupd's entry first, so every older test sees the same screen plus the `BOOT_FIRST` line. In `test_install_test.py` the six `erase` screens end with `TheCases.DONE` (`BOOT_FIRST` then INSTALLED) instead of INSTALLED alone, because the CI check now requires that line; no assertion was removed or loosened.
+- [x] Root cause class: **a success taken from a tool's exit code instead of from the state it was meant to change** (bootc/bootupd ended 0; the firmware's variables were never read).
+- [x] Siblings swept: the other steps of the install are read back already (the CI test reads the partition table, the LUKS volume and its seals, the origin and the digest from the disk). The firmware entry was the one result only the firmware holds, and the only one the installer did not read back.
+
 ## Evidence log
 
-(filled as the work happens)
+- 2026-12-25, bootupd read: `src/efi.rs` at `v0.3.2` (`update_firmware`, `clear_efi_target`, `create_efi_boot_entry`), as summarised in 0b.
+- 2026-12-25, edk2 read: OVMF prints `"%a: %a %s \"%s\" from %s\n"` with `loading`/`starting` and `Boot%04x` (lower-case hex) for every entry it tries (`OvmfPkg/Library/PlatformBmPrintScLib/StatusCodeHandler.c`, master); the CI check reads the first such line.
+- Red run at `1363966`: `evidence/2026-12-25-installer-boot-order/red-run.json`.
+- Green, targeted (worktree, before the gate): `scripts/quality/safe-run.sh python3 -m unittest discover -s image/tests -p 'test_installer.py'` → `Ran 134 tests … OK`; `-p 'test_install_test.py'` → `Ran 64 tests … OK`.
+- Hand mutants: 43 of 43 caught (`evidence/2026-12-25-installer-boot-order/mutants.json`; the list in `mutants.sh.txt`). Nine survived the first batch and each got a test: a label with no end and no path; a device-path node of length 0 (looped forever: `timeout 60` counts it caught) and one past the list; a Hard Drive node with MBR format but GUID signature type; an entry present with no BootOrder; an entry number above 9 (hex `001A`); another vendor's `Boot0007`; a real `lsblk` on a missing path; a first-tried entry on `HD(` with another label. One mutant (`said == INSTALLED_UNSURE or …`) showed the condition was redundant: the warning screen never holds the `BOOT_FIRST` line, so the code now checks that line alone.
+- Real entry point on this host, read-only: the real `System` through `boot_entry()` on this VPS, booted without UEFI (`evidence/2026-12-25-installer-boot-order/host-no-efi-run.json`): `partuuid` read a real PARTUUID with `lsblk`; `boot_vars` raised `FileNotFoundError`; `boot_entry` answered BOOT_UNREADABLE for both disks; **0 firmware writes attempted**. The UEFI paths (read, create, reorder on real variables) run only in CI's install VM (OVMF) and on the N150.
+- **Not proven here, and not by CI:** the N150's own firmware. CI's VM runs OVMF, where bootupd's entry led BootOrder in probe 6d (so CI is expected to exercise the read-back, not the create or reorder writes on real variables); it does not show what the N150's own firmware does with the entry or the order, nor whether it resets them at its next start. That needs the owner's reinstall from a new publish that carries this change.

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Hand mutants of the boot-entry check (docs/build-records/2026-12-25-installer-boot-order.md).
+cd ~/wt/rikurinode-boot-order || exit 1
+S=~/.hermes/skills/software-development/rikuri-verifier/scripts
+F=image/installer/rikuri_install.py
+D=image/drill/install_test.py
+export PYTHONDONTWRITEBYTECODE=1
+T=(-- timeout 60 scripts/quality/safe-run.sh python3 -m unittest discover -s image/tests -p 'test_install*.py')
+m() { bash $S/mutate.sh "$@" "${T[@]}"; }
+m "order: None not []" $F '    if data is None:
+        return []' '    if data is None:
+        return None'
+m "order: odd length accepted" $F 'len(data) < 4 or len(data) % 2' 'len(data) < 4'
+m "order: skip attrs off by 2" $F 'for i in range(4, len(data), 2)]' 'for i in range(2, len(data), 2)]'
+m "order: big endian" $F 'int.from_bytes(data[i:i + 2], "little")' 'int.from_bytes(data[i:i + 2], "big")'
+m "label end never found raises" $F '        if end + 2 > len(data):
+            raise ValueError("a boot entry'"'"'s label has no end")' '        if end + 2 > len(data):
+            break'
+m "paths length check off" $F '    if len(paths) != paths_length:' '    if False:'
+m "node length < 4 accepted" $F 'if length < 4 or at + length > len(paths):' 'if at + length > len(paths):'
+m "node past list accepted" $F 'if length < 4 or at + length > len(paths):' 'if length < 4:'
+m "HD length check off" $F '            if len(node) != 38:' '            if False:'
+m "GPT check off" $F 'if node[36] == 2 and node[37] == 2:' 'if True:'
+m "GPT check one byte" $F 'if node[36] == 2 and node[37] == 2:' 'if node[37] == 2:'
+m "guid bytes not le" $F 'guid = str(uuid.UUID(bytes_le=node[20:36]))' 'guid = str(uuid.UUID(bytes=node[20:36]))'
+m "file path subtype" $F 'elif kind == 4 and sub == 4:' 'elif kind == 4 and sub == 3:'
+m "active ignored" $F 'bool(attributes & LOAD_OPTION_ACTIVE)' 'True'
+m "inactive counted" $F '        if active and guid == partuuid.lower()' '        if guid == partuuid.lower()'
+m "path ignored" $F ' and (path or "").lower() == LOADER.lower():' ':'
+m "path case-sensitive" $F '(path or "").lower() == LOADER.lower()' '(path or "") == LOADER'
+m "partuuid case-sensitive" $F 'guid == partuuid.lower()' 'guid == partuuid'
+m "reordered drops others" $F 'return [number] + [n for n in order if n != number]' 'return [number]'
+m "reordered keeps dup" $F 'return [number] + [n for n in order if n != number]' 'return [number] + order'
+m "create refused ignored" $F '        if m.install([(efibootmgr_argv(image_id, create), None)]) != 0:
+            return BOOT_REFUSED, None' '        if m.install([(efibootmgr_argv(image_id, create), None)]) != 0:
+            pass'
+m "missing after create ignored" $F '        if not ours:
+            return BOOT_MISSING, None' '        if False:
+            return BOOT_MISSING, None'
+m "order write refused ignored" $F '        if m.install([(efibootmgr_argv(image_id, ["--bootorder", new]), None)]) != 0:
+            return BOOT_REFUSED, None' '        if m.install([(efibootmgr_argv(image_id, ["--bootorder", new]), None)]) != 0:
+            pass'
+m "no read-back after order" $F '        if not order or order[0] not in ours:
+            return BOOT_NOT_FIRST, None' '        if False:
+            return BOOT_NOT_FIRST, None'
+m "first check skipped" $F '    if not order or order[0] not in ours:
+        first' '    if False:
+        first'
+m "empty order treated first" $F '    if not order or order[0] not in ours:
+        first' '    if order and order[0] not in ours:
+        first'
+m "hex lower" $F 'new = ",".join("%04X" % n' 'new = ",".join("%04d" % n'
+m "esp number" $F 'ESP_NUMBER = 2 ' 'ESP_NUMBER = 1 '
+m "warning return 7" $F '        _stop(m, INSTALLED_UNSURE, "  " + reason, BOOT_FIX % describe(disk))
+        return 0' '        _stop(m, INSTALLED_UNSURE, "  " + reason, BOOT_FIX % describe(disk))
+        return 7'
+m "warning skipped" $F '    if reason is not None:' '    if False:'
+m "BOOT_FIRST not said" $F '    m.say(BOOT_FIRST % number)
+' ''
+m "unreadable not caught partuuid" $F '        partuuid = str(uuid.UUID(m.partuuid(partition(disk, ESP_NUMBER)).strip()))' '        partuuid = m.partuuid(partition(disk, ESP_NUMBER)).strip().lower()'
+m "efivars not mounted" $F '             "-v", EFIVARS + ":" + EFIVARS, ' '             '
+m "network allowed" $F '"--privileged", "--network=none", "--security-opt"' '"--privileged", "--security-opt"'
+m "sys boot vars skip order" $F '            if name == "BootOrder" + suffix:' '            if name == "BootOrderX" + suffix:'
+m "sys boot vars any vendor" $F 'and name.endswith(suffix):' 'and True:'
+m "sys partuuid no check" $F '["lsblk", "-n", "-d", "-o", "PARTUUID", path], check=True,' '["lsblk", "-n", "-d", "-o", "PARTUUID", path], check=False,'
+m "sys partuuid no lower" $F 'text=True).stdout.strip().lower()' 'text=True).stdout.strip()'
+m "it: first tried any label" $D 'tried.group(1) == "Fedora" and ' ''
+m "it: first tried any path" $D ' and tried.group(2).startswith("HD(")' ''
+m "it: first tried last" $D 'tried = TRIED_ENTRY.search(clean(serial))' 'tried = ([None] + list(TRIED_ENTRY.finditer(clean(serial))))[-1]'
+m "it: boot-first not checked" $D 'if said == ri.INSTALLED_UNSURE or not said_boot_first(con.text()[asked:end]):' 'if said == ri.INSTALLED_UNSURE:'
+
+m "it: first-tried not checked" $D '        if not first_tried_is_fedora(text):' '        if False:'

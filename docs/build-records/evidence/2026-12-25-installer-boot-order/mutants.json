@@ -1,0 +1,181 @@
+{
+  "tool": "~/.hermes/skills/software-development/rikuri-verifier/scripts/mutate.sh, one call per mutant",
+  "script": "~/.hermes/cache/scratch/boot-order-mutants.sh (copied below as the list of mutants)",
+  "test_command": "timeout 60 scripts/quality/safe-run.sh python3 -m unittest discover -s image/tests -p 'test_install*.py'",
+  "caught": 43,
+  "total": 43,
+  "mutants": [
+    {
+      "mutant": "order: None not []",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "order: odd length accepted",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "order: skip attrs off by 2",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "order: big endian",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "label end never found raises",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "paths length check off",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "node length < 4 accepted",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "node past list accepted",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "HD length check off",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "GPT check off",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "GPT check one byte",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "guid bytes not le",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "file path subtype",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "active ignored",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "inactive counted",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "path ignored",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "path case-sensitive",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "partuuid case-sensitive",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "reordered drops others",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "reordered keeps dup",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "create refused ignored",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "missing after create ignored",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "order write refused ignored",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "no read-back after order",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "first check skipped",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "empty order treated first",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "hex lower",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "esp number",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "warning return 7",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "warning skipped",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "BOOT_FIRST not said",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "unreadable not caught partuuid",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "efivars not mounted",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "network allowed",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "sys boot vars skip order",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "sys boot vars any vendor",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "sys partuuid no check",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "sys partuuid no lower",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "it: first tried any label",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "it: first tried any path",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "it: first tried last",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "it: boot-first not checked, re-run on the line as changed",
+      "result": "CAUGHT"
+    },
+    {
+      "mutant": "it: first-tried not checked",
+      "result": "CAUGHT"
+    }
+  ]
+}

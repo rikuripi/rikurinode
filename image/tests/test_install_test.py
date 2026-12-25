@@ -314,6 +314,9 @@ class Serial(unittest.TestCase):
         self.assertFalse(it.first_tried_is_fedora(misc + failed + fedora))
         self.assertFalse(it.first_tried_is_fedora(""))
         self.assertFalse(it.first_tried_is_fedora('BdsDxe: loading Boot0001 "Fedora" from PciRoot(0x0)/Pci(0x3,0x0)\n'))
+        self.assertFalse(it.first_tried_is_fedora(
+            'BdsDxe: loading Boot0005 "Linux" from HD(2,GPT,2C35,0x1000,0x100000)/\\EFI\\BOOT\\BOOTX64.EFI\n' + fedora))
+        self.assertTrue(it.first_tried_is_fedora(fedora.replace("Boot0004", "Boot000a")))   # edk2 prints %04x
 
     def test_the_installer_said_its_entry_is_first(self):
         self.assertTrue(it.said_boot_first(it.ri.BOOT_FIRST % 4 + "\r\n" + it.ri.INSTALLED))
@@ -670,7 +673,7 @@ class TheCases(unittest.TestCase):
     def alone_with(self, log_text):
         class Proc:
             def poll(self):
-                return 0
+                return None   # running: alone() reads the log until greenboot passes
 
             def kill(self):
                 pass
@@ -681,12 +684,13 @@ class TheCases(unittest.TestCase):
         self.test.start_tpm = lambda state: "/tmp/%s/ctrl.sock" % state
         with open(os.path.join(self.dir, "erase-alone-console.log"), "w", encoding="utf-8") as f:
             f.write(log_text)
-        real = it.subprocess.Popen
+        real, sleep = it.subprocess.Popen, it.time.sleep
         it.subprocess.Popen = lambda argv: Proc()
+        it.time.sleep = lambda s: None
         try:
             self.test.alone("/w/b.raw", "/w/vars.fd", "state-erase")
         finally:
-            it.subprocess.Popen = real
+            it.subprocess.Popen, it.time.sleep = real, sleep
 
     def test_the_disk_alone_starts_fedora_first(self):
         fedora = ('BdsDxe: loading Boot0004 "Fedora" from HD(2,GPT,2C35,0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi\n'

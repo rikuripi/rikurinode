@@ -76,7 +76,7 @@ GREENBOOT_OK = re.compile(r"Reached target\s+greenboot-success\.t")
 GREENBOOT_FAILED = re.compile(r"Failed to start\s+greenboot-healthcheck|greenboot-healthcheck\.service: Failed")
 FEDORA_ENTRY = re.compile(r'BdsDxe: starting Boot[0-9A-F]{4} "Fedora" from HD\(')
 # OVMF's BdsDxe says "loading" then "starting" for each entry it tries, in BootOrder's order.
-TRIED_ENTRY = re.compile(r'BdsDxe: (?:loading|starting) Boot[0-9A-F]{4} "([^"]*)" from (\S+)')
+TRIED_ENTRY = re.compile(r'BdsDxe: (?:loading|starting) Boot[0-9A-Fa-f]{4} "([^"]*)" from (\S+)')
 # The installer's line once it read the node's entry back, first in BootOrder (rikuri_install.BOOT_FIRST).
 SAID_BOOT_FIRST = re.compile(r"The firmware starts the node's disk first: boot entry Boot[0-9A-F]{4} \"Fedora\"\.")
 # The kernel's own line (arch/x86/kernel/setup.c); the stick's kernel line has no `quiet`.
@@ -145,12 +145,13 @@ def started_fedora_entry(serial: str) -> bool:
 
 def first_tried_is_fedora(serial: str) -> bool:
     """The first entry the firmware tried was the node's "Fedora" on a disk: it was first in BootOrder."""
-    return False
+    tried = TRIED_ENTRY.search(clean(serial))
+    return bool(tried) and tried.group(1) == "Fedora" and tried.group(2).startswith("HD(")
 
 
 def said_boot_first(text: str) -> bool:
     """The installer said it read the node's entry back, first in BootOrder."""
-    return False
+    return bool(SAID_BOOT_FIRST.search(clean(text)))
 
 
 def origin_ref(text: str):
@@ -503,7 +504,7 @@ class Test:
         said, end = con.first_of([ri.INSTALLED, ri.INSTALLED_UNSURE, ri.FAILED], 1800, asked)
         if said == ri.FAILED:
             raise Failed("the install failed: %r" % con.text()[asked:end][-3000:])
-        if said == ri.INSTALLED_UNSURE or not said_boot_first(con.text()[asked:end]):
+        if not said_boot_first(con.text()[asked:end]):   # INSTALLED_UNSURE never says it
             raise Failed("the installer did not read the node's entry back first in BootOrder: %r"
                          % con.text()[asked:][-3000:])
         self.ended(proc, 120)   # it powers off; a restart would boot the stick again, and time out

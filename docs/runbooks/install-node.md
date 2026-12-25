@@ -118,9 +118,11 @@ If Fedora Media Writer will not install or open on the Mac (seen 2026-11-26), wr
    - It then asks you to type it back. Type it as you wrote it, from the paper, and press Enter. If it does not match, it says so and asks again; check the paper against the screen. Pressing Enter alone stops, with nothing erased.
    - Once it matches, it says **Installing** and takes a few minutes. Do not power off.
 6. When it says **Rikuri Node is installed. This machine powers off in 15 seconds.**, wait: the N150 powers off by itself, and the screen goes dark. The same message says that once the node has started, its screen shows everything needed to set it up.
+   - Just above it, the installer says **The firmware starts the node's disk first: boot entry Boot0004 "Fedora".** (the number may differ). It read the N150's boot settings back after the install: the node's disk is option 1, and every other option is kept, in its old order. If the node's entry was missing or behind another, the installer added it or moved it first itself.
+   - If instead it says **Rikuri Node is installed, but this machine may not start it by itself:**, the node is installed, but the installer could not make, or could not see, the node's disk first in the firmware's boot order. The line under it says which (the firmware has no entry for the disk, does not start it first, refused the change, or could not be read), and the next one says what to set. Write that down, press Enter to power off, then set it as in "When the node does not start" below.
 7. Take the USB stick out, then press the N150's power button.
    - If you power it on with the stick still in, many machines start from it again and the installer appears again, as if nothing happened. The node is installed: press Enter at the installer's question (nothing is erased), then Enter again to power off; take the stick out, and power on.
-   - If the firmware says it has no boot device, set its boot order to the internal disk you picked (on the N150 it was listed by its maker, ORICO), and change nothing else there.
+   - If the firmware says it has no boot device, or the screen keeps flashing a page that asks for **Enter** or **Esc**, follow "When the node does not start" below.
 8. The N150 now starts from its own disk. After a minute or so the screen shows the node's own screen, **Rikuri Node** at the top, by itself: no keys to press and no login. There is no login on the node's screen at all; the node is set up from a browser, from step 10 on.
 9. Read the node's screen:
    - **Address**: the node's address on your network, such as `http://192.168.1.20`. If it says **none yet**, connect the N150 to your router with a network cable; press Enter to look again. Use your router or the internet provider's combined modem and router box, never a bare modem or a box in bridge mode: there the node sits directly on the internet, and your phone on Wi-Fi cannot reach it.
@@ -214,3 +216,24 @@ hold the power button until the N150 is off.
 One stop can follow an erase: **The install failed. The disk may be partly
 erased; nothing else was changed.** Power off, start again from the stick, and
 report what the screen showed above that line.
+
+## When the node does not start
+
+Seen on the owner's N150 (2026-12-25): after a fresh install, with the stick
+out, the machine did not start the node; the screen kept flashing a page that
+asked for **Enter** or **Esc** (probably the firmware's own page; not
+confirmed). Setting the firmware's boot order by hand started the node. The
+installer now checks that order itself (step 6); this section is for when it
+says it could not, or when the firmware changed it again later.
+
+1. Hold the power button until the N150 is off. Take the USB stick out.
+2. Press the power button and, as it starts, press **Delete** several times (on some machines **F2**): the firmware's settings open. If the flashing Enter/Esc page appears instead, press **Delete** (or **F2**) while it shows, or power off and try again pressing the key sooner.
+3. Find the **Boot** page and its list of options (**Boot Option #1**, **#2** and so on, or **Boot Option Priorities**).
+4. Set **Boot Option #1** to the node's disk: the entry named **Fedora**, or, if there is none, the one named after the disk you picked (on the owner's N150 it was listed by its maker, ORICO, or as **NVMe**). Leave the other options as they are. The owner's working setting was option 1 **USB Device**, option 2 the NVMe **Fedora** entry; that also works with the stick out, but with a stick left in, the machine starts the installer instead.
+5. Save and exit (often **F10**, then **Yes**). The node starts from its disk; its screen shows **Rikuri Node** within a minute or so.
+
+Some firmware ignores the order an operating system writes, or resets it, for
+example after a firmware update, a reset of its settings, or a disk or stick
+added or removed. The node does not watch the firmware's settings after it has
+started, so if the node stops starting by itself after such a change, set the
+order again as above. Changing the boot order does not change the node's disk.

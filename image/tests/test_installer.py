@@ -1171,6 +1171,8 @@ class BootVariables(unittest.TestCase):
     def test_a_mbr_partition_has_no_guid(self):
         mbr = struct.pack("<BBHIQQ16sBB", 4, 1, 42, 1, 2048, 1048576, b"\x11" * 16, 1, 1)
         self.assertEqual(ri.load_option(option("Old", [mbr, file_node(ri.LOADER)]))[2], None)
+        odd = struct.pack("<BBHIQQ16sBB", 4, 1, 42, 1, 2048, 1048576, b"\x11" * 16, 1, 2)   # MBR format, GUID type
+        self.assertEqual(ri.load_option(option("Odd", [odd, file_node(ri.LOADER)]))[2], None)
 
     def test_a_malformed_entry_is_refused(self):
         good = FEDORA
@@ -1179,6 +1181,9 @@ class BootVariables(unittest.TestCase):
                      option("Fedora", [struct.pack("<BBH", 4, 1, 200)]),              # a node past the list
                      option("Fedora", [struct.pack("<BBH", 4, 1, 10) + b"\x00" * 6]),  # an HD node too short
                      VAR_ATTRS + struct.pack("<IH", 1, 4) + "Fed".encode("utf-16-le"),  # a label with no end
+                     VAR_ATTRS + struct.pack("<IH", 1, 0) + "Fed".encode("utf-16-le"),  # nor a path after it
+                     option("X", [struct.pack("<BBH", 1, 1, 0)]),                     # a node of length 0
+                     option("X", [struct.pack("<BBH", 1, 1, 200)]),                   # another kind, past the list
                      None):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 ri.load_option(data)
@@ -1260,6 +1265,19 @@ class BootEntry(unittest.TestCase):
         m = Machine(firmware=Firmware(entries={}, boot_order=None))
         ri.run(m)
         self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 1, ri.INSTALLED])
+
+    def test_present_with_no_boot_order_at_all(self):
+        m = Machine(firmware=Firmware(boot_order=None))
+        ri.run(m)
+        self.assertEqual(self.efibootmgr_args(m), [["--bootorder", "0004"]])
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 4, ri.INSTALLED])
+
+    def test_the_order_is_written_in_hex(self):
+        m = Machine(firmware=Firmware(entries={1: USB, 0x1A: FEDORA}, boot_order=(1, 0x1A)))
+        ri.run(m)
+        self.assertEqual(self.efibootmgr_args(m), [["--bootorder", "001A,0001"]])
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 0x1A, ri.INSTALLED])
+        self.assertIn("Boot001A", m.said[-2])
 
     def test_created_but_left_behind_it_is_then_put_first(self):
         fw = Firmware(entries={1: USB}, boot_order=(1,))
@@ -1364,7 +1382,7 @@ class SystemBootVars(unittest.TestCase):
         d = tempfile.mkdtemp()
         g = ri.EFI_GLOBAL
         files = {"BootOrder-" + g: order(4, 1), "Boot0004-" + g: FEDORA, "Boot0001-" + g: USB,
-                 "Boot0001-00000000-0000-0000-0000-000000000000": b"another vendor's",
+                 "Boot0007-00000000-0000-0000-0000-000000000000": b"another vendor's",
                  "BootCurrent-" + g: VAR_ATTRS + b"\x01\x00", "Boot00G1-" + g: b"not hex",
                  "SecureBoot-" + g: SB_ON}
         for name, data in files.items():
@@ -1389,6 +1407,10 @@ class SystemBootVars(unittest.TestCase):
         with mock.patch.object(ri.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "lsblk")), \
                 self.assertRaises(subprocess.CalledProcessError):
             ri.System().partuuid("/dev/nvme0n1p2")
+
+    def test_a_partition_lsblk_cannot_read_is_an_error_not_an_empty_answer(self):
+        with self.assertRaises(subprocess.CalledProcessError):   # the real lsblk, on a path that is no device
+            ri.System().partuuid("/dev/rikuri-no-such-partition")
 
 
 if __name__ == "__main__":
