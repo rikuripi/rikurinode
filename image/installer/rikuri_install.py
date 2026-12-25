@@ -90,6 +90,15 @@ RECOVERY_BYTES = 32
 # The partitions, by name and type, in order (layout()); the install test and the drill read them back.
 PARTITIONS = (("BIOS-BOOT", BIOS_BOOT_TYPE), ("EFI-SYSTEM", ESP_TYPE), ("boot", LINUX_TYPE), ("root", ROOT_TYPE))
 POWER_OFF_AFTER_S = 15   # time to read INSTALLED; then it powers off, so it never starts the stick again
+# The firmware's boot entries, read back after the install (docs/build-records/2026-12-25-installer-boot-order.md):
+# efivarfs names each variable <name>-<vendor GUID>; BootOrder and Boot#### are the EFI global ones.
+EFIVARS = "/sys/firmware/efi/efivars"
+EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+# The entry bootupd writes (its src/efi.rs, v0.3.2): shim on the ESP, labelled with the image's system name.
+LOADER = "\\EFI\\fedora\\shimx64.efi"
+ENTRY_LABEL = "Fedora"
+ESP_NUMBER = 2           # the ESP's partition number in layout()
+LOAD_OPTION_ACTIVE = 1   # UEFI 2.10 §3.1.3: the firmware skips an entry without it
 
 TITLE = "Rikuri Node installer"
 ERASE_THIS = "This disk will be erased, and everything on it lost:"
@@ -121,6 +130,19 @@ INSTALLED = ("Rikuri Node is installed. This machine powers off in 15 seconds. "
              "Then remove the USB stick and press the power button to start the node. "
              "Once it has started, its screen shows everything needed to set it up.")
 POWER_OFF = "Press Enter to power off."
+BOOT_FIRST = "The firmware starts the node's disk first: boot entry Boot%04X \"Fedora\"."
+INSTALLED_UNSURE = "Rikuri Node is installed, but this machine may not start it by itself:"
+BOOT_MISSING = "its firmware has no boot entry for the node's disk; it did not keep the one the installer wrote."
+BOOT_NOT_FIRST = "its firmware does not start the node's disk first; it did not keep the boot order the installer wrote."
+BOOT_REFUSED = "its firmware refused the installer's change to its boot entries."
+BOOT_UNREADABLE = "the installer could not read its firmware's boot entries."
+BOOT_FIX = ("Set it once, by hand: when this machine has powered off, remove the USB stick. Press the power button "
+            "and, as it starts, press Delete several times (on some machines F2) to open its firmware settings. "
+            "Under Boot, set Boot Option #1 to the node's disk: the entry named Fedora or, if there is none, the "
+            "one named after the disk, %s. Leave the other "
+            "options as they are. Save and exit (often F10). If, with the stick out, the screen keeps flashing a page "
+            "that asks for Enter or Esc, the firmware found nothing to start: open its settings the same way and set "
+            "the same. Once the node has started, its screen shows everything needed to set it up.")
 UNEXPECTED = ("The installer stopped on an unexpected error. If it had not yet said Installing, "
               "nothing was erased; if it had, the disk may be partly erased. "
               "Take a photo of this screen, and report it.")
@@ -331,6 +353,39 @@ def install_steps(image_id: str, target: str, kargs: list, disk: str, volume: st
         (["cryptsetup", "close", "luks-" + volume], None)]
 
 
+def boot_order(data) -> list:
+    """The entry numbers in a BootOrder variable as efivarfs gives it (4 bytes of attributes, then
+    little-endian 16-bit numbers); [] when the variable does not exist (None). ValueError if malformed."""
+    raise ValueError("not built yet")
+
+
+def load_option(data) -> tuple:
+    """(label, active, GPT partition GUID or None, file path or None) of a Boot#### variable as efivarfs
+    gives it: an EFI_LOAD_OPTION (UEFI 2.10 §3.1.3) after 4 bytes of attributes. ValueError if malformed."""
+    raise ValueError("not built yet")
+
+
+def node_entries(options: dict, partuuid: str) -> list:
+    """The numbers, in order, of the active entries that start LOADER from the partition `partuuid`."""
+    return []
+
+
+def reordered(order: list, number: int) -> list:
+    """BootOrder with `number` first and every other entry kept, in its old order."""
+    return []
+
+
+def efibootmgr_argv(image_id: str, args: list) -> list:
+    """The node image's own efibootmgr, the one bootupd runs, offline, with the firmware's variables."""
+    return []
+
+
+def boot_entry(m, image_id: str, disk: str) -> tuple:
+    """(None, entry number) once the node's entry is first in BootOrder, read back; otherwise
+    (the plain reason, None). Creates the entry if missing and puts it first, keeping the others."""
+    return BOOT_UNREADABLE, None
+
+
 def _stop(m, *lines) -> None:
     for line in lines:
         m.say(line)
@@ -496,6 +551,14 @@ class System:
     def secure_boot(self):
         with open(SECURE_BOOT_VAR, "rb") as f:
             return f.read()
+
+    def boot_vars(self):
+        """(BootOrder's bytes or None when it does not exist, {number: each Boot#### variable's bytes})."""
+        raise OSError("not built yet")
+
+    def partuuid(self, path):
+        """The GPT partition GUID of the partition `path`, as lsblk reads it from the disk."""
+        raise OSError("not built yet")
 
     def say(self, text):
         print(text, flush=True)

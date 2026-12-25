@@ -22,8 +22,10 @@ import re
 import string
 import subprocess
 import sys
+import struct
 import tempfile
 import unittest
+import uuid
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,14 +84,84 @@ def steps_on(disk, kargs=()):
 SB_ON = bytes([6, 0, 0, 0, 1])
 SB_OFF = bytes([6, 0, 0, 0, 0])
 
+# The firmware's boot variables as efivarfs gives them, built here from the UEFI 2.10 layout (§3.1.3
+# EFI_LOAD_OPTION, §10.3 device path nodes), not from the installer's own code.
+VAR_ATTRS = bytes([7, 0, 0, 0])   # NV+BS+RT
+ESP_UUID = "2c35b1f0-7e1a-4d4e-9b3c-0a1b2c3d4e5f"      # the new ESP's PARTUUID
+OTHER_UUID = "9e1f0c3a-5b2d-4a6e-8c7f-112233445566"   # another disk's ESP
+
+
+def pci_node():
+    return struct.pack("<BBHBB", 1, 1, 6, 0, 0x1d)
+
+
+def hd_node(guid, number=2):
+    return struct.pack("<BBHIQQ16sBB", 4, 1, 42, number, 2048, 1048576, uuid.UUID(guid).bytes_le, 2, 2)
+
+
+def file_node(path):
+    text = (path + "\0").encode("utf-16-le")
+    return struct.pack("<BBH", 4, 4, 4 + len(text)) + text
+
+
+END_NODE = struct.pack("<BBH", 0x7F, 0xFF, 4)
+
+
+def option(label, nodes, attrs=1, extra=b""):
+    paths = b"".join(nodes) + END_NODE
+    return VAR_ATTRS + struct.pack("<IH", attrs, len(paths)) + (label + "\0").encode("utf-16-le") + paths + extra
+
+
+def order(*numbers):
+    return VAR_ATTRS + struct.pack("<%dH" % len(numbers), *numbers)
+
+
+FEDORA = option("Fedora", [hd_node(ESP_UUID), file_node(ri.LOADER)])
+USB = option("UEFI: SanDisk 3.2Gen1", [pci_node(), struct.pack("<BBHBB", 3, 5, 6, 1, 0)])   # USB class node
+SHELL = option("EFI Internal Shell", [struct.pack("<BBH16s", 4, 6, 20, b"\x01" * 16)])
+OTHER_FEDORA = option("Fedora", [hd_node(OTHER_UUID), file_node(ri.LOADER)])
+
+
+class Firmware:
+    """A stand-in for the firmware's boot variables, and what efibootmgr does to them."""
+
+    def __init__(self, entries=None, boot_order=(4, 1, 2), rc=0, keeps_entry=True, keeps_order=True):
+        self.entries = {1: USB, 2: SHELL, 4: FEDORA} if entries is None else dict(entries)
+        self.order = None if boot_order is None else list(boot_order)
+        self.rc, self.keeps_entry, self.keeps_order = rc, keeps_entry, keeps_order
+        self.reads = 0
+
+    def vars(self):
+        self.reads += 1
+        return (None if self.order is None else order(*self.order)), dict(self.entries)
+
+    def run(self, argv):
+        """The efibootmgr step `argv` (podman run ... efibootmgr ARGS); its exit code."""
+        args = argv[argv.index("efibootmgr") + 1:]
+        if self.rc:
+            return self.rc
+        if args[:1] == ["--create"]:
+            number = max(self.entries, default=0) + 1
+            if self.keeps_entry:
+                self.entries[number] = option(args[args.index("--label") + 1],
+                                              [hd_node(ESP_UUID), file_node(args[args.index("--loader") + 1])])
+                if self.keeps_order:
+                    self.order = [number] + (self.order or [])
+        elif args[:1] == ["--bootorder"] and self.keeps_order:
+            self.order = [int(n, 16) for n in args[1].split(",")]
+        return 0
+
 
 class Machine:
     """A stand-in for the live system: what it reports, what it is told to do."""
 
     def __init__(self, devices=(STICK, NVME, ZRAM, LOOP), live="/dev/sda1", answer="ERASE",
-                 imgs=(IMAGE_ID,), install_rc=0, conf=CONF, tpm=("2\n", True), sb=SB_ON, typed=(KEY,)):
+                 imgs=(IMAGE_ID,), install_rc=0, conf=CONF, tpm=("2\n", True), sb=SB_ON, typed=(KEY,),
+                 firmware=None):
         self.devices, self.live, self.answer, self.imgs = devices, live, answer, imgs
         self.install_rc, self.conf_text = install_rc, conf
+        self.firmware = Firmware() if firmware is None else firmware
+        self.firmware_steps, self.partuuids = [], []
         self.tpm, self.sb, self.typed = tpm, sb, typed
         self.said, self.installs, self.events, self.storage = [], [], [], None
         self.asked, self.errors, self.checked, self.randoms = [], [], [], []
@@ -144,8 +216,18 @@ class Machine:
         self.events.append("enter")
 
     def install(self, argv):
+        if len(argv) == 1 and "efibootmgr" in argv[0][0]:   # a firmware step, after the install
+            self.firmware_steps.append(argv[0])
+            return self.firmware.run(argv[0][0])
         self.installs.append(argv)
         return self.install_rc
+
+    def boot_vars(self):
+        return self.firmware.vars()
+
+    def partuuid(self, path):
+        self.partuuids.append(path)
+        return ESP_UUID.upper()   # lsblk's case may differ from the device path's
 
     def sleep(self, seconds):
         self.events.append("sleep %d" % seconds)
@@ -1057,6 +1139,256 @@ class Containerfile(unittest.TestCase):
         for unit in ("getty@tty1.service", "autovt@tty1.service", "kmsconvt@tty1.service", "serial-getty@ttyS0.service",
                      "sshd.service", "sshd.socket", "NetworkManager.service"):
             self.assertIn(unit, mask.split(), unit)
+
+
+class BootVariables(unittest.TestCase):
+    """The firmware's BootOrder and Boot#### variables, read as efivarfs gives them."""
+
+    def test_boot_order(self):
+        self.assertEqual(ri.boot_order(order(4, 1, 0x2001)), [4, 1, 0x2001])
+        self.assertEqual(ri.boot_order(order()), [])
+        self.assertEqual(ri.boot_order(None), [])   # no BootOrder at all: a firmware may have none
+
+    def test_a_malformed_boot_order_is_refused(self):
+        for data in (b"", b"\x07\x00\x00", VAR_ATTRS + b"\x04", "text"):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                ri.boot_order(data)
+
+    def test_the_node_entry(self):
+        self.assertEqual(ri.load_option(FEDORA), ("Fedora", True, ESP_UUID, ri.LOADER))
+
+    def test_after_other_nodes_and_with_optional_data(self):
+        data = option("Fedora", [pci_node(), hd_node(ESP_UUID, 1), file_node(ri.LOADER)], extra=b"\x01\x02\x03")
+        self.assertEqual(ri.load_option(data), ("Fedora", True, ESP_UUID, ri.LOADER))
+
+    def test_an_inactive_entry_and_one_with_no_disk(self):
+        self.assertEqual(ri.load_option(option("Fedora", [hd_node(ESP_UUID), file_node(ri.LOADER)], attrs=0))[1],
+                         False)
+        self.assertEqual(ri.load_option(option("Fedora", [hd_node(ESP_UUID), file_node(ri.LOADER)], attrs=9))[1],
+                         True)
+        self.assertEqual(ri.load_option(USB), ("UEFI: SanDisk 3.2Gen1", True, None, None))
+
+    def test_a_mbr_partition_has_no_guid(self):
+        mbr = struct.pack("<BBHIQQ16sBB", 4, 1, 42, 1, 2048, 1048576, b"\x11" * 16, 1, 1)
+        self.assertEqual(ri.load_option(option("Old", [mbr, file_node(ri.LOADER)]))[2], None)
+
+    def test_a_malformed_entry_is_refused(self):
+        good = FEDORA
+        for data in (b"", good[:9], good[:-3], good[:4] + good[4:8] + b"\xff\xff" + good[10:],
+                     option("Fedora", [struct.pack("<BBH", 4, 1, 2)]),                # a node shorter than its header
+                     option("Fedora", [struct.pack("<BBH", 4, 1, 200)]),              # a node past the list
+                     option("Fedora", [struct.pack("<BBH", 4, 1, 10) + b"\x00" * 6]),  # an HD node too short
+                     VAR_ATTRS + struct.pack("<IH", 1, 4) + "Fed".encode("utf-16-le"),  # a label with no end
+                     None):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                ri.load_option(data)
+
+    def test_the_node_entries_are_active_ones_starting_shim_from_the_new_esp(self):
+        entries = {1: USB, 3: OTHER_FEDORA, 4: FEDORA, 5: option("Fedora", [hd_node(ESP_UUID), file_node(ri.LOADER)],
+                                                                 attrs=0),
+                   6: option("Linux", [hd_node(ESP_UUID), file_node("\\EFI\\BOOT\\BOOTX64.EFI")]),
+                   7: option("fedora", [hd_node(ESP_UUID), file_node("\\efi\\FEDORA\\SHIMX64.EFI")]),
+                   8: b"garbage"}
+        self.assertEqual(ri.node_entries(entries, ESP_UUID.upper()), [4, 7])
+        self.assertEqual(ri.node_entries(entries, OTHER_UUID), [3])
+        self.assertEqual(ri.node_entries({}, ESP_UUID), [])
+
+    def test_reordered_keeps_every_other_entry_in_order(self):
+        self.assertEqual(ri.reordered([1, 2, 4, 3], 4), [4, 1, 2, 3])
+        self.assertEqual(ri.reordered([1, 2], 7), [7, 1, 2])
+        self.assertEqual(ri.reordered([], 7), [7])
+        self.assertEqual(ri.reordered([4, 1], 4), [4, 1])
+
+
+class BootEntry(unittest.TestCase):
+    """After the install: the node's entry is first, read back, or the last screen says it is not and
+    what to set (owner, 2026-12-25)."""
+
+    def efibootmgr_args(self, m):
+        return [argv[argv.index("efibootmgr") + 1:] for argv, _ in m.firmware_steps]
+
+    def warned(self, m, reason):
+        self.assertEqual(ri.run(m), 0)   # the install itself is not reported as failed
+        self.assertEqual(m.said[-4:], [ri.INSTALLED_UNSURE, "  " + reason, ri.BOOT_FIX % ri.describe(NVME),
+                                       ri.POWER_OFF])
+        self.assertNotIn(ri.INSTALLED, m.said)
+        self.assertFalse(any(s.startswith(ri.BOOT_FIRST[:30]) for s in m.said))
+        self.assertEqual(m.events, ["enter", "poweroff"])   # it waits, so the screen can be read
+        self.assertEqual(len(m.installs), 1)
+
+    def test_bootupds_entry_first_is_confirmed_and_nothing_written(self):
+        m = Machine()
+        self.assertEqual(ri.run(m), 0)
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 4, ri.INSTALLED])
+        self.assertEqual(m.firmware_steps, [])
+        self.assertEqual(m.partuuids, ["/dev/nvme0n1p2"])
+        self.assertEqual(m.events, ["sleep 15", "poweroff"])
+
+    def test_the_check_comes_after_the_install(self):
+        m = Machine()
+        reads = []
+        m.boot_vars = lambda: reads.append(len(m.installs)) or m.firmware.vars()
+        ri.run(m)
+        self.assertEqual(reads, [1])
+        m = Machine(install_rc=1)
+        m.boot_vars = lambda: self.fail("read after a failed install")
+        ri.run(m)
+
+    def test_behind_another_entry_it_is_put_first_keeping_the_others(self):
+        m = Machine(firmware=Firmware(boot_order=(1, 2, 4)))
+        self.assertEqual(ri.run(m), 0)
+        self.assertEqual(self.efibootmgr_args(m), [["--bootorder", "0004,0001,0002"]])
+        self.assertEqual(m.firmware.order, [4, 1, 2])
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 4, ri.INSTALLED])
+        self.assertEqual(m.firmware.reads, 2)   # read back after the write
+
+    def test_an_entry_not_in_the_order_is_put_first(self):
+        m = Machine(firmware=Firmware(boot_order=(1, 2)))
+        ri.run(m)
+        self.assertEqual(self.efibootmgr_args(m), [["--bootorder", "0004,0001,0002"]])
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 4, ri.INSTALLED])
+
+    def test_missing_it_is_created_for_the_new_esp_and_read_back(self):
+        m = Machine(firmware=Firmware(entries={1: USB, 2: SHELL, 3: OTHER_FEDORA}, boot_order=(1, 3, 2)))
+        self.assertEqual(ri.run(m), 0)
+        self.assertEqual(self.efibootmgr_args(m), [["--create", "--disk", "/dev/nvme0n1", "--part", "2",
+                                                    "--loader", ri.LOADER, "--label", "Fedora"]])
+        self.assertEqual(m.firmware.order, [4, 1, 3, 2])   # the other disk's Fedora is kept
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 4, ri.INSTALLED])
+
+    def test_missing_with_no_boot_order_at_all(self):
+        m = Machine(firmware=Firmware(entries={}, boot_order=None))
+        ri.run(m)
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 1, ri.INSTALLED])
+
+    def test_created_but_left_behind_it_is_then_put_first(self):
+        fw = Firmware(entries={1: USB}, boot_order=(1,))
+        created = fw.run
+
+        def run(argv):
+            rc = created(argv)
+            if "--create" in argv:
+                fw.order = [1, 2]   # the firmware appends a new entry
+            return rc
+        fw.run = run
+        m = Machine(firmware=fw)
+        ri.run(m)
+        self.assertEqual([a[0] for a in self.efibootmgr_args(m)], ["--create", "--bootorder"])
+        self.assertEqual(fw.order, [2, 1])
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 2, ri.INSTALLED])
+
+    def test_an_inactive_entry_does_not_count(self):
+        inactive = option("Fedora", [hd_node(ESP_UUID), file_node(ri.LOADER)], attrs=0)
+        m = Machine(firmware=Firmware(entries={1: USB, 4: inactive}, boot_order=(4, 1)))
+        ri.run(m)
+        self.assertEqual(self.efibootmgr_args(m)[0][0], "--create")
+        self.assertEqual(m.said[-2:], [ri.BOOT_FIRST % 5, ri.INSTALLED])
+
+    def test_the_firmware_refuses_the_entry(self):
+        self.warned(Machine(firmware=Firmware(entries={1: USB}, boot_order=(1,), rc=1)), ri.BOOT_REFUSED)
+
+    def test_the_firmware_refuses_the_order(self):
+        m = Machine(firmware=Firmware(boot_order=(1, 4), rc=5))
+        self.warned(m, ri.BOOT_REFUSED)
+        self.assertEqual(self.efibootmgr_args(m), [["--bootorder", "0004,0001"]])
+
+    def test_a_tool_that_cannot_start_is_a_refusal(self):
+        m = Machine(firmware=Firmware(boot_order=(1, 4), rc=127))
+        self.warned(m, ri.BOOT_REFUSED)
+
+    def test_the_firmware_drops_the_entry_it_was_given(self):
+        self.warned(Machine(firmware=Firmware(entries={1: USB}, boot_order=(1,), keeps_entry=False)),
+                    ri.BOOT_MISSING)
+
+    def test_the_firmware_keeps_its_own_order(self):
+        m = Machine(firmware=Firmware(boot_order=(1, 2, 4), keeps_order=False))
+        self.warned(m, ri.BOOT_NOT_FIRST)
+        self.assertEqual(m.firmware.reads, 2)
+
+    def test_the_variables_cannot_be_read(self):
+        for error in (OSError(5, "Input/output error"), subprocess.CalledProcessError(1, "lsblk")):
+            for where in ("boot_vars", "partuuid"):
+                with self.subTest(error=error, where=where):
+                    m = Machine()
+                    def raises(*_, error=error):
+                        raise error
+                    setattr(m, where, raises)
+                    self.warned(m, ri.BOOT_UNREADABLE)
+                    self.assertEqual(m.firmware_steps, [])
+
+    def test_an_unreadable_order_or_no_partuuid_is_unreadable(self):
+        m = Machine()
+        m.boot_vars = lambda: (b"\x07", {4: FEDORA})
+        self.warned(m, ri.BOOT_UNREADABLE)
+        m = Machine()
+        m.partuuid = lambda path: ""
+        self.warned(m, ri.BOOT_UNREADABLE)
+        self.assertEqual(m.firmware_steps, [])
+
+    def test_the_read_back_can_fail_too(self):
+        m = Machine(firmware=Firmware(boot_order=(1, 4)))
+        first = m.boot_vars
+        calls = []
+
+        def boot_vars():
+            calls.append(1)
+            if len(calls) > 1:
+                raise OSError(5, "Input/output error")
+            return first()
+        m.boot_vars = boot_vars
+        self.warned(m, ri.BOOT_UNREADABLE)
+
+    def test_the_fix_says_what_to_set(self):
+        for words in ("remove the USB stick", "Delete", "F2", "Boot Option #1", "Fedora", "Enter or Esc",
+                      "Leave the other", "Save", "its screen shows everything needed to set it up"):
+            with self.subTest(words=words):
+                self.assertIn(words, ri.BOOT_FIX)
+        self.assertIn("installed", ri.INSTALLED_UNSURE)
+
+    def test_efibootmgr_runs_from_the_node_image_offline_with_the_firmware_variables(self):
+        argv = ri.efibootmgr_argv(IMAGE_ID, ["--bootorder", "0004"])
+        self.assertEqual(argv[:4], ["podman", "run", "--rm", "--privileged"])
+        self.assertIn("--network=none", argv)
+        self.assertIn("/sys/firmware/efi/efivars:/sys/firmware/efi/efivars", argv)
+        self.assertIn("/dev:/dev", argv)
+        self.assertIn(ri.STICK_STORE + ":" + ri.STICK_STORE + ":ro", argv)
+        self.assertIn("CONTAINERS_STORAGE_CONF=" + ri.STORAGE_CONF, argv)
+        self.assertEqual(argv[-3:], [IMAGE_ID, "efibootmgr", "--bootorder", "0004"][-3:])
+        self.assertEqual(argv[argv.index(IMAGE_ID):], [IMAGE_ID, "efibootmgr", "--bootorder", "0004"])
+
+
+class SystemBootVars(unittest.TestCase):
+    """The live system reads the boot variables from efivarfs and the ESP's PARTUUID from lsblk."""
+
+    def test_it_reads_boot_order_and_every_boot_entry(self):
+        d = tempfile.mkdtemp()
+        g = ri.EFI_GLOBAL
+        files = {"BootOrder-" + g: order(4, 1), "Boot0004-" + g: FEDORA, "Boot0001-" + g: USB,
+                 "Boot0001-00000000-0000-0000-0000-000000000000": b"another vendor's",
+                 "BootCurrent-" + g: VAR_ATTRS + b"\x01\x00", "Boot00G1-" + g: b"not hex",
+                 "SecureBoot-" + g: SB_ON}
+        for name, data in files.items():
+            with open(os.path.join(d, name), "wb") as f:
+                f.write(data)
+        with mock.patch.object(ri, "EFIVARS", d):
+            self.assertEqual(ri.System().boot_vars(), (order(4, 1), {4: FEDORA, 1: USB}))
+            os.unlink(os.path.join(d, "BootOrder-" + g))
+            self.assertEqual(ri.System().boot_vars(), (None, {4: FEDORA, 1: USB}))
+        with mock.patch.object(ri, "EFIVARS", os.path.join(d, "missing")), self.assertRaises(OSError):
+            ri.System().boot_vars()
+
+    def test_partuuid_from_lsblk(self):
+        seen = []
+
+        def run(argv, **kw):
+            seen.append(argv)
+            return mock.Mock(returncode=0, stdout=ESP_UUID.upper() + "\n")
+        with mock.patch.object(ri.subprocess, "run", side_effect=run):
+            self.assertEqual(ri.System().partuuid("/dev/nvme0n1p2"), ESP_UUID)
+        self.assertEqual(seen, [["lsblk", "-n", "-d", "-o", "PARTUUID", "/dev/nvme0n1p2"]])
+        with mock.patch.object(ri.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "lsblk")), \
+                self.assertRaises(subprocess.CalledProcessError):
+            ri.System().partuuid("/dev/nvme0n1p2")
 
 
 if __name__ == "__main__":
