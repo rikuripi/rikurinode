@@ -1188,6 +1188,38 @@ class BootVariables(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 ri.load_option(data)
 
+    def test_only_the_first_instance_of_the_first_path_counts(self):
+        # Verifier PR #238 r1 I1: the disk and the file must come from the one device path instance the
+        # firmware starts first (UEFI 2.10 §10.3.1: End This Instance 0x7F/0x01; §3.1.3: FilePathList[0]).
+        end_instance = struct.pack("<BBH", 0x7F, 0x01, 4)
+        mixed = option("Mixed", [hd_node(ESP_UUID), file_node("\\EFI\\other.efi"), end_instance,
+                                 file_node(ri.LOADER)])
+        self.assertEqual(ri.load_option(mixed), ("Mixed", True, ESP_UUID, "\\EFI\\other.efi"))
+        other_first = option("Mixed", [hd_node(OTHER_UUID), file_node(ri.LOADER), end_instance,
+                                       hd_node(ESP_UUID)])
+        self.assertEqual(ri.load_option(other_first), ("Mixed", True, OTHER_UUID, ri.LOADER))
+        disk_later = option("Mixed", [file_node(ri.LOADER), end_instance, hd_node(ESP_UUID)])
+        self.assertEqual(ri.load_option(disk_later), ("Mixed", True, None, ri.LOADER))
+        second_path = option("Mixed", [file_node("\\EFI\\other.efi"), END_NODE, hd_node(ESP_UUID),
+                                       file_node(ri.LOADER)])
+        self.assertEqual(ri.load_option(second_path)[2:], (None, "\\EFI\\other.efi"))
+        ours_first = option("Fedora", [hd_node(ESP_UUID), file_node(ri.LOADER), end_instance,
+                                       hd_node(OTHER_UUID), file_node("\\EFI\\other.efi")])
+        self.assertEqual(ri.load_option(ours_first), ("Fedora", True, ESP_UUID, ri.LOADER))
+        entries = {2: mixed, 3: other_first, 4: disk_later, 5: second_path, 6: ours_first}
+        self.assertEqual(ri.node_entries(entries, ESP_UUID), [6])
+
+    def test_an_instance_with_two_disks_or_two_files_is_refused(self):
+        # The firmware joins File Path nodes into one path; the installer does not guess which disk or
+        # file such an entry starts, so it is not the node's.
+        for case, nodes in (("two disks", [hd_node(OTHER_UUID), hd_node(ESP_UUID), file_node(ri.LOADER)]),
+                            ("a path in two", [hd_node(ESP_UUID), file_node("\\EFI"), file_node(ri.LOADER)]),
+                            ("one file twice", [hd_node(ESP_UUID), file_node(ri.LOADER), file_node(ri.LOADER)])):
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                ri.load_option(option("Twice", nodes))
+        self.assertEqual(ri.node_entries({1: option("Twice", [hd_node(ESP_UUID), file_node("\\EFI"),
+                                                              file_node(ri.LOADER)])}, ESP_UUID), [])
+
     def test_the_node_entries_are_active_ones_starting_shim_from_the_new_esp(self):
         entries = {1: USB, 3: OTHER_FEDORA, 4: FEDORA, 5: option("Fedora", [hd_node(ESP_UUID), file_node(ri.LOADER)],
                                                                  attrs=0),
