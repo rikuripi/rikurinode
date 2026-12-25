@@ -39,6 +39,8 @@
 
 ## 1. Plan
 
+- Not an item of `docs/architecture/household-https-plan.md` §8 (directive 1(e)): the installer is stage 1, outside the household HTTPS checklist, so no §8 status changes. README's status line gains one clause on the new check, worded as what the tests check, not as an N150 result.
+
 - [x] One sentence: after the install steps, read the firmware's boot entries back, make the node's entry first if it is not, read back again, and say the result.
 - [x] Blast radius: the installer's last step (firmware variables of the machine being installed: one new `Boot####` at most, and `BootOrder`); nothing on the node image; no funds, keys or network. A write to the firmware can only add the node's entry or move it first; no entry is deleted (bootupd itself deletes entries labelled "Fedora" before it writes its own; the installer does not).
 - [x] Current behaviour: `run()` said INSTALLED whenever `m.install()` returned 0 (`image/installer/rikuri_install.py` before this change); nothing read `/sys/firmware/efi/efivars` after bootc.
@@ -69,3 +71,23 @@
 - Hand mutants: 43 of 43 caught (`evidence/2026-12-25-installer-boot-order/mutants.json`; the list in `mutants.sh.txt`). Nine survived the first batch and each got a test: a label with no end and no path; a device-path node of length 0 (looped forever: `timeout 60` counts it caught) and one past the list; a Hard Drive node with MBR format but GUID signature type; an entry present with no BootOrder; an entry number above 9 (hex `001A`); another vendor's `Boot0007`; a real `lsblk` on a missing path; a first-tried entry on `HD(` with another label. One mutant (`said == INSTALLED_UNSURE or …`) showed the condition was redundant: the warning screen never holds the `BOOT_FIRST` line, so the code now checks that line alone.
 - Real entry point on this host, read-only: the real `System` through `boot_entry()` on this VPS, booted without UEFI (`evidence/2026-12-25-installer-boot-order/host-no-efi-run.json`): `partuuid` read a real PARTUUID with `lsblk`; `boot_vars` raised `FileNotFoundError`; `boot_entry` answered BOOT_UNREADABLE for both disks; **0 firmware writes attempted**. The UEFI paths (read, create, reorder on real variables) run only in CI's install VM (OVMF) and on the N150.
 - **Not proven here, and not by CI:** the N150's own firmware. CI's VM runs OVMF, where bootupd's entry led BootOrder in probe 6d (so CI is expected to exercise the read-back, not the create or reorder writes on real variables); it does not show what the N150's own firmware does with the entry or the order, nor whether it resets them at its next start. That needs the owner's reinstall from a new publish that carries this change.
+- Local full gate at `645b683`, on this server (Docker for the UI images; user namespaces on): `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` → `full-gate: all 11 steps passed`, exit 0; step 3 `Ran 974 tests … OK` (the image tests, this change's included); step 9 smoke `smoke: RESULT PASS 29/29 checks`. The "FAILED to …" lines in step 3 are the negative tests' own output. Edits after the gate: README's one clause and this record (documentation only).
+- CI on PR #238 at `645b683`: `Full gate (Ubuntu)` pass (run 51703408560); `Build and check the OS image` pass (run 51703408651). The install VM job (`Build the USB installer and install the node from it in a VM`, same run) was still pending when this was written: its result is the evidence for the OVMF read-back and the first-tried entry, and is **not yet proven**.
+
+## 4. Verify
+
+- [x] Unit tests including every failure path: missing, not first, refused (entry and order, and a tool that cannot start), dropped by the firmware, order kept by the firmware, unreadable (partuuid, variables, malformed BootOrder, read-back failure).
+- [ ] Watched it work in the running system: on UEFI, only CI's install VM (pending above); on this host the real `System` reached BOOT_UNREADABLE with no write.
+- [x] Regression guard proven to fail on the old code: the red run at `1363966`.
+- [ ] Independent verification: run by the conductor after CI (not by this session).
+
+## 5. Close Out
+
+- [x] Local full gate green (above); CI full gate green.
+- [x] Knowledge layer: `docs/runbooks/install-node.md` (step 6's two screens; "When the node does not start"); README status clause.
+- [x] Lesson as a deterministic check: CI's install test now fails if the installer does not say it read the entry back first, or if OVMF tries another entry first, so a silent firmware-entry failure cannot pass CI again.
+
+## Skipped items
+
+- §4 "watched it work": waits for the CI install job, then the owner's N150 reinstall from a new publish (owner task; not this session's).
+- §4 independent verification: the conductor's verifier pass.
