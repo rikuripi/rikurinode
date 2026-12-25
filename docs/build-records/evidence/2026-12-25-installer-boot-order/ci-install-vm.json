@@ -1,0 +1,36 @@
+{
+  "source": "CI run 51704652834 (image workflow, PR #238 head 3cf1308), job 159835143742 'Build the USB installer and install the node from it in a VM', artifact install-evidence",
+  "job": "completed success 2026-12-25T02:01:10Z",
+  "results.json": [
+    [
+      "wrong number",
+      "pass",
+      ""
+    ],
+    [
+      "no",
+      "pass",
+      ""
+    ],
+    [
+      "no TPM",
+      "pass",
+      ""
+    ],
+    [
+      "erase",
+      "pass",
+      ""
+    ]
+  ],
+  "erase-console.log (the stick: bootupd's write, then the installer's read-back)": [
+    "1658: Executing: \"efibootmgr\" \"--create\" \"--disk\" \"/dev/vdb\" \"--part\" \"2\" \"--loader\" \"\\\\EFI\\\\fedora\\\\shimx64.efi\" \"--label\" \"Fedora\"",
+    "1661: BootOrder: 0004,0000,0001,0002,0003",
+    "1683: The firmware starts the node's disk first: boot entry Boot0004 \"Fedora\".",
+    "1684: Rikuri Node is installed. This machine powers off in 15 seconds. Then remove the USB stick and press the power button to start the node. Once it has started, its screen shows everything needed to set it up."
+  ],
+  "erase-alone-console.log (the disk alone: the first entries OVMF tried)": [
+    "1: \u001b[=3h\u001b[=3h\u001b[=3hBdsDxe: loading Boot0004 \"Fedora\" from HD(2,GPT,118DC58D-3DEF-4197-99F9-E6698F5C4BE3,0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi",
+    "2: BdsDxe: starting Boot0004 \"Fedora\" from HD(2,GPT,118DC58D-3DEF-4197-99F9-E6698F5C4BE3,0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi"
+  ]
+}

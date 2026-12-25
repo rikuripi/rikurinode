@@ -5,8 +5,8 @@
 | **Date** | 2026-12-25 |
 | **Author / session** | Claude (Hermes conductor, build phase, unattended) |
 | **Branch** | `fix/installer-boot-order` (worktree `~/wt/rikurinode-boot-order`) |
-| **Commits** | (fill at close-out) |
-| **Status** | IN PROGRESS |
+| **Commits** | `1363966` (red), `645b683` (fix), `3cf1308` and the next (record, README) |
+| **Status** | IN REVIEW (draft PR #238; high-risk: the owner merges) |
 | **Change type** | fix |
 
 ## Task Contract
@@ -72,12 +72,13 @@
 - Real entry point on this host, read-only: the real `System` through `boot_entry()` on this VPS, booted without UEFI (`evidence/2026-12-25-installer-boot-order/host-no-efi-run.json`): `partuuid` read a real PARTUUID with `lsblk`; `boot_vars` raised `FileNotFoundError`; `boot_entry` answered BOOT_UNREADABLE for both disks; **0 firmware writes attempted**. The UEFI paths (read, create, reorder on real variables) run only in CI's install VM (OVMF) and on the N150.
 - **Not proven here, and not by CI:** the N150's own firmware. CI's VM runs OVMF, where bootupd's entry led BootOrder in probe 6d (so CI is expected to exercise the read-back, not the create or reorder writes on real variables); it does not show what the N150's own firmware does with the entry or the order, nor whether it resets them at its next start. That needs the owner's reinstall from a new publish that carries this change.
 - Local full gate at `645b683`, on this server (Docker for the UI images; user namespaces on): `RIKURI_UI_LOCAL=1 scripts/quality/full-gate.sh` → `full-gate: all 11 steps passed`, exit 0; step 3 `Ran 974 tests … OK` (the image tests, this change's included); step 9 smoke `smoke: RESULT PASS 29/29 checks`. The "FAILED to …" lines in step 3 are the negative tests' own output. Edits after the gate: README's one clause and this record (documentation only).
-- CI on PR #238 at `645b683`: `Full gate (Ubuntu)` pass (run 51703408560); `Build and check the OS image` pass (run 51703408651). The install VM job (`Build the USB installer and install the node from it in a VM`, same run) was still pending when this was written: its result is the evidence for the OVMF read-back and the first-tried entry, and is **not yet proven**.
+- CI on PR #238 at `645b683`: `Full gate (Ubuntu)` pass (run 51703408560); `Build and check the OS image` pass (run 51703408651); its VM jobs were cancelled by the next push.
+- CI install VM at `3cf1308` (run 51704652834, job 159835143742, `completed success 2026-12-25T02:01:10Z`; all four cases pass): `evidence/2026-12-25-installer-boot-order/ci-install-vm.json`, from the job's `install-evidence` artifact. On the stick, bootupd ran `efibootmgr --create --disk /dev/vdb --part 2 --loader \EFI\fedora\shimx64.efi --label Fedora` (`BootOrder: 0004,0000,0001,0002,0003`); the installer then read the variables back and said `The firmware starts the node's disk first: boot entry Boot0004 "Fedora".` before INSTALLED. From the disk alone, the first entry OVMF tried was `Boot0004 "Fedora" from HD(2,GPT,118DC58D-…)/\EFI\fedora\shimx64.efi`. So on OVMF the read-back path ran on real variables and wrote nothing; the installer's own create and reorder writes ran only against the stand-in (unit tests), not on real firmware.
 
 ## 4. Verify
 
 - [x] Unit tests including every failure path: missing, not first, refused (entry and order, and a tool that cannot start), dropped by the firmware, order kept by the firmware, unreadable (partuuid, variables, malformed BootOrder, read-back failure).
-- [ ] Watched it work in the running system: on UEFI, only CI's install VM (pending above); on this host the real `System` reached BOOT_UNREADABLE with no write.
+- [x] Watched it work in the running system: CI's install VM (OVMF, real efivarfs): the read-back confirmed Boot0004 first and OVMF started it first from the disk alone (above); on this host the real `System` reached BOOT_UNREADABLE with no write. Not exercised on real firmware: the installer's own create and reorder writes (OVMF never needed them).
 - [x] Regression guard proven to fail on the old code: the red run at `1363966`.
 - [ ] Independent verification: run by the conductor after CI (not by this session).
 
@@ -89,5 +90,5 @@
 
 ## Skipped items
 
-- §4 "watched it work": waits for the CI install job, then the owner's N150 reinstall from a new publish (owner task; not this session's).
+- §4 "watched it work" on real firmware for the create and reorder writes, and on the N150 at all: the owner's N150 reinstall from a new publish (owner task; not this session's). A CI case that starts OVMF with the node's entry behind another (to drive the reorder write on real variables) was not added: it needs a second stick boot in the install job; noted for the backlog, not started.
 - §4 independent verification: the conductor's verifier pass.
